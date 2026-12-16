@@ -44,7 +44,7 @@ class MainActivity : Activity() {
         state.mode = settings.mode
         showConnect("")
         if (Welcome.shouldShow(this)) Welcome.open(this)
-        if (settings.autoReconnect && settings.lastLink.isNotEmpty()) reconnect(tries = 2)
+        // Always open on the main menu; "Reconnect" there is one tap. Auto-reconnect is for dropped links.
     }
 
     override fun onResume() {
@@ -177,6 +177,7 @@ class MainActivity : Activity() {
         root.descendantFocusability = android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS
         setContentView(root)
         root.requestFocus()
+        Ui.enter(left, 0); Ui.enter(right, 70)
         hideSystemBars()
     }
 
@@ -196,6 +197,7 @@ class MainActivity : Activity() {
         addView(Ui.text(this@MainActivity, desc, 12f, Ui.TEXT_DIM).apply { gravity = Gravity.CENTER })
         isClickable = true
         setOnClickListener { onClick() }
+        Ui.pressable(this)
     }
 
     private fun styleChoice(v: LinearLayout, selected: Boolean) {

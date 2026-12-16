@@ -13,10 +13,13 @@
 #include <shellapi.h>
 #include <d3d11.h>
 #include <imgui.h>
+#include <imgui_internal.h>
 #include <imgui_impl_dx11.h>
 #include <imgui_impl_win32.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <filesystem>
 #include <mutex>
 #include <string>
@@ -156,7 +159,13 @@ std::wstring iniPath() {
 
 } // namespace
 
+// Display scale (1.25 at 125%). The layout is in 100% units; fonts are rasterized at the real pixel size and the
+// finished geometry is scaled up, so text is drawn 1:1 instead of being bitmap-stretched by Windows (blurry).
+static float g_ui = 1.f;
+
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    g_ui = std::max(1.f, GetDpiForSystem() / 96.f);
     // Only one copy may own the ports and the virtual pad.
     HANDLE single = CreateMutexW(nullptr, TRUE, L"VirtualSteering.SingleInstance");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
@@ -242,7 +251,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     WNDCLASSEXW wc{sizeof wc, CS_CLASSDC, wndProc, 0, 0, inst, appIcon,
                    nullptr, nullptr, nullptr, L"VirtualSteering", appIcon};
     RegisterClassExW(&wc);
-    HWND hwnd = CreateWindowW(wc.lpszClassName, L"Virtual Steering Studio", WS_OVERLAPPEDWINDOW, 80, 50, 1240, 820,
+    HWND hwnd = CreateWindowW(wc.lpszClassName, L"Virtual Steering Studio", WS_OVERLAPPEDWINDOW, 80, 50, int(1240 * g_ui), int(820 * g_ui),
                               nullptr, nullptr, inst, nullptr);
     if (!createDevice(hwnd)) {
         MessageBoxW(nullptr, L"Could not start Direct3D 11.", L"Virtual Steering", MB_ICONERROR);
@@ -260,11 +269,20 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
     static const ImWchar ranges[] = {0x0020, 0x00FF, 0x2022, 0x2022, 0x25CF, 0x25CF, 0};
-    ImFont* body = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", 17.0f, nullptr, ranges);
+    ImFontConfig fc;
+    fc.OversampleH = 3; fc.OversampleV = 2;   // smoother edges at fractional positions
+    auto font = [&](const char* file, float px) {
+        return io.Fonts->AddFontFromFileTTF(file, std::round(px * g_ui), &fc, ranges);
+    };
+    // Segoe UI Variable (Windows 11) is the crisper modern UI face; fall back to classic Segoe UI.
+    bool variable = GetFileAttributesW(L"C:\\Windows\\Fonts\\SegUIVar.ttf") != INVALID_FILE_ATTRIBUTES;
+    const char* regular = variable ? "C:\\Windows\\Fonts\\SegUIVar.ttf" : "C:\\Windows\\Fonts\\segoeui.ttf";
+    ImFont* body = font(regular, 16.5f);
     if (!body) io.Fonts->AddFontDefault();
-    ImFont* big = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\seguisb.ttf", 30.0f, nullptr, ranges);
-    ImFont* huge = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\seguisb.ttf", 76.0f, nullptr, ranges);
-    ImFont* smallFont = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", 13.5f, nullptr, ranges);
+    ImFont* big = font("C:\\Windows\\Fonts\\seguisb.ttf", 30.0f);
+    ImFont* huge = font("C:\\Windows\\Fonts\\seguisb.ttf", 76.0f);
+    ImFont* smallFont = font(regular, 13.5f);
+    io.FontGlobalScale = 1.f / g_ui;
     vs::applyStudioTheme();
     ImGui_ImplWin32_Init(hwnd);
     ImGui_ImplDX11_Init(g_device, g_context);
@@ -304,13 +322,23 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
 
         ImGui_ImplDX11_NewFrame();
         ImGui_ImplWin32_NewFrame();
+        // Win32 reports physical pixels; the UI works in 100% units.
+        io.DisplaySize.x /= g_ui; io.DisplaySize.y /= g_ui;
+        for (ImGuiInputEvent& e : ImGui::GetCurrentContext()->InputEventsQueue)
+            if (e.Type == ImGuiInputEventType_MousePos && e.MousePos.PosX > -FLT_MAX / 2) { e.MousePos.PosX /= g_ui; e.MousePos.PosY /= g_ui; }
         ImGui::NewFrame();
         vs::drawStudio(studio);
         ImGui::Render();
         const float clear[4] = {0.027f, 0.039f, 0.063f, 1};
         g_context->OMSetRenderTargets(1, &g_rtv, nullptr);
         g_context->ClearRenderTargetView(g_rtv, clear);
-        ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+        ImDrawData* dd = ImGui::GetDrawData();
+        if (g_ui != 1.f) {   // scale the finished frame to real pixels
+            for (ImDrawList* l : dd->CmdLists) for (ImDrawVert& v : l->VtxBuffer) { v.pos.x *= g_ui; v.pos.y *= g_ui; }
+            dd->ScaleClipRects(ImVec2(g_ui, g_ui));
+            dd->DisplaySize.x *= g_ui; dd->DisplaySize.y *= g_ui;
+        }
+        ImGui_ImplDX11_RenderDrawData(dd);
         g_swapChain->Present(1, 0);
     }
 

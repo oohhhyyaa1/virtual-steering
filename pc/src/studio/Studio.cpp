@@ -25,19 +25,22 @@ const ImVec4 orange(1.000f, 0.667f, 0.212f, 1);      // #FFAA36
 const ImVec4 red(1.000f, 0.255f, 0.294f, 1);         // #FF414B
 const ImVec4 text(0.949f, 0.965f, 0.988f, 1);        // #F2F6FC
 const ImVec4 dim(0.510f, 0.565f, 0.643f, 1);         // #8290A4
-const ImVec4 border(0.24f, 0.33f, 0.45f, 0.45f);
+const ImVec4 border(0.30f, 0.40f, 0.55f, 0.22f);
 } // namespace col
 
 static ImU32 u32(const ImVec4& v, float a = 1.f) { return ImGui::GetColorU32(ImVec4(v.x, v.y, v.z, v.w * a)); }
 
 void applyStudioTheme() {
     ImGuiStyle& st = ImGui::GetStyle();
-    st.WindowRounding = 0; st.ChildRounding = 4; st.FrameRounding = 3; st.GrabRounding = 3; st.PopupRounding = 4;
-    st.WindowPadding = ImVec2(0, 0); st.FramePadding = ImVec2(10, 6); st.ItemSpacing = ImVec2(10, 8);
-    st.ChildBorderSize = 1; st.FrameBorderSize = 0; st.ScrollbarSize = 10; st.GrabMinSize = 10;
+    st.WindowRounding = 0; st.ChildRounding = 12; st.FrameRounding = 8; st.GrabRounding = 8; st.PopupRounding = 10;
+    st.ScrollbarRounding = 8; st.TabRounding = 8;
+    st.WindowPadding = ImVec2(0, 0); st.FramePadding = ImVec2(14, 8); st.ItemSpacing = ImVec2(12, 10);
+    st.ItemInnerSpacing = ImVec2(8, 6); st.CellPadding = ImVec2(10, 6);
+    st.ChildBorderSize = 1; st.FrameBorderSize = 0; st.ScrollbarSize = 8; st.GrabMinSize = 12;
+    st.SelectableTextAlign = ImVec2(0, 0.5f);
     ImVec4* c = st.Colors;
     c[ImGuiCol_WindowBg] = col::bg;
-    c[ImGuiCol_ChildBg] = col::panel;
+    c[ImGuiCol_ChildBg] = ImVec4(0, 0, 0, 0);   // cards draw their own background
     c[ImGuiCol_PopupBg] = col::raised;
     c[ImGuiCol_Border] = col::border;
     c[ImGuiCol_Text] = col::text;
@@ -46,8 +49,11 @@ void applyStudioTheme() {
     c[ImGuiCol_FrameBgHovered] = ImVec4(0.12f, 0.18f, 0.26f, 1);
     c[ImGuiCol_FrameBgActive] = ImVec4(0.14f, 0.22f, 0.32f, 1);
     c[ImGuiCol_Button] = col::raised;
-    c[ImGuiCol_ButtonHovered] = ImVec4(0.12f, 0.22f, 0.34f, 1);
-    c[ImGuiCol_ButtonActive] = ImVec4(0.10f, 0.40f, 0.62f, 1);
+    c[ImGuiCol_ButtonHovered] = ImVec4(0.13f, 0.25f, 0.39f, 1);
+    c[ImGuiCol_ButtonActive] = ImVec4(0.11f, 0.45f, 0.70f, 1);
+    c[ImGuiCol_ScrollbarGrab] = ImVec4(1, 1, 1, 0.10f);
+    c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(1, 1, 1, 0.18f);
+    c[ImGuiCol_ScrollbarGrabActive] = ImVec4(1, 1, 1, 0.25f);
     c[ImGuiCol_Header] = ImVec4(0.10f, 0.20f, 0.32f, 1);
     c[ImGuiCol_HeaderHovered] = ImVec4(0.12f, 0.24f, 0.38f, 1);
     c[ImGuiCol_HeaderActive] = ImVec4(0.14f, 0.30f, 0.46f, 1);
@@ -105,9 +111,20 @@ void sectionTitle(const char* t) {
     if (g_small) ImGui::PopFont();
 }
 
+// Card: soft drop shadow, rounded fill with a faint top-to-bottom sheen, hairline rim with a lit top edge.
 bool beginPanel(const char* id, ImVec2 size, const char* title = nullptr) {
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14, 12));
-    bool open = ImGui::BeginChild(id, size, ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + size.x, a.y + size.y);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float r = 12;
+    for (int i = 1; i <= 4; ++i)   // shadow
+        dl->AddRectFilled(ImVec2(a.x - i, a.y - i + 3), ImVec2(b.x + i, b.y + i + 3), IM_COL32(0, 0, 0, 22 - i * 4), r + i);
+    dl->AddRectFilled(a, b, u32(col::panel), r);
+    dl->AddRect(a, b, u32(col::border), r, 0, 1.f);
+    dl->AddLine(ImVec2(a.x + r, a.y + 0.5f), ImVec2(b.x - r, a.y + 0.5f), IM_COL32(150, 190, 240, 40), 1.f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16, 14));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
+    bool open = ImGui::BeginChild(id, size, ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::PopStyleColor();
     ImGui::PopStyleVar();
     if (title) { sectionTitle(title); ImGui::Spacing(); }
     return open;
@@ -242,14 +259,27 @@ void sidebar(StudioContext& c, const Live& L, float h) {
     ImGui::EndGroup();
     ImGui::Dummy(ImVec2(0, 18));
 
+    // Selection pill glides to the chosen page (eased each frame).
+    static float pillY = -1;
+    const float rowH = 36, gap = 4;
+    ImVec2 top = ImGui::GetCursorScreenPos();
+    float targetY = top.y + g_page * (rowH + gap);
+    if (pillY < 0) pillY = targetY;
+    pillY += (targetY - pillY) * std::min(1.f, ImGui::GetIO().DeltaTime * 16.f);
+    float sw = ImGui::GetContentRegionAvail().x;
+    dl->AddRectFilled(ImVec2(top.x - 4, pillY), ImVec2(top.x + sw + 4, pillY + rowH), IM_COL32(36, 168, 255, 34), 9);
+    dl->AddRectFilled(ImVec2(top.x - 4, pillY + 9), ImVec2(top.x - 1, pillY + rowH - 9), u32(col::cyan), 2);
     for (int i = 0; i < PCount; ++i) {
         bool sel = g_page == i;
-        ImVec2 q = ImGui::GetCursorScreenPos();
-        ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.09f, 0.16f, 0.25f, 1));
+        ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(1, 1, 1, 0.04f));
+        ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(1, 1, 1, 0.06f));
         ImGui::PushStyleColor(ImGuiCol_Text, sel ? col::text : col::dim);
-        if (ImGui::Selectable(kPageNames[i], sel, 0, ImVec2(0, 30))) g_page = i;
-        ImGui::PopStyleColor(2);
-        if (sel) dl->AddRectFilled(ImVec2(q.x - 16, q.y), ImVec2(q.x - 13, q.y + 30), u32(col::cyan));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 9);
+        ImGui::SetCursorScreenPos(ImVec2(top.x + 10, top.y + i * (rowH + gap)));
+        if (ImGui::Selectable(kPageNames[i], sel, 0, ImVec2(sw - 10, rowH))) g_page = i;
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor(4);
     }
 
     // connection footer
@@ -273,7 +303,7 @@ void pageHeader(const char* title, const char* sub = nullptr) {
     ImGui::TextUnformatted(title);
     if (g_big) ImGui::PopFont();
     if (sub) label(sub);
-    ImGui::Spacing();
+    ImGui::Dummy(ImVec2(0, 8));
 }
 
 // ---------- Overview ----------
@@ -411,7 +441,7 @@ void pageOverview(StudioContext& c, const Live& L) {
     }
 bottom:
     float bw = (W - 20) / 3;
-    beginPanel("activity", ImVec2(bw, L.s.live ? 200.f : 182.f), "RECENT ACTIVITY");
+    beginPanel("activity", ImVec2(bw, std::max(150.f, ImGui::GetContentRegionAvail().y - 6)), "RECENT ACTIVITY");
     for (auto& [text, when] : c.log.items()) {
         std::time_t tt = std::chrono::system_clock::to_time_t(when);
         std::tm tm{}; localtime_s(&tm, &tt);
@@ -420,14 +450,14 @@ bottom:
     }
     endPanel();
     ImGui::SameLine();
-    beginPanel("tstat", ImVec2(bw, L.s.live ? 200.f : 182.f), "TELEMETRY STATUS");
+    beginPanel("tstat", ImVec2(bw, std::max(150.f, ImGui::GetContentRegionAvail().y - 6)), "TELEMETRY STATUS");
     ImGui::Text("%s", adapterDisplayName(L.ai.type));
     dot(L.ai.receiving ? col::green : (L.ai.type == "none" ? col::dim : col::orange));
     ImGui::TextWrapped("%s", L.ai.state.c_str());
     if (L.ai.receiving) ImGui::TextColored(col::dim, "%.0f updates/s", L.ai.rateHz);
     endPanel();
     ImGui::SameLine();
-    beginPanel("quick", ImVec2(bw, L.s.live ? 200.f : 182.f), "QUICK ACTIONS");
+    beginPanel("quick", ImVec2(bw, std::max(150.f, ImGui::GetContentRegionAvail().y - 6)), "QUICK ACTIONS");
     float qw = ImGui::GetContentRegionAvail().x;
     if (ImGui::Button("Test force feedback", ImVec2(qw, 0))) c.ffb.test(FxCollision);
     if (ImGui::Button("Open diagnostics", ImVec2(qw, 0))) g_page = PDiagnostics;
@@ -1105,6 +1135,12 @@ void drawStudio(StudioContext& c) {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24, 20));
     ImGui::BeginChild("page", ImVec2(0, io.DisplaySize.y), ImGuiChildFlags_AlwaysUseWindowPadding);
     ImGui::PopStyleVar();
+    ImGui::PopStyleColor();   // nested cards stay transparent
+    {   // ambient glow at the top of the page
+        ImVec2 a = ImGui::GetWindowPos(); float w = ImGui::GetWindowWidth();
+        ImGui::GetWindowDrawList()->AddRectFilledMultiColor(a, ImVec2(a.x + w, a.y + 220),
+            IM_COL32(36, 120, 255, 16), IM_COL32(0, 213, 255, 22), IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0));
+    }
     switch (g_page) {
     case POverview: pageOverview(c, L); break;
     case PProfiles: pageProfiles(c, L); break;
@@ -1115,7 +1151,6 @@ void drawStudio(StudioContext& c) {
     case PSettings: pageSettings(c, L); break;
     }
     ImGui::EndChild();
-    ImGui::PopStyleColor();
     ImGui::End();
 }
 

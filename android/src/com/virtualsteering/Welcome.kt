@@ -55,8 +55,10 @@ object Welcome {
         root.addView(steps, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(Ui.pill(a, "Let's go", primary = true) { d.dismiss() },
             LinearLayout.LayoutParams(Ui.dp(a, 220f).toInt(), -2).apply { topMargin = Ui.dp(a, 16f).toInt() })
+        d.window?.setWindowAnimations(android.R.style.Animation_Dialog)
         d.setContentView(root)
         d.show()
+        Ui.enter(steps, 120)
     }
 
     /** Accent circle with a number, drawn so it looks the same on every phone. */

@@ -30,6 +30,7 @@ object PresetsMenu {
     fun open(a: Activity, s: Settings, onApplied: () -> Unit) {
         val dialog = Dialog(a, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         fun rebuild() { dialog.setContentView(content(a, s, dialog, onApplied) { dialog.dismiss(); open(a, s, onApplied) }) }
+        dialog.window?.setWindowAnimations(android.R.style.Animation_Dialog)
         rebuild()
         dialog.show()
     }
@@ -124,6 +125,7 @@ object PresetsMenu {
         addView(Ui.text(a, p.summary(), 11f, Ui.TEXT_DIM).apply { setPadding(0, dp(a, 4f), 0, 0) })
         isClickable = true
         setOnClickListener { onClick() }
+        Ui.pressable(this)
     }
 
     private fun details(a: Activity, s: Settings, p: Preset, onApplied: () -> Unit, refresh: () -> Unit, menu: Dialog) {

@@ -26,7 +26,7 @@ class Tilt(private val context: Context) : SensorEventListener {
     @Volatile var pitchDeg = 0f; private set
     /**
      * Drift compensation: when the wheel rests near center and barely moves for a while, the neutral point creeps
-     * toward where the phone actually is (max 0.5°/s). It never moves while you're steering.
+     * toward where the phone actually is (max 0.25°/s). It never moves while you're steering.
      */
     @Volatile var driftComp = true
     /** Degrees the neutral point has been corrected so far (shown in the Steering Lab). */
@@ -35,6 +35,7 @@ class Tilt(private val context: Context) : SensorEventListener {
     @Volatile var rawPitchDeg = 0f; private set
     @Volatile var rateDps = 0f; private set      // how fast the wheel is turning, deg/s
     @Volatile var updatesPerSec = 0; private set
+    private var displayRot = Surface.ROTATION_90
     private var restSince = 0L
     private var lastT = 0L
     private var lastWheel = 0f
@@ -66,12 +67,13 @@ class Tilt(private val context: Context) : SensorEventListener {
     private fun configureFilters() {
         // More smoothing = lower cutoff for slow movement. beta keeps fast moves crisp.
         val minCutoff = 6.0 - 5.6 * smoothing.coerceIn(0f, 1f)   // 6 Hz .. 0.4 Hz
-        for (f in arrayOf(wheelFilter, pitchFilter)) { f.minCutoff = minCutoff; f.beta = 0.015 }
+        for (f in arrayOf(wheelFilter, pitchFilter)) { f.minCutoff = minCutoff; f.beta = 0.04 }   // higher beta: less lag on quick turns
     }
 
     fun start() {
         wheelFilter.reset(); pitchFilter.reset()
-        sm.registerListener(this, sensor, 5000)   // 200 Hz
+        refreshRotation()
+        sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_FASTEST)   // as fast as the phone allows
     }
 
     fun stop() = sm.unregisterListener(this)
@@ -98,8 +100,7 @@ class Tilt(private val context: Context) : SensorEventListener {
             else -> for (i in 0..2) g[i] += 0.2f * (e.values[i] - g[i])   // raw accelerometer: low-pass
         }
         // Phone axes -> screen axes for the current landscape direction.
-        @Suppress("DEPRECATION")
-        val rot = (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.rotation
+        val rot = displayRot
         val (sx, sy) = when (rot) {
             Surface.ROTATION_90 -> -g[1] to g[0]
             Surface.ROTATION_180 -> -g[0] to -g[1]
@@ -118,11 +119,12 @@ class Tilt(private val context: Context) : SensorEventListener {
         if (lastT != 0L) {
             val dt = ((t - lastT) / 1e9f).coerceIn(1e-4f, 0.1f)
             rateDps = rateDps * 0.9f + 0.1f * abs(wrap(w - lastWheel)) / dt
-            // Drift: only while resting within 4° of center and turning slower than 2°/s for 1.5 s
-            if (driftComp && abs(w) < 4f && rateDps < 2f) {
+            // Drift: only when truly at rest (within 1.5° of center, nearly still for 3 s), so a held gentle
+            // turn is never pulled back to center. Corrects at most 0.25°/s.
+            if (driftComp && abs(w) < 1.5f && rateDps < 0.8f) {
                 if (restSince == 0L) restSince = t
-                if (t - restSince > 1_500_000_000L) {
-                    val step = (w).coerceIn(-0.5f * dt, 0.5f * dt)
+                if (t - restSince > 3_000_000_000L) {
+                    val step = (w).coerceIn(-0.25f * dt, 0.25f * dt)
                     centerWheel = wrap(centerWheel + step)
                     driftOffset += step
                 }
@@ -130,9 +132,15 @@ class Tilt(private val context: Context) : SensorEventListener {
         }
         lastT = t
         lastWheel = w
-        if (++count >= 50) { updatesPerSec = (count * 1e9 / (t - countStart).coerceAtLeast(1)).toInt(); count = 0; countStart = t }
+        if (++count >= 50) { refreshRotation(); updatesPerSec = (count * 1e9 / (t - countStart).coerceAtLeast(1)).toInt(); count = 0; countStart = t }
         wheelDeg = w
         pitchDeg = pitchFilter.filter((rawPitch - centerPitch).toDouble(), e.timestamp).toFloat()
+    }
+
+    /** Landscape direction; re-read a few times a second so flipping the phone over is picked up. */
+    private fun refreshRotation() {
+        @Suppress("DEPRECATION")
+        displayRot = (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.rotation
     }
 
     private fun wrap(d: Float): Float {

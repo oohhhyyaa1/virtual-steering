@@ -1,0 +1,53 @@
+#pragma once
+// Latest input from whichever transport the phone is using, shared between threads.
+#include "Protocol.h"
+#include <atomic>
+#include <chrono>
+#include <mutex>
+#include <string>
+
+namespace vs {
+
+enum class Source { None, WiFi, Usb, Bluetooth };
+const char* sourceName(Source s);
+
+struct Snapshot {
+    Packet packet = neutralPacket();
+    Source source = Source::None;
+    bool live = false;          // a packet arrived within the failsafe window
+    double packetsPerSec = 0;
+    std::string peer;           // "192.168.1.20" / "USB" / "Bluetooth"
+};
+
+class InputState {
+public:
+    static constexpr auto kFailsafe = std::chrono::milliseconds(300);
+
+    // Called by transport threads for every decoded packet.
+    void submit(const Packet& p, Source src, const std::string& peer);
+    // Called by the output loop / UI. Returns a neutral packet when the link is stale.
+    Snapshot snapshot();
+
+    // Rumble from the game (ViGEm callback thread).
+    void setRumble(uint8_t large, uint8_t small) { rumbleLarge_ = large; rumbleSmall_ = small; }
+    uint8_t rumbleLarge() const { return rumbleLarge_; }
+    uint8_t rumbleSmall() const { return rumbleSmall_; }
+    // What a transport should send back to the phone. False if `src` isn't the live link.
+    bool feedback(Source src, Feedback& out);
+
+private:
+    using Clock = std::chrono::steady_clock;
+    std::mutex mu_;
+    Packet last_ = neutralPacket();
+    Source source_ = Source::None;
+    std::string peer_;
+    Clock::time_point lastTime_{};
+    bool haveSeq_ = false;
+    Clock::time_point rateStart_ = Clock::now();
+    int rateCount_ = 0;
+    double rate_ = 0;
+    std::atomic<uint8_t> rumbleLarge_{0};
+    std::atomic<uint8_t> rumbleSmall_{0};
+};
+
+} // namespace vs

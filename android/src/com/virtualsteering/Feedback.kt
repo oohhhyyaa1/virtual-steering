@@ -1,0 +1,99 @@
+package com.virtualsteering
+
+import android.content.Context
+import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
+import kotlin.math.max
+
+/**
+ * Reads what the PC sends back (8-byte frames, see PROTOCOL.md):
+ *  - game rumble -> phone vibration
+ *  - echo of the newest packet number the PC got -> round-trip time ("ping")
+ */
+class Feedback(context: Context, private val settings: Settings) {
+    @Volatile var pingMs = -1f; private set
+    @Volatile var rumble = 0; private set           // 0..255, what the phone is vibrating at
+    @Volatile var lastFrameAt = 0L; private set      // nanoTime of the last frame from the PC
+
+    private val sentAt = LongArray(65536)            // send time of each packet seq
+    private val vibrator: Vibrator? =
+        if (Build.VERSION.SDK_INT >= 31) (context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager).defaultVibrator
+        else @Suppress("DEPRECATION") (context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator)
+    private val amplitudeControl = vibrator?.hasAmplitudeControl() == true
+    private val gameAudio = android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_GAME).build()
+    private var vibAmp = 0
+    private var vibAt = 0L
+
+    /** Sender thread: remember when each packet left, to time the echo. */
+    fun onSent(seq: Int) { sentAt[seq and 0xFFFF] = System.nanoTime() }
+
+    /** Reader loop for one link. Returns when the link closes or [running] goes false. */
+    fun run(link: Link, running: () -> Boolean) {
+        val buf = ByteArray(256)
+        val pending = java.io.ByteArrayOutputStream()
+        try {
+            while (running()) {
+                val n = link.read(buf)
+                if (n <= 0) { if (System.nanoTime() - lastFrameAt > 300_000_000L) vibrate(0); continue }
+                pending.write(buf, 0, n)
+                val data = pending.toByteArray()
+                var i = 0
+                while (data.size - i >= FRAME) {
+                    if (data[i] == 0x56.toByte() && data[i + 1] == 0x46.toByte()) {   // 'V','F'
+                        val large = data[i + 2].toInt() and 0xFF
+                        val small = data[i + 3].toInt() and 0xFF
+                        val echo = (data[i + 4].toInt() and 0xFF) or ((data[i + 5].toInt() and 0xFF) shl 8)
+                        onFrame(large, small, echo)
+                        i += FRAME
+                    } else i++   // misaligned: resync on the magic bytes
+                }
+                pending.reset()
+                pending.write(data, i, data.size - i)
+            }
+        } catch (_: Exception) {
+            // link closed; the sender thread reports the disconnect
+        } finally {
+            vibrate(0)
+            pingMs = -1f
+        }
+    }
+
+    private fun onFrame(large: Int, small: Int, echo: Int) {
+        val now = System.nanoTime()
+        lastFrameAt = now
+        val sent = sentAt[echo]
+        if (sent != 0L) {
+            val rtt = (now - sent) / 1e6f
+            if (rtt in 0f..2000f) pingMs = if (pingMs < 0) rtt else pingMs * 0.85f + rtt * 0.15f
+        }
+        // Heavy motor counts fully, the light "texture" motor a bit less.
+        val amp = if (!settings.rumbleOn) 0 else (max(large, (small * 0.7f).toInt()) * settings.rumbleStrength).toInt()
+        vibrate(amp.coerceIn(0, 255))
+    }
+
+    /** Keeps a short vibration going while the game rumbles; re-issued ~every 100 ms so it feels continuous. */
+    private fun vibrate(amp: Int) {
+        val v = vibrator ?: return
+        rumble = amp
+        val now = System.nanoTime()
+        if (amp < 8) {
+            if (vibAmp != 0) { v.cancel(); vibAmp = 0 }
+            return
+        }
+        if (!amplitudeControl && amp < 60) return   // phone can only buzz at full strength: skip faint rumble
+        if (kotlin.math.abs(amp - vibAmp) < 12 && now - vibAt < 100_000_000L) return
+        vibAmp = amp
+        vibAt = now
+        val effect = if (amplitudeControl) VibrationEffect.createOneShot(160, amp)
+                     else VibrationEffect.createOneShot(160, VibrationEffect.DEFAULT_AMPLITUDE)
+        // Tag it as game vibration: follows the media intensity setting, not touch feedback (which users often turn off).
+        @Suppress("DEPRECATION")
+        v.vibrate(effect, gameAudio)
+    }
+
+    fun stop() { vibrate(0) }
+
+    companion object { const val FRAME = 8 }
+}

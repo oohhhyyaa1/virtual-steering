@@ -1,0 +1,406 @@
+package com.virtualsteering
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Activity
+import android.bluetooth.BluetoothManager
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
+import android.widget.CheckBox
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+
+class MainActivity : Activity() {
+    private lateinit var settings: Settings
+    private lateinit var tilt: Tilt
+    private val state = ControlState()
+    private val ui = Handler(Looper.getMainLooper())
+    private val feedback by lazy { Feedback(this, settings) }
+
+    @Volatile private var link: Link? = null
+    private var control: ControlView? = null
+    @Volatile private var sending = false
+    private var sender: Thread? = null
+    private var attemptToken = 0   // bumped by every new connect attempt; stale auto-retries check it and stop
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        settings = Settings(this)
+        tilt = Tilt(this)
+        state.mode = settings.mode
+        showConnect("")
+        if (settings.autoReconnect && settings.lastLink.isNotEmpty()) reconnect(tries = 2)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        hideSystemBars()
+        if (control != null) startControl()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        stopControl()  // PC failsafe centers everything while we're in the background
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        attemptToken++
+        stopControl()
+        Thread { link?.close() }.start()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (control != null) disconnect("", retry = false) else super.onBackPressed()
+    }
+
+    // ---------------- connect screen ----------------
+    private lateinit var status: TextView
+    private lateinit var wifiResults: LinearLayout
+    private lateinit var btResults: LinearLayout
+    private val modeCards = HashMap<Int, LinearLayout>()
+    private lateinit var tiltCard: LinearLayout
+    private lateinit var touchCard: LinearLayout
+    private lateinit var touchCardTitle: TextView
+
+    private fun dp(v: Float) = Ui.dp(this, v)
+
+    private fun showConnect(message: String) {
+        control = null
+        val pad = dp(20f).toInt()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = Ui.screenBackground()
+            setPadding(pad * 2, pad, pad * 2, pad)
+        }
+        val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val right = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, 0, 0, 0) }
+        root.addView(ScrollView(this).apply { addView(left); isVerticalScrollBarEnabled = false }, LinearLayout.LayoutParams(0, -1, 0.95f))
+        root.addView(ScrollView(this).apply { addView(right); isVerticalScrollBarEnabled = false }, LinearLayout.LayoutParams(0, -1, 1.05f))
+
+        // ----- left: title, mode, steering, reconnect -----
+        left.addView(Ui.text(this, "Virtual Steering", 28f, bold = true))
+        left.addView(Ui.text(this, "Your phone becomes a wheel or a yoke. The PC sees an Xbox controller.", 13f, Ui.TEXT_DIM))
+
+        left.addView(section("MODE"))
+        val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        modeCards.clear()
+        modeCards[Protocol.MODE_CAR] = choiceCard("🏎", "Car", "Wheel · gas · brake") { setMode(Protocol.MODE_CAR) }
+        modeCards[Protocol.MODE_PLANE] = choiceCard("✈", "Plane", "Yoke · throttle · rudder") { setMode(Protocol.MODE_PLANE) }
+        modes.addView(modeCards[Protocol.MODE_CAR], LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6f).toInt() })
+        modes.addView(modeCards[Protocol.MODE_PLANE], LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(6f).toInt() })
+        left.addView(modes)
+
+        left.addView(section("STEERING"))
+        val steer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        tiltCard = choiceCard("📱", "Tilt phone", "Gyro: turn the phone") { settings.touchSteering = false; refreshChoices() }
+        touchCard = choiceCard("👆", "Touch wheel", "Steer with your finger") { settings.touchSteering = true; refreshChoices() }
+        touchCardTitle = touchCard.getChildAt(1) as TextView
+        steer.addView(tiltCard, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6f).toInt() })
+        steer.addView(touchCard, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(6f).toInt() })
+        left.addView(steer)
+        refreshChoices()
+
+        if (settings.lastLink.isNotEmpty()) {
+            left.addView(section("LAST CONNECTION"))
+            left.addView(Ui.pill(this, "↻  Reconnect · ${settings.lastLinkName.ifEmpty { if (settings.lastLink == "usb") "USB cable" else settings.lastLink }}", primary = true) { reconnect(tries = 1) })
+            left.addView(CheckBox(this).apply {
+                text = "Reconnect automatically"
+                setTextColor(Ui.TEXT_DIM)
+                isChecked = settings.autoReconnect
+                setOnCheckedChangeListener { _, c -> settings.autoReconnect = c }
+            })
+        }
+
+        // ----- right: status + connection cards -----
+        status = Ui.text(this, message, 14f, Ui.WARN, bold = true).apply { setPadding(0, 0, 0, dp(8f).toInt()) }
+        right.addView(status)
+
+        right.addView(connCard("🔌", "USB cable", "Most stable, lowest lag. Needs USB debugging.").apply {
+            addView(Ui.pill(this@MainActivity, "Connect", primary = true) { connect(UsbLink(), "usb", "USB cable") }, Ui.lp(topDp = 10f, c = this@MainActivity))
+        }, Ui.lp())
+
+        right.addView(connCard("📶", "Wi-Fi", "Phone and PC on the same network.").apply {
+            addView(Ui.pill(this@MainActivity, "Find my PC", primary = true) { searchWifi() }, Ui.lp(topDp = 10f, c = this@MainActivity))
+            wifiResults = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+            addView(wifiResults)
+            val row = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val ip = EditText(this@MainActivity).apply {
+                hint = "or type the PC's IP"
+                setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); isSingleLine = true
+                if (settings.lastLink.startsWith("wifi:")) setText(settings.lastLink.removePrefix("wifi:"))
+            }
+            row.addView(ip, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(Ui.pill(this@MainActivity, "Connect") {
+                val t = ip.text.toString().trim()
+                if (t.isNotEmpty()) connect(UdpLink(t), "wifi:$t", "Wi-Fi ($t)")
+            })
+            addView(row, Ui.lp(topDp = 6f, c = this@MainActivity))
+        }, Ui.lp(topDp = 12f, c = this))
+
+        right.addView(connCard("🅱", "Bluetooth", "Pair the phone with the PC once in Windows settings.").apply {
+            addView(Ui.pill(this@MainActivity, "Show paired PCs", primary = true) { showBluetooth() }, Ui.lp(topDp = 10f, c = this@MainActivity))
+            btResults = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+            addView(btResults)
+        }, Ui.lp(topDp = 12f, c = this))
+
+        right.addView(Ui.text(this,
+            "Start VirtualSteering.exe on the PC first. In game, hold the phone in your neutral position and tap CENTER.",
+            12f, Ui.TEXT_DIM).apply { setPadding(0, dp(12f).toInt(), 0, 0) })
+
+        // Keep focus on the root so no checkbox / text field grabs it and scrolls a column away from the top.
+        root.isFocusableInTouchMode = true
+        root.descendantFocusability = android.view.ViewGroup.FOCUS_BEFORE_DESCENDANTS
+        setContentView(root)
+        root.requestFocus()
+        hideSystemBars()
+    }
+
+    private fun section(t: String) = Ui.text(this, t, 12f, Ui.TEXT_DIM, bold = true).apply {
+        letterSpacing = 0.15f
+        setPadding(0, dp(18f).toInt(), 0, dp(8f).toInt())
+    }
+
+    /** Big selectable card: emoji, title, one-line description. */
+    private fun choiceCard(emoji: String, title: String, desc: String, onClick: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER
+        val p = dp(12f).toInt()
+        setPadding(p, p, p, p)
+        addView(Ui.text(this@MainActivity, emoji, 30f).apply { gravity = Gravity.CENTER })
+        addView(Ui.text(this@MainActivity, title, 17f, bold = true).apply { gravity = Gravity.CENTER })
+        addView(Ui.text(this@MainActivity, desc, 12f, Ui.TEXT_DIM).apply { gravity = Gravity.CENTER })
+        isClickable = true
+        setOnClickListener { onClick() }
+    }
+
+    private fun styleChoice(v: LinearLayout, selected: Boolean) {
+        v.background = if (selected) Ui.rounded(this, Color.argb(70, 124, 92, 255), Ui.ACCENT, 16f, 2f)
+                       else Ui.rounded(this, Ui.CARD, Ui.CARD_STROKE)
+    }
+
+    private fun setMode(m: Int) {
+        settings.mode = m
+        state.mode = m
+        refreshChoices()
+    }
+
+    /** Mode and steering type are saved per mode, so redraw both pickers. */
+    private fun refreshChoices() {
+        for ((m, v) in modeCards) styleChoice(v, m == settings.mode)
+        touchCardTitle.text = if (settings.mode == Protocol.MODE_PLANE) "Touch stick" else "Touch wheel"
+        styleChoice(tiltCard, !settings.touchSteering)
+        styleChoice(touchCard, settings.touchSteering)
+    }
+
+    private fun connCard(icon: String, title: String, subtitle: String) = Ui.card(this).apply {
+        val head = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(Ui.text(this@MainActivity, icon, 22f).apply { setPadding(0, 0, dp(12f).toInt(), 0) })
+        val texts = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(Ui.text(this@MainActivity, title, 17f, bold = true))
+        texts.addView(Ui.text(this@MainActivity, subtitle, 12f, Ui.TEXT_DIM))
+        head.addView(texts)
+        addView(head)
+    }
+
+    private fun resultButton(t: String, onClick: () -> Unit) = Ui.pill(this, t, onClick = onClick).apply {
+        layoutParams = Ui.lp(topDp = 8f, c = this@MainActivity)
+    }
+
+    private fun setStatus(t: String) = ui.post { if (control == null) status.text = t }
+
+    private fun searchWifi() {
+        status.text = "Searching the Wi-Fi network…"
+        wifiResults.removeAllViews()
+        Thread {
+            val found = try { Discovery.search() } catch (e: Exception) { emptyList() }
+            ui.post {
+                if (control != null) return@post
+                if (found.isEmpty()) {
+                    status.text = "No PC found. Is VirtualSteering running on the PC, on the same Wi-Fi? You can also type its IP."
+                } else {
+                    status.text = "Tap your PC:"
+                    for ((ip, name) in found) wifiResults.addView(resultButton("$name  ·  $ip") { connect(UdpLink(ip), "wifi:$ip", "Wi-Fi ($name)") })
+                }
+            }
+        }.start()
+    }
+
+    private fun hasBtPermission() = Build.VERSION.SDK_INT < 31 ||
+        checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+
+    @SuppressLint("MissingPermission")
+    private fun showBluetooth() {
+        if (!hasBtPermission()) {
+            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 1)
+            return
+        }
+        val adapter = (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter
+        btResults.removeAllViews()
+        if (adapter == null || !adapter.isEnabled) { status.text = "Turn Bluetooth on first."; return }
+        val devices = adapter.bondedDevices.orEmpty()
+        if (devices.isEmpty()) { status.text = "No paired devices. Pair this phone with your PC in Windows Bluetooth settings."; return }
+        status.text = "Tap your PC:"
+        for (d in devices) {
+            val name = d.name ?: d.address
+            btResults.addView(resultButton(name) { connect(BluetoothLink(d, name), "bt:${d.address}", "Bluetooth ($name)") })
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode == 1) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) showBluetooth()
+            else status.text = "Bluetooth permission is needed to talk to the PC over Bluetooth."
+        }
+    }
+
+    // ---------------- connecting / reconnecting ----------------
+    private fun connect(l: Link, key: String, name: String) {
+        val token = ++attemptToken
+        status.text = "Connecting via $name…"
+        tryLink(l, key, name, token) { msg -> if (token == attemptToken) setStatus(msg) }
+    }
+
+    /** Runs connect() in the background; on success switches to the controls, otherwise calls onFail. */
+    private fun tryLink(l: Link, key: String, name: String, token: Int, onFail: (String) -> Unit) {
+        Thread {
+            try {
+                l.connect()
+                ui.post {
+                    if (token != attemptToken || control != null) { Thread { l.close() }.start(); return@post }
+                    link = l
+                    settings.lastLink = key
+                    settings.lastLinkName = name
+                    showControl()
+                }
+            } catch (e: Exception) {
+                l.close()
+                ui.post { onFail(e.message ?: "Could not connect.") }
+            }
+        }.start()
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun linkFor(key: String): Link? = when {
+        key == "usb" -> UsbLink()
+        key.startsWith("wifi:") -> UdpLink(key.removePrefix("wifi:"))
+        key.startsWith("bt:") && hasBtPermission() -> {
+            val adapter = (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter
+            if (adapter == null || !adapter.isEnabled) null
+            else adapter.getRemoteDevice(key.removePrefix("bt:")).let { BluetoothLink(it, it.name ?: "PC") }
+        }
+        else -> null
+    }
+
+    /** Tries the last connection up to [tries] times, 2 s apart. Any manual connect cancels it. */
+    private fun reconnect(tries: Int) {
+        val key = settings.lastLink
+        val name = settings.lastLinkName.ifEmpty { key }
+        val token = ++attemptToken
+        fun attempt(n: Int) {
+            if (token != attemptToken || control != null) return
+            val l = linkFor(key) ?: run { setStatus("Can't reconnect to $name right now. Pick a connection."); return }
+            status.text = if (tries > 1) "Reconnecting to $name ($n/$tries)…" else "Reconnecting to $name…"
+            tryLink(l, key, name, token) { msg ->
+                if (token != attemptToken) return@tryLink
+                if (n < tries) ui.postDelayed({ attempt(n + 1) }, 2000) else setStatus(msg)
+            }
+        }
+        attempt(1)
+    }
+
+    // ---------------- controls / sending ----------------
+    private fun showControl() {
+        startFeedbackReader()
+        val v = ControlView(this, state, tilt, settings,
+            onSettings = { Dialogs.settings(this, settings) { hideSystemBars(); tilt.smoothing = settings.smoothing; control?.relayout() } },
+            onExit = { disconnect("", retry = false) })
+        v.status = {
+            val ping = feedback.pingMs
+            val pingText = if (ping >= 0) "  ·  ping ${ping.toInt()} ms" else ""
+            val rumbleText = if (feedback.rumble > 0) "  ·  rumble ${feedback.rumble * 100 / 255}%" else ""
+            "● ${settings.lastLinkName}$pingText$rumbleText"
+        }
+        control = v
+        setContentView(v)
+        hideSystemBars()
+        startControl()
+        if (settings.pedalPressure && !settings.pressureCalibrated)
+            ui.postDelayed({ if (control === v) Dialogs.calibratePressure(this, settings) { hideSystemBars() } }, 400)
+    }
+
+    /** One reader per link, alive as long as that link is current (survives pause/resume). */
+    private fun startFeedbackReader() {
+        val l = link ?: return
+        Thread { feedback.run(l) { link === l } }.apply { name = "feedback"; isDaemon = true; start() }
+    }
+
+    private fun startControl() {
+        if (sending) return
+        val l = link ?: return
+        tilt.smoothing = settings.smoothing
+        tilt.start()
+        sending = true
+        val enc = PacketEncoder()
+        sender = Thread {
+            android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY)
+            var next = System.nanoTime()
+            try {
+                while (sending) {
+                    control?.updateState()
+                    val bytes = enc.encode(state)
+                    feedback.onSent(enc.lastSeq)
+                    l.send(bytes)
+                    next += 8_333_333L  // 120 Hz
+                    val wait = next - System.nanoTime()
+                    if (wait > 0) Thread.sleep(wait / 1_000_000, (wait % 1_000_000).toInt()) else next = System.nanoTime()
+                }
+            } catch (e: Exception) {
+                if (sending) ui.post { disconnect("Connection lost: ${e.message ?: "PC closed the link"}", retry = true) }
+            }
+        }.apply { name = "sender"; start() }
+    }
+
+    private fun stopControl() {
+        sending = false
+        feedback.stop()
+        tilt.stop()
+        sender?.join(200)
+        sender = null
+    }
+
+    private fun disconnect(message: String, retry: Boolean) {
+        stopControl()
+        val l = link
+        link = null
+        Thread { l?.close() }.start()
+        showConnect(message)
+        if (retry && settings.autoReconnect && settings.lastLink.isNotEmpty()) reconnect(tries = 5)
+    }
+
+    private fun hideSystemBars() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.insetsController?.let {
+                it.hide(WindowInsets.Type.systemBars())
+                it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = (View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN
+                or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE)
+        }
+    }
+}

@@ -1,0 +1,18 @@
+﻿# Downloaded toolchains (Android SDK, platform-tools, Kotlin): ~0.6 GB, see README "Build"
+/tools/
+
+# Build outputs
+pc/build/
+android/build/
+
+# Signing key and local settings: never publish
+*.keystore
+*.jks
+*.ini
+
+# Editor / OS clutter
+.vs/
+.vscode/
+*.user
+Thumbs.db
+.DS_Store

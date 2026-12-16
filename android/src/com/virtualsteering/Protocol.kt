@@ -1,0 +1,70 @@
+package com.virtualsteering
+
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+/** 24-byte packet shared with the PC app. See PROTOCOL.md. */
+object Protocol {
+    const val DATA_PORT = 28777
+    const val DISCOVERY_PORT = 28778
+    const val PACKET_SIZE = 24
+    const val SPP_UUID = "00001101-0000-1000-8000-00805F9B34FB"
+
+    const val MODE_CAR = 0
+    const val MODE_PLANE = 1
+
+    // Button bits (Xbox 360 layout)
+    const val A = 1 shl 0
+    const val B = 1 shl 1
+    const val X = 1 shl 2
+    const val Y = 1 shl 3
+    const val LB = 1 shl 4
+    const val RB = 1 shl 5
+    const val BACK = 1 shl 6
+    const val START = 1 shl 7
+    const val D_UP = 1 shl 8
+    const val D_DOWN = 1 shl 9
+    const val D_LEFT = 1 shl 10
+    const val D_RIGHT = 1 shl 11
+    const val L_THUMB = 1 shl 12
+    const val R_THUMB = 1 shl 13
+}
+
+/** Everything the phone sends, in normalized units. */
+class ControlState {
+    @Volatile var mode = Protocol.MODE_CAR
+    @Volatile var steer = 0f     // -1..1, + = right
+    @Volatile var pitch = 0f     // -1..1, + = top tilted away (push forward)
+    @Volatile var rudder = 0f    // -1..1
+    @Volatile var throttle = 0f  // 0..1
+    @Volatile var brake = 0f     // 0..1
+    @Volatile var buttons = 0
+}
+
+class PacketEncoder {
+    private val buf = ByteBuffer.allocate(Protocol.PACKET_SIZE).order(ByteOrder.LITTLE_ENDIAN)
+    private var seq = 0
+    /** Seq of the packet encode() just built. */
+    var lastSeq = 0
+        private set
+
+    fun encode(s: ControlState): ByteArray {
+        fun axis(v: Float) = (v.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+        fun pedal(v: Float) = (v.coerceIn(0f, 1f) * 65535f).toInt().toShort()  // stored as u16
+        buf.clear()
+        buf.putShort(0x5356)            // magic 'V','S'
+        buf.put(1)                      // version
+        buf.put(s.mode.toByte())
+        lastSeq = seq
+        buf.putShort(seq.toShort())
+        seq = (seq + 1) and 0xFFFF
+        buf.putShort(axis(s.steer))
+        buf.putShort(axis(s.pitch))
+        buf.putShort(axis(s.rudder))
+        buf.putShort(pedal(s.throttle))
+        buf.putShort(pedal(s.brake))
+        buf.putInt(s.buttons)
+        buf.putInt(0)
+        return buf.array().copyOf()
+    }
+}

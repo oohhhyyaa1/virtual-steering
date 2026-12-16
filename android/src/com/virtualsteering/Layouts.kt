@@ -1,0 +1,33 @@
+package com.virtualsteering
+
+/** An on-screen button: what it sends, its default name, and whether it shows up before the user customizes. */
+data class ButtonDef(val id: String, val label: String, val bit: Int, val shownByDefault: Boolean = true)
+
+object Layouts {
+    val car = listOf(
+        ButtonDef("gear_down", "GEAR −", Protocol.LB),
+        ButtonDef("gear_up", "GEAR +", Protocol.RB),
+        ButtonDef("handbrake", "HANDBRAKE", Protocol.A),
+        ButtonDef("look_back", "LOOK BACK", Protocol.Y),
+        ButtonDef("horn", "HORN", Protocol.L_THUMB),
+        ButtonDef("camera", "CAMERA", Protocol.BACK, shownByDefault = false),
+        ButtonDef("nitro", "NITRO", Protocol.B, shownByDefault = false),
+        ButtonDef("reset", "RESET", Protocol.X, shownByDefault = false),
+        ButtonDef("lights", "LIGHTS", Protocol.D_UP, shownByDefault = false),
+        ButtonDef("pause", "PAUSE", Protocol.START),
+    )
+
+    val plane = listOf(
+        ButtonDef("flaps_up", "FLAPS ▲", Protocol.D_UP),
+        ButtonDef("flaps_down", "FLAPS ▼", Protocol.D_DOWN),
+        ButtonDef("gear", "GEAR", Protocol.X),
+        ButtonDef("trim_up", "TRIM ▲", Protocol.Y),
+        ButtonDef("trim_down", "TRIM ▼", Protocol.B),
+        ButtonDef("spoilers", "SPOILERS", Protocol.R_THUMB, shownByDefault = false),
+        ButtonDef("view", "VIEW", Protocol.BACK, shownByDefault = false),
+        ButtonDef("parking", "PARK BRAKE", Protocol.A, shownByDefault = false),
+        ButtonDef("pause", "PAUSE", Protocol.START),
+    )
+
+    fun buttons(mode: Int) = if (mode == Protocol.MODE_PLANE) plane else car
+}

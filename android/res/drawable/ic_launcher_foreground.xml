@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Glowing steering wheel (same design as assets/logo.png). 108dp adaptive-icon canvas, wheel inside the 66dp safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+
+    <!-- soft glow -->
+    <path android:pathData="M32,54 a22,22 0 1,0 44,0 a22,22 0 1,0 -44,0"
+        android:strokeWidth="11" android:strokeColor="#263EE6FF" android:fillColor="#00000000" />
+
+    <!-- rim -->
+    <path android:pathData="M34,54 a20,20 0 1,0 40,0 a20,20 0 1,0 -40,0"
+        android:strokeWidth="5.5" android:fillColor="#00000000">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="34" android:startY="34" android:endX="74" android:endY="74">
+                <item android:offset="0" android:color="#FF3EE6FF" />
+                <item android:offset="1" android:color="#FF966EFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- spokes: left, right, bottom -->
+    <path android:pathData="M34,54 H48 M60,54 H74 M54,60 V74"
+        android:strokeWidth="5.5" android:strokeLineCap="round" android:fillColor="#00000000">
+        <aapt:attr name="android:strokeColor">
+            <gradient android:type="linear" android:startX="34" android:startY="34" android:endX="74" android:endY="74">
+                <item android:offset="0" android:color="#FF3EE6FF" />
+                <item android:offset="1" android:color="#FF966EFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- hub -->
+    <path android:pathData="M47.5,54 a6.5,6.5 0 1,0 13,0 a6.5,6.5 0 1,0 -13,0">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear" android:startX="47" android:startY="47" android:endX="61" android:endY="61">
+                <item android:offset="0" android:color="#FF3EE6FF" />
+                <item android:offset="1" android:color="#FF966EFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- top-centre marker -->
+    <path android:pathData="M51.2,34.2 A20,20 0 0,1 56.8,34.2"
+        android:strokeWidth="5.8" android:strokeColor="#FFFFFFFF" android:fillColor="#00000000" />
+</vector>

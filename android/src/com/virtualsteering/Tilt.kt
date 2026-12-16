@@ -24,6 +24,23 @@ import kotlin.math.sqrt
 class Tilt(private val context: Context) : SensorEventListener {
     @Volatile var wheelDeg = 0f; private set
     @Volatile var pitchDeg = 0f; private set
+    /**
+     * Drift compensation: when the wheel rests near center and barely moves for a while, the neutral point creeps
+     * toward where the phone actually is (max 0.5°/s). It never moves while you're steering.
+     */
+    @Volatile var driftComp = true
+    /** Degrees the neutral point has been corrected so far (shown in the Steering Lab). */
+    @Volatile var driftOffset = 0f; private set
+    @Volatile var rawWheelDeg = 0f; private set
+    @Volatile var rawPitchDeg = 0f; private set
+    @Volatile var rateDps = 0f; private set      // how fast the wheel is turning, deg/s
+    @Volatile var updatesPerSec = 0; private set
+    private var restSince = 0L
+    private var lastT = 0L
+    private var lastWheel = 0f
+    private var count = 0
+    private var countStart = 0L
+
     /** 0 = rawest, 1 = smoothest. */
     @Volatile var smoothing = 0.35f
         set(v) { field = v; configureFilters() }
@@ -63,6 +80,8 @@ class Tilt(private val context: Context) : SensorEventListener {
     fun center() {
         centerWheel = rawWheel
         centerPitch = rawPitch
+        driftOffset = 0f
+        restSince = 0L
         wheelFilter.reset(); pitchFilter.reset()
     }
 
@@ -92,7 +111,27 @@ class Tilt(private val context: Context) : SensorEventListener {
         rawWheel = Math.toDegrees(atan2(-sx.toDouble(), sy.toDouble())).toFloat()
         rawPitch = Math.toDegrees(atan2(sz.toDouble(), sqrt((sx * sx + sy * sy).toDouble()))).toFloat()
 
-        wheelDeg = wheelFilter.filterAngle(wrap(rawWheel - centerWheel).toDouble(), e.timestamp).toFloat()
+        rawWheelDeg = rawWheel
+        rawPitchDeg = rawPitch
+        val w = wheelFilter.filterAngle(wrap(rawWheel - centerWheel).toDouble(), e.timestamp).toFloat()
+        val t = e.timestamp
+        if (lastT != 0L) {
+            val dt = ((t - lastT) / 1e9f).coerceIn(1e-4f, 0.1f)
+            rateDps = rateDps * 0.9f + 0.1f * abs(wrap(w - lastWheel)) / dt
+            // Drift: only while resting within 4° of center and turning slower than 2°/s for 1.5 s
+            if (driftComp && abs(w) < 4f && rateDps < 2f) {
+                if (restSince == 0L) restSince = t
+                if (t - restSince > 1_500_000_000L) {
+                    val step = (w).coerceIn(-0.5f * dt, 0.5f * dt)
+                    centerWheel = wrap(centerWheel + step)
+                    driftOffset += step
+                }
+            } else restSince = 0L
+        }
+        lastT = t
+        lastWheel = w
+        if (++count >= 50) { updatesPerSec = (count * 1e9 / (t - countStart).coerceAtLeast(1)).toInt(); count = 0; countStart = t }
+        wheelDeg = w
         pitchDeg = pitchFilter.filter((rawPitch - centerPitch).toDouble(), e.timestamp).toFloat()
     }
 

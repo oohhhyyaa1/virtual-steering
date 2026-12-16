@@ -34,8 +34,10 @@ class ControlView(
 
     enum class Kind { GAS, BRAKE, THROTTLE, RUDDER, BUTTON, CENTER, SETTINGS, EXIT, WHEEL }
 
-    class Ctl(val kind: Kind, val label: String, val bit: Int = 0) {
+    class Ctl(val kind: Kind, val label: String, val bit: Int = 0, val id: String = kind.name.lowercase()) {
         val rect = RectF()
+        var opacity = 1f
+        var rotation = 0f             // degrees, buttons only
         @Volatile var value = 0f      // pedals / sliders
         @Volatile var pressed = false
         var bg: Shader? = null        // cached gradients, rebuilt on layout
@@ -85,7 +87,7 @@ class ControlView(
         val swap = settings.swapSides
 
         // Top row: the user's buttons
-        val buttons = settings.visibleButtons().map { (def, label) -> Ctl(Kind.BUTTON, label, def.bit) }
+        val buttons = settings.visibleButtons().map { (def, label) -> Ctl(Kind.BUTTON, label, def.bit, "btn." + def.id) }
         if (buttons.isNotEmpty()) {
             val bw = (w - 2 * m - gap * (buttons.size - 1)) / buttons.size
             buttons.forEachIndexed { i, b -> val l = m + i * (bw + gap); b.rect.set(l, m, l + bw, m + btnH) }
@@ -136,6 +138,9 @@ class ControlView(
             center.set(left.right + m, sideTop, right.left - m, h - m)
         }
 
+        // Editor overrides (normalized) replace the computed positions.
+        applyLayout(list, w, h)
+
         for (c in list) {
             val isBtn = c.kind == Kind.BUTTON
             c.bg = LinearGradient(0f, c.rect.top, 0f, c.rect.bottom,
@@ -175,6 +180,166 @@ class ControlView(
         controls = list
     }
 
+    // ---------- layout editor ----------
+    private fun applyLayout(list: List<Ctl>, w: Int, h: Int) {
+        val json = settings.layout
+        if (json.isEmpty()) return
+        try {
+            val o = org.json.JSONObject(json)
+            fun put(r: RectF, a: org.json.JSONArray) = r.set(a.getDouble(0).toFloat() * w, a.getDouble(1).toFloat() * h,
+                (a.getDouble(0) + a.getDouble(2)).toFloat() * w, (a.getDouble(1) + a.getDouble(3)).toFloat() * h)
+            o.optJSONArray("wheel")?.let { put(center, it) }
+            for (c in list) {
+                val a = o.optJSONArray(c.id) ?: continue
+                put(c.rect, a)
+                c.opacity = a.optDouble(4, 1.0).toFloat().coerceIn(0.15f, 1f)
+                c.rotation = a.optDouble(5, 0.0).toFloat()
+            }
+        } catch (_: Exception) { }
+    }
+
+    /** Current positions of everything, as layout JSON. */
+    private fun layoutJson(): String {
+        val o = org.json.JSONObject()
+        val w = width.toFloat(); val h = height.toFloat()
+        fun arr(r: RectF, op: Float = 1f, rot: Float = 0f) = org.json.JSONArray().apply {
+            put((r.left / w).toDouble()); put((r.top / h).toDouble()); put((r.width() / w).toDouble()); put((r.height() / h).toDouble())
+            put(op.toDouble()); put(rot.toDouble())
+        }
+        o.put("wheel", arr(center))
+        for (c in controls) if (c.kind != Kind.WHEEL) o.put(c.id, arr(c.rect, c.opacity, c.rotation))
+        return o.toString()
+    }
+
+    @Volatile var editing = false; private set
+    private var selected: Ctl? = null
+    private var selWheel = false                 // the wheel/yoke area is selected
+    private var dragMode = 0                     // 1 move, 2 resize
+    private var dragX = 0f; private var dragY = 0f
+    private val undo = ArrayDeque<String>()
+    private val redo = ArrayDeque<String>()
+    private var snap = true
+    private var guideX = -1f; private var guideY = -1f
+    private val tools = ArrayList<Pair<String, RectF>>()
+
+    fun startEditing() {
+        editing = true
+        undo.clear(); redo.clear()
+        selected = null; selWheel = false
+        byPointer.keys.toList().forEach { release(it, fire = false) }
+        invalidate()
+    }
+
+    private fun snapshot() { undo.addLast(layoutJson()); if (undo.size > 50) undo.removeFirst(); redo.clear() }
+    private fun restore(json: String) { settings.layout = json; buildControls(width, height); selected = null; selWheel = false }
+
+    private fun editorTool(name: String) {
+        val c = selected
+        when (name) {
+            "UNDO" -> undo.removeLastOrNull()?.let { redo.addLast(layoutJson()); restore(it) }
+            "REDO" -> redo.removeLastOrNull()?.let { undo.addLast(layoutJson()); restore(it) }
+            "SNAP" -> snap = !snap
+            "FADE" -> if (c != null) { snapshot(); c.opacity = if (c.opacity <= 0.3f) 1f else c.opacity - 0.25f }
+            "ROTATE" -> if (c != null && c.kind == Kind.BUTTON) { snapshot(); c.rotation = (c.rotation + 15f) % 360f }
+            "HIDE" -> if (c != null && c.kind == Kind.BUTTON) {
+                snapshot()
+                Layouts.buttons(settings.mode).firstOrNull { "btn." + it.id == c.id }?.let { settings.setButtonShown(it, false) }
+                settings.layout = layoutJson(); buildControls(width, height); selected = null
+            }
+            "RESET" -> { snapshot(); restore("") }
+            "SAVE" -> { settings.layout = layoutJson(); editing = false; selected = null; selWheel = false; buildControls(width, height) }
+        }
+    }
+
+    private fun editTouch(e: MotionEvent) {
+        val x = e.x; val y = e.y
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                tools.firstOrNull { it.second.contains(x, y) }?.let { editorTool(it.first); dragMode = 0; return }
+                val sel = selected
+                val selR = sel?.rect ?: if (selWheel) center else null
+                if (selR != null && kotlin.math.hypot(x - selR.right, y - selR.bottom) < 28 * dp) { snapshot(); dragMode = 2 }
+                else {
+                    val hitC = controls.lastOrNull { it.kind != Kind.WHEEL && it.rect.contains(x, y) }
+                    selected = hitC
+                    selWheel = hitC == null && center.contains(x, y)
+                    dragMode = if (hitC != null || selWheel) { snapshot(); 1 } else 0
+                }
+                dragX = x; dragY = y
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val r = selected?.rect ?: if (selWheel) center else return
+                val dx = x - dragX; val dy = y - dragY
+                dragX = x; dragY = y
+                if (dragMode == 1) r.offset(dx, dy)
+                else if (dragMode == 2) { r.right = max(r.left + 40 * dp, r.right + dx); r.bottom = max(r.top + 30 * dp, r.bottom + dy) }
+                // snap to a 1% grid and show a guide when centered on the screen
+                if (snap) {
+                    val gx = width / 100f; val gy = height / 100f
+                    val nl = Math.round(r.left / gx) * gx; val nt = Math.round(r.top / gy) * gy
+                    if (dragMode == 1) r.offsetTo(nl, nt) else { r.right = Math.round(r.right / gx) * gx; r.bottom = Math.round(r.bottom / gy) * gy }
+                }
+                guideX = if (kotlin.math.abs(r.centerX() - width / 2f) < 6 * dp) width / 2f else -1f
+                guideY = if (kotlin.math.abs(r.centerY() - height / 2f) < 6 * dp) height / 2f else -1f
+                if (guideX > 0 && snap) r.offset(width / 2f - r.centerX(), 0f)
+                if (selWheel) refreshWheelShaders()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { dragMode = 0; guideX = -1f; guideY = -1f }
+        }
+    }
+
+    private fun refreshWheelShaders() {
+        val r = wheelRadius()
+        centerGlow = RadialGradient(center.centerX(), center.centerY(), max(r, 1f) * 1.6f,
+            Color.argb(90, 124, 92, 255), Color.argb(0, 124, 92, 255), Shader.TileMode.CLAMP)
+        metal = LinearGradient(0f, center.centerY() - r * 0.13f, 0f, center.centerY() + r * 0.13f,
+            intArrayOf(Color.rgb(200, 204, 245), Color.rgb(112, 118, 180), Color.rgb(58, 64, 118)), null, Shader.TileMode.CLAMP)
+        hubShader = RadialGradient(center.centerX(), center.centerY() - r * 0.08f, max(r, 1f) * 0.32f,
+            Color.rgb(52, 62, 130), Color.rgb(10, 14, 44), Shader.TileMode.CLAMP)
+        column = LinearGradient(center.centerX() - r * 0.07f, 0f, center.centerX() + r * 0.07f, 0f,
+            intArrayOf(Color.rgb(40, 46, 100), Color.rgb(150, 156, 220), Color.rgb(40, 46, 100)), null, Shader.TileMode.CLAMP)
+    }
+
+    private fun drawEditor(cv: Canvas) {
+        // dim + grid hint
+        fill.color = Color.argb(70, 0, 0, 0); cv.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
+        stroke.strokeWidth = 1.5f * dp
+        for (c in controls) if (c.kind != Kind.WHEEL) {
+            stroke.color = if (c === selected) Ui.ACCENT else Color.argb(120, 255, 255, 255)
+            cv.drawRect(c.rect, stroke)
+        }
+        stroke.color = if (selWheel) Ui.ACCENT else Color.argb(80, 255, 255, 255)
+        cv.drawRect(center, stroke)
+        (selected?.rect ?: if (selWheel) center else null)?.let { r ->
+            drawGlow(cv, r, Ui.ACCENT, 0.6f, 4 * dp)
+            fill.color = Ui.ACCENT; cv.drawCircle(r.right, r.bottom, 10 * dp, fill)   // resize handle
+            val sel = selected
+            val info = if (sel != null) "${sel.label.ifEmpty { sel.id }}  ·  ${(sel.opacity * 100).toInt()}%  ·  ${sel.rotation.toInt()}°" else "WHEEL AREA"
+            label(cv, info, r.centerX(), r.top - 8 * dp, width.toFloat(), 12f, Ui.ACCENT)
+        }
+        stroke.color = Ui.ACCENT; stroke.strokeWidth = 1f * dp
+        if (guideX > 0) cv.drawLine(guideX, 0f, guideX, height.toFloat(), stroke)
+        if (guideY > 0) cv.drawLine(0f, guideY, width.toFloat(), guideY, stroke)
+        // toolbar
+        val names = listOf("UNDO", "REDO", if (snap) "SNAP ON" else "SNAP OFF", "FADE", "ROTATE", "HIDE", "RESET", "SAVE")
+        val bw = 84 * dp; val bh = 38 * dp; val gap = 6 * dp
+        val total = names.size * bw + (names.size - 1) * gap
+        var x = (width - total) / 2f
+        val y = height - bh - 10 * dp
+        tools.clear()
+        for (n in names) {
+            val r = RectF(x, y, x + bw, y + bh)
+            tools += (if (n.startsWith("SNAP")) "SNAP" else n) to r
+            fill.color = if (n == "SAVE") Ui.ACCENT_DARK else Color.argb(230, 13, 18, 28)
+            cv.drawRoundRect(r, 6 * dp, 6 * dp, fill)
+            stroke.color = Color.argb(140, 36, 168, 255); stroke.strokeWidth = 1.2f * dp
+            cv.drawRoundRect(r, 6 * dp, 6 * dp, stroke)
+            label(cv, n, r.centerX(), r.centerY() + 4 * dp, bw - 6 * dp, 11f)
+            x += bw + gap
+        }
+        label(cv, "LAYOUT EDITOR · drag to move · corner dot to resize", width / 2f, 18 * dp, width.toFloat(), 12f, Ui.ACCENT)
+    }
+
     private fun wheelRadius() = min(center.width(), center.height()) / 2f * 0.92f
 
     fun relayout() {
@@ -188,6 +353,10 @@ class ControlView(
 
     // ---------- output (called ~120x/s from the sender thread) ----------
     fun updateState() {
+        if (editing) {
+            state.steer = 0f; state.pitch = 0f; state.rudder = 0f; state.throttle = 0f; state.brake = 0f; state.buttons = 0
+            return
+        }
         state.steer = settings.shape(steerDeg() / settings.range)
         var gas = 0f; var brake = 0f; var throttle = 0f; var rudder = 0f; var bits = 0
         for (c in controls) when (c.kind) {
@@ -215,6 +384,7 @@ class ControlView(
     // ---------- touch ----------
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (editing) { editTouch(e); invalidate(); return true }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = e.actionIndex
@@ -333,14 +503,21 @@ class ControlView(
         if (!plane) drawRoad(canvas)
         springBack()
         if (plane) drawYoke(canvas) else drawWheel(canvas)
-        for (c in controls) when (c.kind) {
-            Kind.GAS, Kind.BRAKE -> drawPedal(canvas, c)
-            Kind.THROTTLE -> drawThrottle(canvas, c)
-            Kind.RUDDER -> drawRudder(canvas, c)
-            Kind.BUTTON -> drawButton(canvas, c)
-            Kind.WHEEL -> drawTouchHint(canvas, c)
-            else -> drawUtility(canvas, c)
+        for (c in controls) {
+            val layered = c.opacity < 0.99f
+            if (layered) canvas.saveLayerAlpha(null, (c.opacity * 255).toInt()) else canvas.save()
+            if (c.rotation != 0f) canvas.rotate(c.rotation, c.rect.centerX(), c.rect.centerY())
+            when (c.kind) {
+                Kind.GAS, Kind.BRAKE -> drawPedal(canvas, c)
+                Kind.THROTTLE -> drawThrottle(canvas, c)
+                Kind.RUDDER -> drawRudder(canvas, c)
+                Kind.BUTTON -> drawButton(canvas, c)
+                Kind.WHEEL -> drawTouchHint(canvas, c)
+                else -> drawUtility(canvas, c)
+            }
+            canvas.restore()
         }
+        if (editing) { drawEditor(canvas); postInvalidateOnAnimation(); return }
         setText(13f, Ui.TEXT_DIM)
         text.textAlign = Paint.Align.RIGHT
         canvas.drawText(status(), width - 16 * dp, statusY, text)

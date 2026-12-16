@@ -40,15 +40,28 @@ class Feedback(context: Context, private val settings: Settings) {
                 pending.write(buf, 0, n)
                 val data = pending.toByteArray()
                 var i = 0
-                while (data.size - i >= FRAME) {
-                    if (data[i] == 0x56.toByte() && data[i + 1] == 0x46.toByte()) {   // 'V','F'
+                while (data.size - i >= 2) {
+                    if (data[i] == 0x56.toByte() && data[i + 1] == 0x46.toByte()) {   // 'V','F' v1 feedback
+                        if (data.size - i < FRAME) break
                         val large = data[i + 2].toInt() and 0xFF
                         val small = data[i + 3].toInt() and 0xFF
                         val echo = (data[i + 4].toInt() and 0xFF) or ((data[i + 5].toInt() and 0xFF) shl 8)
-                        onFrame(large, small, echo)
+                        session?.countFrame()
+                        onFrame(max(large, (small * 0.7f).toInt()), echo)
                         i += FRAME
+                    } else if (data[i] == 0x56.toByte() && data[i + 1] == 0x4D.toByte()) {   // 'V','M' v2 message
+                        if (data.size - i < 8) break
+                        val len = (data[i + 4].toInt() and 0xFF) or ((data[i + 5].toInt() and 0xFF) shl 8)
+                        if (len > V2.MAX_PAYLOAD) { i++; continue }
+                        if (data.size - i < len + 10) break
+                        val crc = (data[i + 8 + len].toInt() and 0xFF) or ((data[i + 9 + len].toInt() and 0xFF) shl 8)
+                        if (V2.crc16(data, i, 8 + len) != crc) { i++; continue }
+                        val type = data[i + 2].toInt() and 0xFF
+                        session?.onMessage(type, V2.Reader(data, i + 8, i + 8 + len)) { mixed, echo -> onFrame(mixed, echo) }
+                        i += len + 10
                     } else i++   // misaligned: resync on the magic bytes
                 }
+                if (data.size - i > 4096) i = data.size   // garbage: never grow without bound
                 pending.reset()
                 pending.write(data, i, data.size - i)
             }
@@ -60,7 +73,11 @@ class Feedback(context: Context, private val settings: Settings) {
         }
     }
 
-    private fun onFrame(large: Int, small: Int, echo: Int) {
+    /** v2 state for the current link; the reader hands it every 'V''M' message. */
+    @Volatile var session: V2Session? = null
+
+    /** [level] 0..255: v1 = max(heavy, light*0.7) computed here, v2 = the PC's mixed intensity. */
+    private fun onFrame(level: Int, echo: Int) {
         val now = System.nanoTime()
         lastFrameAt = now
         val sent = sentAt[echo]
@@ -68,8 +85,7 @@ class Feedback(context: Context, private val settings: Settings) {
             val rtt = (now - sent) / 1e6f
             if (rtt in 0f..2000f) pingMs = if (pingMs < 0) rtt else pingMs * 0.85f + rtt * 0.15f
         }
-        // Heavy motor counts fully, the light "texture" motor a bit less.
-        val amp = if (!settings.rumbleOn) 0 else (max(large, (small * 0.7f).toInt()) * settings.rumbleStrength).toInt()
+        val amp = if (!settings.rumbleOn) 0 else (level * settings.rumbleStrength).toInt()
         vibrate(amp.coerceIn(0, 255))
     }
 

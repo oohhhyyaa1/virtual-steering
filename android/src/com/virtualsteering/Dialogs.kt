@@ -22,16 +22,44 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 object Dialogs {
+    /** Set by the activity: opens the drag-and-drop editor on the drive screen. */
+    var onEditLayout: (() -> Unit)? = null
 
-    fun settings(a: Activity, s: Settings, onClose: () -> Unit) {
+    fun settings(a: Activity, s: Settings, tilt: Tilt, onClose: () -> Unit) {
         val plane = s.mode == Protocol.MODE_PLANE
         val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 24, 48, 24) }
         fun slider(label: String, min: Int, max: Int, value: Int, unit: String, set: (Int) -> Unit) =
             addSlider(a, col, label, min, max, value, unit, set)
 
+        var dialog: AlertDialog? = null
+        var reopen = false
         col.addView(Button(a).apply {
             text = "Customize layout (buttons, sides, sizes)"
             setOnClickListener { customizeLayout(a, s, onClose) }
+        })
+        // ----- Steering Lab -----
+        col.addView(TextView(a).apply { text = "STEERING LAB"; textSize = 13f; alpha = 0.7f; letterSpacing = 0.15f; setPadding(0, 24, 0, 4) })
+        if (!s.touchSteering) col.addView(LabView(a, s, tilt), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (a.resources.displayMetrics.density * 170).toInt()))
+        col.addView(TextView(a).apply { text = "Presets"; textSize = 15f; setPadding(0, 12, 0, 0) })
+        col.addView(LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            listOf("Precise", "Balanced", "Arcade").forEachIndexed { i, n ->
+                addView(Button(a).apply {
+                    text = n
+                    setOnClickListener { s.applyPreset(i); tilt.smoothing = s.smoothing; reopen = true; dialog?.dismiss() }
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            }
+        })
+        col.addView(TextView(a).apply { text = "Response curve"; textSize = 15f; setPadding(0, 12, 0, 0) })
+        val curveBox = android.widget.RadioGroup(a).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("Soft center", "Linear", "Aggressive").forEachIndexed { i, n ->
+            curveBox.addView(android.widget.RadioButton(a).apply { text = n; id = 100 + i; isChecked = s.curveType == i })
+        }
+        col.addView(curveBox)
+        if (!s.touchSteering) col.addView(CheckBox(a).apply {
+            text = "Drift compensation (re-centers slowly only while you hold the wheel still near center)"
+            isChecked = s.driftComp
+            setOnCheckedChangeListener { _, c -> s.driftComp = c; tilt.driftComp = c }
         })
         col.addView(CheckBox(a).apply {
             text = if (plane) "Touch stick: steer with your finger instead of tilting (no gyro)"
@@ -55,8 +83,9 @@ object Dialogs {
                 slider("Phone tilt for full steer, each way", 30, 180, s.range.roundToInt().coerceAtMost(180), "°") { s.range = it.toFloat() }
         }
         val curve = CurveView(a, s)
+        curveBox.setOnCheckedChangeListener { _, id -> s.curveType = id - 100; curve.invalidate() }
         slider("Dead zone", 0, 20, (s.deadzone * 100).roundToInt(), "%") { s.deadzone = it / 100f; curve.invalidate() }
-        slider("Soft center (expo)", 0, 100, (s.expo * 100).roundToInt(), "%") { s.expo = it / 100f; curve.invalidate() }
+        slider(if (s.curveType == 2) "Aggressiveness" else "Soft center (expo)", 0, 100, (s.expo * 100).roundToInt(), "%") { s.expo = it / 100f; curve.invalidate() }
         col.addView(TextView(a).apply { text = "Steering feel: how far you turn → how much the game steers"; textSize = 13f; alpha = 0.7f; setPadding(0, 16, 0, 4) })
         col.addView(curve, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (a.resources.displayMetrics.density * 150).toInt()))
         if (!s.touchSteering)
@@ -82,12 +111,48 @@ object Dialogs {
             setOnClickListener { calibratePressure(a, s) {} }
         })
 
-        AlertDialog.Builder(a)
+        dialog = AlertDialog.Builder(a)
             .setTitle(if (plane) "Plane settings" else "Car settings")
             .setView(ScrollView(a).apply { addView(col) })
             .setPositiveButton("Done", null)
-            .setOnDismissListener { onClose() }
+            .setOnDismissListener { if (reopen) settings(a, s, tilt, onClose) else onClose() }
             .show()
+    }
+
+    /** Live view of the tilt pipeline: the phone as you hold it, the steering that comes out, raw angles and drift. */
+    @SuppressLint("ViewConstructor")
+    private class LabView(context: Context, private val s: Settings, private val tilt: Tilt) : View(context) {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val dp = context.resources.displayMetrics.density
+        private val r = android.graphics.RectF()
+        override fun onDraw(c: Canvas) {
+            val w = width.toFloat(); val h = height.toFloat()
+            // phone outline rotated by the wheel angle
+            val cx = h * 0.6f; val cy = h / 2
+            c.save(); c.rotate(tilt.wheelDeg, cx, cy)
+            p.style = Paint.Style.STROKE; p.strokeWidth = 3 * dp; p.color = Ui.ACCENT
+            r.set(cx - h * 0.45f, cy - h * 0.22f, cx + h * 0.45f, cy + h * 0.22f)
+            c.drawRoundRect(r, 10 * dp, 10 * dp, p)
+            p.style = Paint.Style.FILL; c.drawCircle(cx + h * 0.38f, cy, 3 * dp, p)
+            c.restore()
+            p.color = Color.argb(90, 255, 255, 255); p.strokeWidth = 1.5f * dp
+            c.drawLine(cx, cy - h * 0.48f, cx, cy + h * 0.48f, p)
+            // output bar
+            val out = s.shape(tilt.wheelDeg / s.range)
+            val bx = h * 1.25f; val bw = w - bx - 8 * dp; val by = h * 0.18f
+            p.color = Color.argb(60, 255, 255, 255)
+            r.set(bx, by, bx + bw, by + 14 * dp); c.drawRoundRect(r, 7 * dp, 7 * dp, p)
+            p.color = Ui.ACCENT
+            val mid = bx + bw / 2
+            r.set(minOf(mid, mid + out * bw / 2), by, maxOf(mid, mid + out * bw / 2), by + 14 * dp); c.drawRect(r, p)
+            p.color = Color.WHITE; p.textSize = 13 * dp
+            c.drawText("Output ${(out * 100).roundToInt()}%", bx, by + 34 * dp, p)
+            p.color = Color.argb(180, 255, 255, 255); p.textSize = 12 * dp
+            c.drawText("Wheel ${"%.1f".format(tilt.wheelDeg)}°   Pitch ${"%.1f".format(tilt.pitchDeg)}°", bx, by + 58 * dp, p)
+            c.drawText("Drift corrected ${"%.2f".format(tilt.driftOffset)}°   ${tilt.sensorName} · ${tilt.updatesPerSec} Hz", bx, by + 78 * dp, p)
+            c.drawText(if (tilt.updatesPerSec > 0) "Calibrated: tap CENTER in the drive screen to reset" else "Sensor idle (connect to start it)", bx, by + 98 * dp, p)
+            postInvalidateOnAnimation()
+        }
     }
 
     private fun addSlider(a: Activity, col: LinearLayout, label: String, min: Int, max: Int, value: Int, unit: String, set: (Int) -> Unit) {
@@ -110,6 +175,37 @@ object Dialogs {
     fun customizeLayout(a: Activity, s: Settings, onClose: () -> Unit) {
         val plane = s.mode == Protocol.MODE_PLANE
         val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 24, 48, 24) }
+        var dlg: AlertDialog? = null
+        col.addView(Button(a).apply {
+            text = "Edit on screen: drag, resize, fade, rotate"
+            setOnClickListener { dlg?.dismiss(); onEditLayout?.invoke() }
+        })
+        val clip = a.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        col.addView(LinearLayout(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(Button(a).apply {
+                text = "Copy layout"
+                setOnClickListener {
+                    val o = org.json.JSONObject().put("schemaVersion", 1).put("mode", s.mode).put("layout", s.layout)
+                    clip.setPrimaryClip(android.content.ClipData.newPlainText("Virtual Steering layout", o.toString()))
+                    android.widget.Toast.makeText(a, "Layout copied. Paste it anywhere to share or back it up.", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(Button(a).apply {
+                text = "Paste layout"
+                setOnClickListener {
+                    val msg = try {
+                        val t = clip.primaryClip?.getItemAt(0)?.text?.toString() ?: ""
+                        val o = org.json.JSONObject(t)
+                        val lay = o.getString("layout")
+                        if (lay.isNotEmpty()) org.json.JSONObject(lay)   // must parse
+                        if (o.optInt("mode", s.mode) != s.mode) "That layout is for the other mode (car/plane)."
+                        else { s.layout = lay; "Layout imported." }
+                    } catch (_: Exception) { "The clipboard has no Virtual Steering layout." }
+                    android.widget.Toast.makeText(a, msg, android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        })
 
         col.addView(CheckBox(a).apply {
             text = if (plane) "Swap sides (throttle on the right, brakes on the left)"
@@ -146,12 +242,12 @@ object Dialogs {
             col.addView(row)
         }
 
-        AlertDialog.Builder(a)
+        dlg = AlertDialog.Builder(a)
             .setTitle(if (plane) "Plane layout" else "Car layout")
             .setView(ScrollView(a).apply { addView(col) })
             .setPositiveButton("Done", null)
             .setNeutralButton("Reset") { _, _ ->
-                s.swapSides = false; s.pedalWidth = 0.19f; s.buttonHeight = 0.15f
+                s.swapSides = false; s.pedalWidth = 0.19f; s.buttonHeight = 0.15f; s.layout = ""
                 for (b in Layouts.buttons(s.mode)) { s.setButtonShown(b, b.shownByDefault); s.setButtonLabel(b, "") }
             }
             .setOnDismissListener { onClose() }

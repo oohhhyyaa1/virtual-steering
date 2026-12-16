@@ -32,6 +32,7 @@ class MainActivity : Activity() {
     private var control: ControlView? = null
     @Volatile private var sending = false
     private var sender: Thread? = null
+    @Volatile private var v2: V2Session? = null
     private var attemptToken = 0   // bumped by every new connect attempt; stale auto-retries check it and stop
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -326,15 +327,18 @@ class MainActivity : Activity() {
     private fun showControl() {
         startFeedbackReader()
         val v = ControlView(this, state, tilt, settings,
-            onSettings = { Dialogs.settings(this, settings) { hideSystemBars(); tilt.smoothing = settings.smoothing; control?.relayout() } },
+            onSettings = { Dialogs.settings(this, settings, tilt) { hideSystemBars(); tilt.smoothing = settings.smoothing; control?.relayout() } },
             onExit = { disconnect("", retry = false) })
         v.status = {
             val ping = feedback.pingMs
             val pingText = if (ping >= 0) "  ·  ping ${ping.toInt()} ms" else ""
             val rumbleText = if (feedback.rumble > 0) "  ·  rumble ${feedback.rumble * 100 / 255}%" else ""
-            "● ${settings.lastLinkName}$pingText$rumbleText"
+            val s2 = v2
+            val profText = if (s2 != null && s2.negotiated) "  ·  ${s2.profileName}" else ""
+            "● ${settings.lastLinkName}$pingText$rumbleText$profText"
         }
         control = v
+        Dialogs.onEditLayout = { v.startEditing() }
         setContentView(v)
         hideSystemBars()
         startControl()
@@ -345,6 +349,16 @@ class MainActivity : Activity() {
     /** One reader per link, alive as long as that link is current (survives pause/resume). */
     private fun startFeedbackReader() {
         val l = link ?: return
+        // Fresh v2 session per link: HELLO, then profile + heartbeat if the PC speaks v2 (1.x PCs simply never answer).
+        val session = V2Session(state) { id, _, mode ->
+            ui.post {
+                settings.profileId = id
+                if (mode == Protocol.MODE_CAR || mode == Protocol.MODE_PLANE) { settings.mode = mode; state.mode = mode }
+                control?.relayout()
+            }
+        }
+        v2 = session
+        feedback.session = session
         Thread { feedback.run(l) { link === l } }.apply { name = "feedback"; isDaemon = true; start() }
     }
 
@@ -352,6 +366,7 @@ class MainActivity : Activity() {
         if (sending) return
         val l = link ?: return
         tilt.smoothing = settings.smoothing
+        tilt.driftComp = settings.driftComp
         tilt.start()
         sending = true
         val enc = PacketEncoder()
@@ -361,6 +376,7 @@ class MainActivity : Activity() {
             try {
                 while (sending) {
                     control?.updateState()
+                    v2?.let { s -> s.tick(); while (true) l.send(s.outbox.poll() ?: break) }
                     val bytes = enc.encode(state)
                     feedback.onSent(enc.lastSeq)
                     l.send(bytes)

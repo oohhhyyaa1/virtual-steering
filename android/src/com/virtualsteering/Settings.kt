@@ -28,30 +28,38 @@ class Settings(context: Context) {
         set(v) = p.edit().putFloat("pressFirm", v).apply()
     val pressureCalibrated get() = pressLight > 0 && pressFirm > pressLight
 
-    private fun k(name: String) = (if (mode == Protocol.MODE_PLANE) "plane." else "car.") + name
+    /**
+     * Active game profile, announced by the PC (protocol v2). "general" uses the original 1.x keys, so nothing had to
+     * be migrated; another profile stores its own copy under "p.<id>." and reads General's value until changed.
+     */
+    @Volatile var profileId = "general"
+
+    private fun gk(name: String) = (if (mode == Protocol.MODE_PLANE) "plane." else "car.") + name
+    private fun k(name: String) = (if (profileId == "general") "" else "p.$profileId.") + gk(name)
 
     /** Car: wheel turn for full lock. Plane: bank for full aileron. */
     /** Kept separately for tilt and touch: a touch wheel can spin far past what you can tilt a phone. */
-    private val rangeKey get() = k(if (touchSteering) "rangeTouch" else "range")
+    private val rangeName get() = if (touchSteering) "rangeTouch" else "range"
+    private val rangeKey get() = k(rangeName)
     var range: Float
-        get() = p.getFloat(rangeKey, when {
+        get() = p.getFloat(rangeKey, p.getFloat(gk(rangeName), when {
             mode == Protocol.MODE_PLANE -> 45f
             touchSteering -> 270f   // 540° lock-to-lock, like a real car: finer control
             else -> 90f
-        })
+        }))
         set(v) = p.edit().putFloat(rangeKey, v).apply()
     /** Plane: forward/back tilt for full elevator. */
     var pitchRange: Float
-        get() = p.getFloat(k("pitchRange"), 30f)
+        get() = p.getFloat(k("pitchRange"), p.getFloat(gk("pitchRange"), 30f))
         set(v) = p.edit().putFloat(k("pitchRange"), v).apply()
     var deadzone: Float     // 0..0.2
-        get() = p.getFloat(k("deadzone"), 0.03f)
+        get() = p.getFloat(k("deadzone"), p.getFloat(gk("deadzone"), 0.03f))
         set(v) = p.edit().putFloat(k("deadzone"), v).apply()
     var expo: Float         // 0 = linear, 1 = very soft center
-        get() = p.getFloat(k("expo"), if (mode == Protocol.MODE_PLANE) 0.3f else 0.2f)
+        get() = p.getFloat(k("expo"), p.getFloat(gk("expo"), if (mode == Protocol.MODE_PLANE) 0.3f else 0.2f))
         set(v) = p.edit().putFloat(k("expo"), v).apply()
     var invertPitch: Boolean
-        get() = p.getBoolean(k("invertPitch"), false)
+        get() = p.getBoolean(k("invertPitch"), p.getBoolean(gk("invertPitch"), false))
         set(v) = p.edit().putBoolean(k("invertPitch"), v).apply()
 
     var lastLinkName: String  // human-readable, e.g. "Bluetooth (MY-PC)"
@@ -60,11 +68,11 @@ class Settings(context: Context) {
 
     /** true = steer with your finger on screen (touch wheel / touch stick) instead of tilting the phone. */
     var touchSteering: Boolean
-        get() = p.getBoolean(k("touchSteering"), false)
+        get() = p.getBoolean(k("touchSteering"), p.getBoolean(gk("touchSteering"), false))
         set(v) = p.edit().putBoolean(k("touchSteering"), v).apply()
     /** Car touch wheel: spring back to center when you let go. */
     var wheelSelfCenter: Boolean
-        get() = p.getBoolean(k("wheelSelfCenter"), true)
+        get() = p.getBoolean(k("wheelSelfCenter"), p.getBoolean(gk("wheelSelfCenter"), true))
         set(v) = p.edit().putBoolean(k("wheelSelfCenter"), v).apply()
 
     // ---------- feel ----------
@@ -79,6 +87,28 @@ class Settings(context: Context) {
         get() = p.getFloat("smoothing", 0.35f)
         set(v) = p.edit().putFloat("smoothing", v).apply()
 
+    /** Response curve shape: 0 = expo (soft center), 1 = linear, 2 = aggressive (quick off center). Per mode/profile. */
+    var curveType: Int
+        get() = p.getInt(k("curveType"), p.getInt(gk("curveType"), 0))
+        set(v) = p.edit().putInt(k("curveType"), v).apply()
+    /** Slowly re-center tilt steering when resting near center. */
+    var driftComp: Boolean
+        get() = p.getBoolean("driftComp", true)
+        set(v) = p.edit().putBoolean("driftComp", v).apply()
+
+    /** Sensitivity presets: (range for tilt, deadzone, expo, smoothing). */
+    fun applyPreset(which: Int) {
+        val plane = mode == Protocol.MODE_PLANE
+        val touch = touchSteering
+        val (rng, dz, ex, sm) = when (which) {
+            0 -> listOf(if (plane) 60f else if (touch) 450f else 120f, 0.02f, 0.35f, 0.45f)   // Precise
+            1 -> listOf(if (plane) 45f else if (touch) 270f else 90f, 0.03f, 0.2f, 0.35f)     // Balanced
+            else -> listOf(if (plane) 30f else if (touch) 180f else 60f, 0.05f, 0.0f, 0.2f)   // Arcade
+        }
+        range = rng; deadzone = dz; expo = ex; smoothing = sm
+        curveType = if (which == 2) 2 else 0
+    }
+
     var autoReconnect: Boolean
         get() = p.getBoolean("autoReconnect", true)
         set(v) = p.edit().putBoolean("autoReconnect", v).apply()
@@ -86,20 +116,28 @@ class Settings(context: Context) {
     // ---------- layout (per mode) ----------
     /** Car: gas on the left, brake on the right. Plane: throttle on the right, brakes on the left. */
     var swapSides: Boolean
-        get() = p.getBoolean(k("swapSides"), false)
+        get() = p.getBoolean(k("swapSides"), p.getBoolean(gk("swapSides"), false))
         set(v) = p.edit().putBoolean(k("swapSides"), v).apply()
     /** Pedal / throttle width as a fraction of the screen width. */
     var pedalWidth: Float
-        get() = p.getFloat(k("pedalWidth"), 0.19f)
+        get() = p.getFloat(k("pedalWidth"), p.getFloat(gk("pedalWidth"), 0.19f))
         set(v) = p.edit().putFloat(k("pedalWidth"), v).apply()
     /** Height of the button row as a fraction of the screen height. */
     var buttonHeight: Float
-        get() = p.getFloat(k("buttonHeight"), 0.15f)
+        get() = p.getFloat(k("buttonHeight"), p.getFloat(gk("buttonHeight"), 0.15f))
         set(v) = p.edit().putFloat(k("buttonHeight"), v).apply()
 
-    fun buttonShown(b: ButtonDef) = p.getBoolean(k("btn.${b.id}.shown"), b.shownByDefault)
+    /**
+     * On-screen layout from the editor, per mode and profile: JSON {controlId: [x, y, w, h, opacity, rotation]},
+     * all positions as fractions of the screen so a layout fits any phone. "" = the built-in layout.
+     */
+    var layout: String
+        get() = p.getString(k("layout"), null) ?: p.getString(gk("layout"), "") ?: ""
+        set(v) = p.edit().putString(k("layout"), v).apply()
+
+    fun buttonShown(b: ButtonDef) = p.getBoolean(k("btn.${b.id}.shown"), p.getBoolean(gk("btn.${b.id}.shown"), b.shownByDefault))
     fun setButtonShown(b: ButtonDef, shown: Boolean) = p.edit().putBoolean(k("btn.${b.id}.shown"), shown).apply()
-    fun buttonLabel(b: ButtonDef) = p.getString(k("btn.${b.id}.label"), null)?.takeIf { it.isNotBlank() } ?: b.label
+    fun buttonLabel(b: ButtonDef) = (p.getString(k("btn.${b.id}.label"), null) ?: p.getString(gk("btn.${b.id}.label"), null))?.takeIf { it.isNotBlank() } ?: b.label
     fun setButtonLabel(b: ButtonDef, label: String) = p.edit().putString(k("btn.${b.id}.label"), label.trim()).apply()
 
     /** Visible buttons for the current mode, in order, with the user's labels. */
@@ -113,6 +151,11 @@ class Settings(context: Context) {
         if (abs(c) <= dz) return 0f
         val v = (abs(c) - dz) / (1f - dz)
         val e = expo
-        return sign(c) * ((1f - e) * v + e * v * v * v)
+        val y = when (curveType) {
+            1 -> v
+            2 -> 1f - Math.pow((1f - v).toDouble(), 1.6 + 1.4 * e).toFloat()   // fast off center, expo = how fast
+            else -> (1f - e) * v + e * v * v * v
+        }
+        return sign(c) * y.coerceIn(0f, 1f)
     }
 }

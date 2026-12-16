@@ -536,9 +536,14 @@ class ControlView(
         setText(12.5f, Ui.TEXT_DIM)
         text.textAlign = Paint.Align.RIGHT
         val st = if (settings.cockpitMode && !editing) "" else status()
-        val room = width - 16 * dp - (controls.firstOrNull { it.kind == Kind.EXIT }?.rect?.right ?: 0f) - 16 * dp
+        val room = width - 16 * dp - (controls.firstOrNull { it.kind == Kind.EXIT }?.rect?.right ?: 0f) - 34 * dp
         while (text.measureText(st) > room && text.textSize > 9 * dp) text.textSize -= 0.5f * dp
         canvas.drawText(st, width - 16 * dp, statusY, text)
+        if (st.isNotEmpty()) {   // drawn status dot: green = healthy, orange = PC silent
+            fill.shader = null
+            fill.color = if (st.contains("not responding")) Ui.WARN else Color.rgb(124, 255, 107)
+            canvas.drawCircle(width - 16 * dp - text.measureText(st) - 9 * dp, statusY - 4 * dp, 4 * dp, fill)
+        }
         text.textAlign = Paint.Align.CENTER
         postInvalidateOnAnimation()
     }

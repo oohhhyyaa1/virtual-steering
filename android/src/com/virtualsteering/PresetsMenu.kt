@@ -59,21 +59,20 @@ object PresetsMenu {
             // Start from the defaults for the current mode, then edit everything.
             val base = Presets.builtIns.first { it.mode == s.mode && it.id.startsWith("default") }
             val fresh = base.copy(id = Presets.newId(), name = "My preset", subtitle = "Custom", builtIn = false, tips = "")
-            Presets.save(s, fresh)
-            edit(a, s, fresh, refresh)
+            edit(a, s, fresh, refresh, isNew = true)   // saved only when the user taps Save
         }
         action("Save current setup") { saveCurrent(a, s, refresh) }
-        action("Export to clipboard") {
+        action("Export (copy)") {
             clip(a).setPrimaryClip(ClipData.newPlainText("Virtual Steering presets", Presets.export(s)))
             toast(a, "Your presets and edits are on the clipboard.")
         }
-        action("Import from clipboard") {
+        action("Import (paste)") {
             val n = Presets.import(s, clip(a).primaryClip?.getItemAt(0)?.text?.toString() ?: "")
             toast(a, if (n < 0) "The clipboard has no Virtual Steering presets." else "Imported $n preset(s).")
             if (n > 0) refresh()
         }
         col.addView(actions)
-        col.addView(Ui.text(a, "Applying a preset changes steering feel, pedals, rumble and buttons for the current profile. " +
+        col.addView(Ui.text(a, "Applying a preset changes steering feel, rumble and buttons for the current profile. " +
             "Game presets are starting points: edit them freely, Restore default brings the original back.", 12f, Ui.TEXT_DIM)
             .apply { setPadding(0, dp(a, 10f), 0, 0) })
 
@@ -92,10 +91,13 @@ object PresetsMenu {
 
     private fun grid(a: Activity, col: LinearLayout, list: List<Preset>, s: Settings, onApplied: () -> Unit, refresh: () -> Unit, dialog: Dialog) {
         var row: LinearLayout? = null
+        val partialFrom = if (list.size % 3 == 0) list.size else list.size - list.size % 3
         list.forEachIndexed { i, p ->
             if (i % 3 == 0) { row = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }; col.addView(row) }
+            // A row that is not full has 1 px spacers: MATCH_PARENT would collapse the cards to that height.
+            val h = if (i >= partialFrom) ViewGroup.LayoutParams.WRAP_CONTENT else ViewGroup.LayoutParams.MATCH_PARENT
             row!!.addView(card(a, p, s) { details(a, s, p, onApplied, refresh, dialog) },
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply { setMargins(0, 0, dp(a, 8f), dp(a, 8f)) })
+                LinearLayout.LayoutParams(0, h, 1f).apply { setMargins(0, 0, dp(a, 8f), dp(a, 8f)) })
         }
         // keep the last row's cards the same width
         val rest = (3 - list.size % 3) % 3
@@ -163,7 +165,7 @@ object PresetsMenu {
     }
 
     /** Edit every value of a preset. Built-ins keep their name; their edit is stored separately. */
-    private fun edit(a: Activity, s: Settings, p: Preset, refresh: () -> Unit) {
+    private fun edit(a: Activity, s: Settings, p: Preset, refresh: () -> Unit, isNew: Boolean = false) {
         val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 16, 48, 16) }
         var name = p.name; var subtitle = p.subtitle; var mode = p.mode
         var tilt = p.tiltRange; var touch = p.touchRange; var pitch = p.pitchRange
@@ -250,7 +252,7 @@ object PresetsMenu {
             })
         })
 
-        AlertDialog.Builder(a).setTitle(if (p.builtIn) "Edit ${p.name}" else "Edit preset")
+        AlertDialog.Builder(a).setTitle(if (isNew) "New preset" else if (p.builtIn) "Edit ${p.name}" else "Edit preset")
             .setView(ScrollView(a).apply { addView(col) })
             .setPositiveButton("Save") { _, _ ->
                 val bs = buttons.map { r -> val def = r[0] as ButtonDef; PresetButton(def.id, r[1] as Boolean, (r[2] as String).trim(), r[3] as Int) }

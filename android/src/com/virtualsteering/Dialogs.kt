@@ -47,7 +47,7 @@ object Dialogs {
         // ----- Steering Lab -----
         col.addView(TextView(a).apply { text = "STEERING LAB"; textSize = 13f; alpha = 0.7f; letterSpacing = 0.15f; setPadding(0, 24, 0, 4) })
         if (!s.touchSteering) col.addView(LabView(a, s, tilt), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (a.resources.displayMetrics.density * 170).toInt()))
-        col.addView(TextView(a).apply { text = "Presets"; textSize = 15f; setPadding(0, 12, 0, 0) })
+        col.addView(TextView(a).apply { text = "Steering feel"; textSize = 15f; setPadding(0, 12, 0, 0) })
         col.addView(LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
             listOf("Precise", "Balanced", "Arcade").forEachIndexed { i, n ->

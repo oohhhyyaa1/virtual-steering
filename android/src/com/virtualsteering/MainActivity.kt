@@ -348,9 +348,9 @@ class MainActivity : Activity() {
             val s2 = v2
             // A stream link can look alive while the PC app hangs: warn if nothing came back for 2 s.
             val silent = feedback.lastFrameAt != 0L && System.nanoTime() - feedback.lastFrameAt > 2_000_000_000L
-            if (silent) return@status "● ${settings.lastLinkName}  ·  PC not responding"
+            if (silent) return@status "${settings.lastLinkName}  ·  PC not responding"
             val profText = if (s2 != null && s2.negotiated) "  ·  ${s2.profileName}" else ""
-            "● ${settings.lastLinkName}$pingText$rumbleText$profText"
+            "${settings.lastLinkName}$pingText$rumbleText$profText"
         }
         v.speedMps = { v2?.liveTelemetry()?.takeIf { it.has(Telemetry.SPEED) }?.speedMps }
         control = v

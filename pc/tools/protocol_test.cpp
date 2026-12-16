@@ -1,0 +1,83 @@
+// Protocol v2 robustness tests: CRC, framing, stream splitting with noise, partial reads and corrupt frames.
+// Build target protocol_test; exits non-zero on the first failure.
+#include "Protocol.h"
+#include "net/ProtocolV2.h"
+#include "net/Session.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <random>
+#include <vector>
+
+static int g_fail = 0;
+#define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s\n", __LINE__, #c); ++g_fail; } } while (0)
+
+static std::vector<uint8_t> input(uint16_t seq) {
+    vs::Packet p = vs::neutralPacket();
+    p.seq = seq;
+    p.steer = static_cast<int16_t>(seq * 7);
+    const auto* b = reinterpret_cast<const uint8_t*>(&p);
+    return {b, b + sizeof p};
+}
+
+int main() {
+    // CRC-16/CCITT-FALSE check value
+    const char* nine = "123456789";
+    CHECK(vs::v2::crc16(reinterpret_cast<const uint8_t*>(nine), 9) == 0x29B1);
+
+    // frame -> parse round trip
+    vs::v2::Writer w;
+    w.u8(2).u8(1).u32(0x1F).str("2.0.0").str("PC");
+    auto f = vs::v2::frame(vs::v2::Hello, 5, w.bytes());
+    vs::v2::Message m; size_t used = 0;
+    CHECK(vs::v2::parse(f.data(), f.size(), m, used) == vs::v2::Parse::Ok);
+    CHECK(used == f.size() && m.type == vs::v2::Hello && m.seq == 5);
+    vs::v2::Reader r(m.payload, m.length);
+    CHECK(r.u8() == 2 && r.u8() == 1 && r.u32() == 0x1F && r.str() == "2.0.0" && r.str() == "PC" && r.ok());
+
+    // truncated frame needs more; corrupted frame is bad; oversize length is bad
+    CHECK(vs::v2::parse(f.data(), f.size() - 1, m, used) == vs::v2::Parse::NeedMore);
+    auto bad = f; bad[9] ^= 0x40;
+    CHECK(vs::v2::parse(bad.data(), bad.size(), m, used) == vs::v2::Parse::Bad);
+    uint8_t huge[10] = {0x56, 0x4D, 1, 0, 0xFF, 0xFF, 0, 0, 0, 0};
+    CHECK(vs::v2::parse(huge, sizeof huge, m, used) == vs::v2::Parse::Bad);
+
+    // reader never overruns
+    uint8_t shortBuf[3] = {5, 'a', 'b'};
+    vs::v2::Reader r2(shortBuf, 3);
+    r2.str();
+    CHECK(!r2.ok());
+
+    // Stream: INPUT packets mixed with v2 frames, random noise and corrupt frames, delivered in random chunk sizes.
+    std::mt19937 rng(1234);
+    std::vector<uint8_t> stream;
+    int expectPackets = 0, expectMsgs = 0;
+    for (int i = 0; i < 2000; ++i) {
+        int kind = rng() % 5;
+        if (kind <= 1) { auto p = input(static_cast<uint16_t>(i)); stream.insert(stream.end(), p.begin(), p.end()); ++expectPackets; }
+        else if (kind == 2) { stream.insert(stream.end(), f.begin(), f.end()); ++expectMsgs; }
+        else if (kind == 3) { int n = rng() % 12; for (int k = 0; k < n; ++k) stream.push_back(static_cast<uint8_t>(rng() & 0x3F)); }   // noise without magic bytes
+        else { stream.insert(stream.end(), bad.begin(), bad.end()); }   // corrupt v2 frame: must be skipped
+    }
+    vs::FrameSplitter split;
+    int gotPackets = 0, gotMsgs = 0;
+    size_t pos = 0;
+    while (pos < stream.size()) {
+        size_t n = std::min<size_t>(1 + rng() % 70, stream.size() - pos);
+        split.feed(stream.data() + pos, n, [&](const vs::Packet&) { ++gotPackets; }, [&](const vs::v2::Message& mm) { if (mm.type == vs::v2::Hello) ++gotMsgs; });
+        pos += n;
+    }
+    std::printf("stream: %d/%d input packets, %d/%d v2 messages\n", gotPackets, expectPackets, gotMsgs, expectMsgs);
+    CHECK(gotPackets == expectPackets);
+    CHECK(gotMsgs == expectMsgs);
+
+    // Pure garbage never produces anything and never grows the buffer without bound.
+    vs::FrameSplitter g;
+    int junk = 0;
+    for (int i = 0; i < 100000; ++i) { uint8_t b = static_cast<uint8_t>(rng()); g.feed(&b, 1, [&](const vs::Packet&) { ++junk; }, [&](const vs::v2::Message&) { ++junk; }); }
+    std::printf("garbage: %d false frames\n", junk);
+    CHECK(junk == 0);
+
+    std::printf(g_fail ? "%d FAILED\n" : "ALL PASSED\n", g_fail);
+    return g_fail ? 1 : 0;
+}

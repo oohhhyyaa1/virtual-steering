@@ -24,6 +24,8 @@ import kotlin.math.roundToInt
 object Dialogs {
     /** Set by the activity: opens the drag-and-drop editor on the drive screen. */
     var onEditLayout: (() -> Unit)? = null
+    /** Set by the activity: opens the Presets menu. */
+    var onOpenPresets: (() -> Unit)? = null
     private var settingsDialog: AlertDialog? = null
 
     fun settings(a: Activity, s: Settings, tilt: Tilt, onClose: () -> Unit) {
@@ -34,6 +36,10 @@ object Dialogs {
 
         var dialog: AlertDialog? = null
         var reopen = false
+        col.addView(Button(a).apply {
+            text = "Presets: game setups and my presets"
+            setOnClickListener { dialog?.dismiss(); onOpenPresets?.invoke() }
+        })
         col.addView(Button(a).apply {
             text = "Customize layout (buttons, sides, sizes)"
             setOnClickListener { customizeLayout(a, s, onClose) }
@@ -101,6 +107,21 @@ object Dialogs {
         if (plane) col.addView(CheckBox(a).apply {
             text = "Invert pitch"; isChecked = s.invertPitch
             setOnCheckedChangeListener { _, c -> s.invertPitch = c }
+        })
+        col.addView(TextView(a).apply { text = "PEDALS"; textSize = 13f; alpha = 0.7f; letterSpacing = 0.15f; setPadding(0, 24, 0, 4) })
+        val gasName = if (plane) "Brakes" else "Gas"
+        if (!plane) {
+            slider("Gas dead zone", 0, 20, (s.gasDeadzone * 100).roundToInt(), "%") { s.gasDeadzone = it / 100f }
+            slider("Gas response (100 = linear, higher = finer start)", 50, 250, (s.gasCurve * 100).roundToInt(), "") { s.gasCurve = it / 100f }
+        }
+        slider("${if (plane) gasName else "Brake"} dead zone", 0, 20, (s.brakeDeadzone * 100).roundToInt(), "%") { s.brakeDeadzone = it / 100f }
+        slider("${if (plane) gasName else "Brake"} response (100 = linear)", 50, 250, (s.brakeCurve * 100).roundToInt(), "") { s.brakeCurve = it / 100f }
+        if (!plane) slider("Speed-sensitive steering (less steering at speed; needs game telemetry)", 0, 60,
+            (s.speedSteer * 100).roundToInt(), "%") { s.speedSteer = it / 100f }
+        col.addView(CheckBox(a).apply {
+            text = "Cockpit mode: dim the utility buttons and hide the status line while driving"
+            isChecked = s.cockpitMode
+            setOnCheckedChangeListener { _, c -> s.cockpitMode = c }
         })
         col.addView(CheckBox(a).apply {
             text = "Pressure-sensitive pedals (press harder = more). Off = slide up for more."
@@ -249,7 +270,7 @@ object Dialogs {
                     override fun onTextChanged(t: CharSequence?, st: Int, b4: Int, c: Int) {}
                 })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            row.addView(TextView(a).apply { text = xboxName(b.bit); textSize = 12f; alpha = 0.6f; setPadding(16, 0, 0, 0) })
+            row.addView(bitSpinner(a, s.buttonBit(b)) { s.setButtonBit(b, it) })
             col.addView(row)
         }
 
@@ -259,14 +280,27 @@ object Dialogs {
             .setPositiveButton("Done", null)
             .setNeutralButton("Reset") { _, _ ->
                 s.swapSides = false; s.pedalWidth = 0.19f; s.buttonHeight = 0.15f; s.layout = ""
-                for (b in Layouts.buttons(s.mode)) { s.setButtonShown(b, b.shownByDefault); s.setButtonLabel(b, "") }
+                for (b in Layouts.buttons(s.mode)) { s.setButtonShown(b, b.shownByDefault); s.setButtonLabel(b, ""); s.setButtonBit(b, b.bit) }
             }
             .setOnDismissListener { onClose() }
             .show()
     }
 
+    val ALL_BITS = listOf(Protocol.A, Protocol.B, Protocol.X, Protocol.Y, Protocol.LB, Protocol.RB, Protocol.BACK, Protocol.START,
+        Protocol.D_UP, Protocol.D_DOWN, Protocol.D_LEFT, Protocol.D_RIGHT, Protocol.L_THUMB, Protocol.R_THUMB)
+
+    /** Dropdown of Xbox buttons; calls [onPick] with the chosen bit. */
+    fun bitSpinner(a: Activity, current: Int, onPick: (Int) -> Unit) = android.widget.Spinner(a).apply {
+        adapter = android.widget.ArrayAdapter(a, android.R.layout.simple_spinner_dropdown_item, ALL_BITS.map { xboxName(it) })
+        setSelection(ALL_BITS.indexOf(current).coerceAtLeast(0))
+        onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, pos: Int, id: Long) { if (ALL_BITS[pos] != current) onPick(ALL_BITS[pos]) }
+            override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
+        }
+    }
+
     /** Which Xbox button a bit maps to, shown next to each button so game remapping is easy. */
-    private fun xboxName(bit: Int) = when (bit) {
+    fun xboxName(bit: Int) = when (bit) {
         Protocol.A -> "A"; Protocol.B -> "B"; Protocol.X -> "X"; Protocol.Y -> "Y"
         Protocol.LB -> "LB"; Protocol.RB -> "RB"; Protocol.BACK -> "Back"; Protocol.START -> "Start"
         Protocol.D_UP -> "D-pad ↑"; Protocol.D_DOWN -> "D-pad ↓"; Protocol.D_LEFT -> "D-pad ←"; Protocol.D_RIGHT -> "D-pad →"

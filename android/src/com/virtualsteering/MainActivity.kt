@@ -117,6 +117,9 @@ class MainActivity : Activity() {
         left.addView(steer)
         refreshChoices()
 
+        left.addView(section("PRESETS"))
+        left.addView(Ui.pill(this, if (settings.activePreset.isEmpty()) "Game presets and my presets" else "Preset: ${settings.activePreset}") { openPresets() })
+
         if (settings.lastLink.isNotEmpty()) {
             left.addView(section("LAST CONNECTION"))
             left.addView(Ui.pill(this, "Reconnect · ${settings.lastLinkName.ifEmpty { if (settings.lastLink == "usb") "USB cable" else settings.lastLink }}", primary = true) { reconnect(tries = 1) })
@@ -332,21 +335,36 @@ class MainActivity : Activity() {
             onSettings = { Dialogs.settings(this, settings, tilt) { hideSystemBars(); tilt.smoothing = settings.smoothing; control?.relayout() } },
             onExit = { disconnect("", retry = false) },
             onDash = { openDashboard() })
-        v.status = {
+        v.status = status@{
             val ping = feedback.pingMs
             val pingText = if (ping >= 0) "  ·  ping ${ping.toInt()} ms" else ""
             val rumbleText = if (feedback.rumble > 0) "  ·  rumble ${feedback.rumble * 100 / 255}%" else ""
             val s2 = v2
+            // A stream link can look alive while the PC app hangs: warn if nothing came back for 2 s.
+            val silent = feedback.lastFrameAt != 0L && System.nanoTime() - feedback.lastFrameAt > 2_000_000_000L
+            if (silent) return@status "● ${settings.lastLinkName}  ·  PC not responding"
             val profText = if (s2 != null && s2.negotiated) "  ·  ${s2.profileName}" else ""
             "● ${settings.lastLinkName}$pingText$rumbleText$profText"
         }
+        v.speedMps = { v2?.liveTelemetry()?.takeIf { it.has(Telemetry.SPEED) }?.speedMps }
         control = v
         Dialogs.onEditLayout = { v.startEditing() }
+        Dialogs.onOpenPresets = { openPresets() }
         setContentView(v)
         hideSystemBars()
         startControl()
         if (settings.pedalPressure && !settings.pressureCalibrated)
             ui.postDelayed({ if (control === v) Dialogs.calibratePressure(this, settings) { hideSystemBars() } }, 400)
+    }
+
+    /** Presets menu; after applying, reload everything a preset can change. */
+    private fun openPresets() = PresetsMenu.open(this, settings) {
+        state.mode = settings.mode
+        tilt.smoothing = settings.smoothing
+        tilt.driftComp = settings.driftComp
+        control?.relayout()
+        if (control == null) refreshChoices()
+        hideSystemBars()
     }
 
     /** Live game dashboard. The controls send neutral input while it is open, so a mounted phone can't steer by accident. */

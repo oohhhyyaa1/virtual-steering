@@ -1,0 +1,238 @@
+package com.virtualsteering
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** How one on-screen button is set up in a preset. */
+data class PresetButton(val id: String, val shown: Boolean, val label: String, val bit: Int)
+
+/**
+ * A complete controller setup: steering feel, pedals, rumble and buttons. Built-in game presets ship with the app
+ * and can be edited (the edit is saved separately, so "Restore default" always works); user presets are free-form.
+ */
+data class Preset(
+    val id: String,
+    val name: String,
+    val subtitle: String,
+    val mode: Int,
+    val tiltRange: Float,
+    val touchRange: Float,
+    val pitchRange: Float,
+    val deadzone: Float,
+    val expo: Float,
+    val curveType: Int,
+    val smoothing: Float,
+    val driftComp: Boolean,
+    val invertPitch: Boolean,
+    val rumbleStrength: Float,
+    val buttons: List<PresetButton>,
+    val tips: String,
+    val builtIn: Boolean = false,
+) {
+    fun toJson(): JSONObject = JSONObject().apply {
+        put("schemaVersion", 1); put("id", id); put("name", name); put("subtitle", subtitle); put("mode", mode)
+        put("tiltRange", tiltRange.toDouble()); put("touchRange", touchRange.toDouble()); put("pitchRange", pitchRange.toDouble())
+        put("deadzone", deadzone.toDouble()); put("expo", expo.toDouble()); put("curveType", curveType)
+        put("smoothing", smoothing.toDouble()); put("driftComp", driftComp); put("invertPitch", invertPitch)
+        put("rumbleStrength", rumbleStrength.toDouble()); put("tips", tips)
+        put("buttons", JSONArray().apply {
+            for (b in buttons) put(JSONObject().put("id", b.id).put("shown", b.shown).put("label", b.label).put("bit", b.bit))
+        })
+    }
+
+    fun summary(): String {
+        val curve = listOf("soft center", "linear", "aggressive")[curveType.coerceIn(0, 2)]
+        return if (mode == Protocol.MODE_PLANE)
+            "Yoke ±${tiltRange.toInt()}° · pitch ±${pitchRange.toInt()}° · dead zone ${(deadzone * 100).toInt()}% · $curve"
+        else "Tilt ±${tiltRange.toInt()}° · touch ±${touchRange.toInt()}° · dead zone ${(deadzone * 100).toInt()}% · $curve"
+    }
+
+    companion object {
+        fun fromJson(o: JSONObject, builtIn: Boolean = false): Preset {
+            val bs = ArrayList<PresetButton>()
+            o.optJSONArray("buttons")?.let { a ->
+                for (i in 0 until a.length()) {
+                    val b = a.getJSONObject(i)
+                    bs += PresetButton(b.getString("id"), b.optBoolean("shown", true), b.optString("label", ""), b.optInt("bit", 0))
+                }
+            }
+            val mode = o.optInt("mode", Protocol.MODE_CAR).coerceIn(0, 1)
+            return Preset(
+                o.getString("id"), o.optString("name", "Preset"), o.optString("subtitle", ""), mode,
+                o.optDouble("tiltRange", 90.0).toFloat().coerceIn(15f, 180f), o.optDouble("touchRange", 270.0).toFloat().coerceIn(90f, 540f),
+                o.optDouble("pitchRange", 30.0).toFloat().coerceIn(10f, 60f), o.optDouble("deadzone", 0.03).toFloat().coerceIn(0f, 0.2f),
+                o.optDouble("expo", 0.2).toFloat().coerceIn(0f, 1f), o.optInt("curveType", 0).coerceIn(0, 2),
+                o.optDouble("smoothing", 0.35).toFloat().coerceIn(0f, 1f), o.optBoolean("driftComp", true), o.optBoolean("invertPitch", false),
+                o.optDouble("rumbleStrength", 1.0).toFloat().coerceIn(0.2f, 1.5f), bs, o.optString("tips", ""), builtIn)
+        }
+    }
+}
+
+object Presets {
+    private fun b(id: String, label: String, bit: Int, shown: Boolean = true) = PresetButton(id, shown, label, bit)
+    private const val P = Protocol.MODE_PLANE
+    private const val C = Protocol.MODE_CAR
+
+    // Buttons every car preset hides unless it uses them.
+    private val carIds = listOf("gear_down", "gear_up", "handbrake", "look_back", "horn", "camera", "nitro", "reset", "lights",
+        "engine", "pit_limiter", "wipers", "extra", "pause")
+
+    /** Car preset: the listed buttons are shown in this order of importance; every other car button is hidden. */
+    private fun car(vararg shown: PresetButton): List<PresetButton> {
+        val ids = shown.map { it.id }.toSet()
+        return shown.toList() + carIds.filter { it !in ids }.map { PresetButton(it, false, "", defaultBit(C, it)) }
+    }
+
+    private fun defaultBit(mode: Int, id: String) = Layouts.buttons(mode).firstOrNull { it.id == id }?.bit ?: 0
+
+    /**
+     * Starting points collected from game docs and community controller guides (Dec 2026). Each one's tips say what
+     * to set inside the game, because the game's own steering filter stacks with the phone's.
+     */
+    val builtIns: List<Preset> = listOf(
+        Preset("default_car", "Default (car)", "Virtual Steering's own defaults", C, 90f, 270f, 30f, 0.03f, 0.20f, 0, 0.35f, true, false, 1.0f,
+            Layouts.car.map { PresetButton(it.id, it.shownByDefault, "", it.bit) },
+            "The settings the app starts with. Use this to undo a game preset."),
+        Preset("default_plane", "Default (plane)", "Virtual Steering's own defaults", P, 45f, 270f, 30f, 0.03f, 0.30f, 0, 0.35f, true, false, 1.0f,
+            Layouts.plane.map { PresetButton(it.id, it.shownByDefault, "", it.bit) },
+            "The settings the app starts with for plane mode."),
+        Preset("fh6", "Forza Horizon 6", "Arcade open world · auto gears", C, 90f, 270f, 30f, 0.03f, 0.20f, 0, 0.30f, true, false, 1.0f,
+            car(b("handbrake", "HANDBRAKE", Protocol.A), b("look_back", "REWIND", Protocol.Y), b("camera", "CAMERA", Protocol.RB),
+                b("horn", "HORN", Protocol.L_THUMB), b("gear_down", "GEAR -", Protocol.X, false), b("gear_up", "GEAR +", Protocol.B, false),
+                b("pause", "PAUSE", Protocol.START)),
+            "Default Xbox layout: RT gas, LT brake/reverse, A handbrake, Y rewind, RB camera.\n" +
+            "In game > Settings > Advanced Controls: steering dead zone inside 0–5, outside 100, linearity 50, vibration on. " +
+            "If you use manual gears, show GEAR -/+ and check the shift buttons under Change Input Mapping."),
+        Preset("fh5", "Forza Horizon 5", "Arcade open world · auto gears", C, 90f, 270f, 30f, 0.03f, 0.20f, 0, 0.30f, true, false, 1.0f,
+            car(b("handbrake", "HANDBRAKE", Protocol.A), b("look_back", "REWIND", Protocol.Y), b("camera", "CAMERA", Protocol.RB),
+                b("horn", "HORN", Protocol.L_THUMB), b("gear_down", "GEAR -", Protocol.X, false), b("gear_up", "GEAR +", Protocol.B, false),
+                b("pause", "PAUSE", Protocol.START)),
+            "In game > Settings > Advanced Controls: steering dead zone inside 0–5 (3 removes twitching for many players), " +
+            "outside 100, linearity 50. Gas/brake dead zone inside 5, outside 100.\n" +
+            "Telemetry: Settings > HUD and Gameplay > Data Out ON, IP 127.0.0.1, port 5300."),
+        Preset("gta5", "GTA 5", "Arcade · quick steering", C, 70f, 220f, 30f, 0.04f, 0.15f, 0, 0.25f, true, false, 1.0f,
+            car(b("handbrake", "HANDBRAKE", Protocol.RB), b("horn", "HORN", Protocol.L_THUMB), b("look_back", "LOOK BACK", Protocol.R_THUMB),
+                b("nitro", "EXIT CAR", Protocol.Y), b("camera", "CAMERA", Protocol.BACK), b("lights", "LIGHTS", Protocol.D_RIGHT),
+                b("pause", "PAUSE", Protocol.START)),
+            "Cars turn very sharply in GTA, so this preset reaches full lock with less tilt and keeps a small dead zone.\n" +
+            "Button names follow the usual GTA V controller layout; check them in Settings > Controls if your version differs."),
+        Preset("ats", "American Truck Simulator", "Big wheel · smooth and precise", C, 150f, 540f, 30f, 0.02f, 0.30f, 0, 0.50f, true, false, 0.8f,
+            car(b("gear_down", "GEAR -", Protocol.LB), b("gear_up", "GEAR +", Protocol.RB), b("handbrake", "PARK BRAKE", Protocol.A),
+                b("horn", "HORN", Protocol.L_THUMB), b("lights", "LIGHTS", Protocol.D_UP), b("engine", "ENGINE", Protocol.D_DOWN),
+                b("wipers", "WIPERS", Protocol.D_RIGHT), b("camera", "CAMERA", Protocol.BACK), b("pause", "PAUSE", Protocol.START)),
+            "Trucks need lots of slow, precise steering: wide range, heavy smoothing.\n" +
+            "In game > Options > Controls: controller type gamepad/joystick (not wheel), steering sensitivity 100%, " +
+            "non-linearity 0% (the phone already shapes the curve). Bind each button above in the controls list: press it on the phone."),
+        Preset("beamng", "BeamNG.drive", "Soft-body sim · realistic lock", C, 100f, 360f, 30f, 0.02f, 0.20f, 1, 0.30f, true, false, 1.0f,
+            car(b("gear_down", "GEAR -", Protocol.LB), b("gear_up", "GEAR +", Protocol.RB), b("handbrake", "HANDBRAKE", Protocol.A),
+                b("reset", "RECOVER", Protocol.X), b("camera", "CAMERA", Protocol.BACK), b("horn", "HORN", Protocol.L_THUMB),
+                b("pause", "PAUSE", Protocol.START)),
+            "Linear curve so BeamNG's own steering filters do the shaping. Check bindings in Options > Controls (press the phone's buttons to assign).\n" +
+            "Dashboard/force feedback: Options > Other > OutGauge ON, IP 127.0.0.1, port 4444."),
+        Preset("ac", "Assetto Corsa", "Sim racing · manual gears", C, 90f, 450f, 30f, 0.03f, 0.30f, 0, 0.35f, true, false, 1.0f,
+            car(b("gear_down", "GEAR -", Protocol.LB), b("gear_up", "GEAR +", Protocol.RB), b("look_back", "LOOK BACK", Protocol.Y),
+                b("camera", "CAMERA", Protocol.BACK), b("lights", "LIGHTS", Protocol.D_UP), b("pit_limiter", "PIT LIMITER", Protocol.D_LEFT),
+                b("pause", "PAUSE", Protocol.START)),
+            "In Content Manager / Controls choose Gamepad. Community starting point: speed sensitivity 60%, steering speed 20%, " +
+            "gamma 300%, filter 60%, dead zone 3%; lower the filter if steering feels slow (the phone already smooths).\n" +
+            "Bind gear up/down and the others in Controls. Dashboard data works automatically."),
+        Preset("acc", "Assetto Corsa Competizione", "GT3 racing · smooth inputs", C, 90f, 450f, 30f, 0.02f, 0.35f, 0, 0.35f, true, false, 1.0f,
+            car(b("gear_down", "GEAR -", Protocol.LB), b("gear_up", "GEAR +", Protocol.RB), b("lights", "LIGHTS", Protocol.D_UP),
+                b("wipers", "WIPERS", Protocol.D_RIGHT), b("pit_limiter", "PIT LIMITER", Protocol.D_LEFT), b("look_back", "LOOK BACK", Protocol.Y),
+                b("pause", "PAUSE", Protocol.START)),
+            "Controls > Controller: community gamepad values are dead zone ~8%, speed sensitivity ~50%, steer filter ~80–85%, " +
+            "steer speed ~45%, gamma 1.5–2.2. With phone steering start with a lower dead zone and filter, then adjust.\n" +
+            "Bind gears, lights, wipers and pit limiter in Controls. ACC telemetry isn't supported yet."),
+        Preset("msfs", "Microsoft Flight Simulator", "2020 / 2024 · yoke", P, 45f, 270f, 30f, 0.03f, 0.35f, 0, 0.40f, true, false, 0.8f,
+            listOf(b("flaps_up", "FLAPS UP", Protocol.LB), b("flaps_down", "FLAPS DN", Protocol.RB), b("parking", "BRAKES", Protocol.X),
+                b("gear", "GEAR", Protocol.D_UP), b("trim_up", "TRIM UP", Protocol.D_LEFT), b("trim_down", "TRIM DN", Protocol.D_RIGHT),
+                b("view", "VIEW", Protocol.BACK), b("spoilers", "SPOILERS", Protocol.R_THUMB, false), b("autopilot", "AUTOPILOT", Protocol.Y, false),
+                b("lights", "LIGHTS", Protocol.B, false), b("pause", "PAUSE", Protocol.START)),
+            "Default MSFS gamepad preset: left stick pitch/roll, bumpers flaps, X wheel brakes, but rudder on the triggers.\n" +
+            "In Controls, duplicate the Xbox preset, then bind RT to throttle, LT to wheel brakes and the right stick X to rudder " +
+            "(the phone sends throttle on RT, brakes on LT, rudder on the right stick). Change sensitivity in small steps (about 5%)."),
+    ).map { it.copy(builtIn = true) }
+
+    // ---------- storage ----------
+    private fun overrides(s: Settings): JSONObject = try { JSONObject(s.presetStore("overrides")) } catch (_: Exception) { JSONObject() }
+    private fun users(s: Settings): JSONArray = try { JSONArray(s.presetStore("user")) } catch (_: Exception) { JSONArray() }
+
+    /** Built-ins with the user's edits applied. */
+    fun games(s: Settings): List<Preset> {
+        val o = overrides(s)
+        return builtIns.map { d -> o.optJSONObject(d.id)?.let { runCatching { Preset.fromJson(it, true).copy(id = d.id) }.getOrNull() } ?: d }
+    }
+    fun isEdited(s: Settings, id: String) = overrides(s).has(id)
+    fun user(s: Settings): List<Preset> {
+        val a = users(s)
+        return (0 until a.length()).mapNotNull { runCatching { Preset.fromJson(a.getJSONObject(it)) }.getOrNull() }
+    }
+    fun all(s: Settings) = games(s) + user(s)
+
+    fun save(s: Settings, p: Preset) {
+        if (p.builtIn) {
+            val o = overrides(s); o.put(p.id, p.toJson()); s.setPresetStore("overrides", o.toString())
+        } else {
+            val list = user(s).filter { it.id != p.id } + p
+            s.setPresetStore("user", JSONArray().apply { list.forEach { put(it.toJson()) } }.toString())
+        }
+    }
+    fun restoreDefault(s: Settings, id: String) {
+        val o = overrides(s); o.remove(id); s.setPresetStore("overrides", o.toString())
+    }
+    fun delete(s: Settings, id: String) {
+        s.setPresetStore("user", JSONArray().apply { user(s).filter { it.id != id }.forEach { put(it.toJson()) } }.toString())
+    }
+    fun newId() = "u" + System.currentTimeMillis().toString(36)
+
+    /** Everything as one JSON text, for backup / sharing through the clipboard. */
+    fun export(s: Settings): String = JSONObject().put("schemaVersion", 1).put("virtualSteeringPresets", JSONArray().apply {
+        user(s).forEach { put(it.toJson()) }
+        games(s).filter { isEdited(s, it.id) }.forEach { put(it.toJson().put("builtIn", true)) }
+    }).toString(2)
+
+    /** Imports presets from [text]; returns how many, or -1 if it isn't preset data. */
+    fun import(s: Settings, text: String): Int = try {
+        val root = JSONObject(text)
+        val arr = root.optJSONArray("virtualSteeringPresets") ?: JSONArray().put(root)
+        var n = 0
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val bi = o.optBoolean("builtIn", false) && builtIns.any { it.id == o.optString("id") }
+            val p = Preset.fromJson(o, bi)
+            save(s, if (bi) p else p.copy(id = newId() + i))
+            n++
+        }
+        n
+    } catch (_: Exception) { -1 }
+
+    // ---------- apply / capture ----------
+    /** Writes the preset into the current profile's settings (switching car/plane mode if needed). */
+    fun apply(s: Settings, p: Preset) {
+        s.mode = p.mode
+        s.setRangeFor(false, p.tiltRange)
+        s.setRangeFor(true, p.touchRange)
+        s.pitchRange = p.pitchRange
+        s.deadzone = p.deadzone
+        s.expo = p.expo
+        s.curveType = p.curveType
+        s.smoothing = p.smoothing
+        s.driftComp = p.driftComp
+        s.invertPitch = p.invertPitch
+        s.rumbleStrength = p.rumbleStrength
+        for (def in Layouts.buttons(p.mode)) {
+            val pb = p.buttons.firstOrNull { it.id == def.id } ?: continue
+            s.setButtonShown(def, pb.shown)
+            s.setButtonLabel(def, if (pb.label.isEmpty() || pb.label == def.label) "" else pb.label)
+            s.setButtonBit(def, pb.bit)
+        }
+        s.layout = ""   // the button set may change: drop custom positions so nothing overlaps
+        s.activePreset = p.name
+    }
+
+    /** The current settings as a preset. */
+    fun capture(s: Settings, id: String, name: String, subtitle: String = "My setup", tips: String = ""): Preset = Preset(
+        id, name, subtitle, s.mode, s.rangeFor(false), s.rangeFor(true), s.pitchRange, s.deadzone, s.expo, s.curveType, s.smoothing,
+        s.driftComp, s.invertPitch, s.rumbleStrength,
+        Layouts.buttons(s.mode).map { PresetButton(it.id, s.buttonShown(it), s.buttonLabel(it), s.buttonBit(it)) }, tips)
+}

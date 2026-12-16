@@ -70,3 +70,10 @@ target_link_libraries(fake_phone PRIVATE ws2_32)
 if(MSVC)
     target_compile_options(fake_phone PRIVATE /utf-8)
 endif()
+
+# Protocol v2 robustness tests (no ViGEm or UI needed).
+add_executable(protocol_test tools/protocol_test.cpp)
+target_include_directories(protocol_test PRIVATE src)
+if(MSVC)
+    target_compile_options(protocol_test PRIVATE /utf-8)
+endif()

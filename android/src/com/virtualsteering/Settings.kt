@@ -109,6 +109,37 @@ class Settings(context: Context) {
         curveType = if (which == 2) 2 else 0
     }
 
+    // ---------- pedal tuning (per mode/profile) ----------
+    var gasDeadzone: Float
+        get() = p.getFloat(k("gasDeadzone"), p.getFloat(gk("gasDeadzone"), 0f))
+        set(v) = p.edit().putFloat(k("gasDeadzone"), v).apply()
+    var brakeDeadzone: Float
+        get() = p.getFloat(k("brakeDeadzone"), p.getFloat(gk("brakeDeadzone"), 0f))
+        set(v) = p.edit().putFloat(k("brakeDeadzone"), v).apply()
+    /** Pedal response: 1 = linear, >1 = more travel for fine control at the start, <1 = quicker. */
+    var gasCurve: Float
+        get() = p.getFloat(k("gasCurve"), p.getFloat(gk("gasCurve"), 1f))
+        set(v) = p.edit().putFloat(k("gasCurve"), v).apply()
+    var brakeCurve: Float
+        get() = p.getFloat(k("brakeCurve"), p.getFloat(gk("brakeCurve"), 1f))
+        set(v) = p.edit().putFloat(k("brakeCurve"), v).apply()
+
+    fun pedal(v: Float, dz: Float, curve: Float): Float {
+        if (v <= dz) return 0f
+        val n = ((v - dz) / (1f - dz)).coerceIn(0f, 1f)
+        return Math.pow(n.toDouble(), curve.toDouble()).toFloat()
+    }
+
+    /** Speed-sensitive steering, 0..0.6: how much steering is reduced at high speed (needs game telemetry). */
+    var speedSteer: Float
+        get() = p.getFloat(k("speedSteer"), p.getFloat(gk("speedSteer"), 0f))
+        set(v) = p.edit().putFloat(k("speedSteer"), v).apply()
+
+    /** Cockpit mode: dims the utility buttons and hides the status line while driving. */
+    var cockpitMode: Boolean
+        get() = p.getBoolean("cockpitMode", false)
+        set(v) = p.edit().putBoolean("cockpitMode", v).apply()
+
     /** Dashboard units. */
     var mph: Boolean
         get() = p.getBoolean("mph", false)
@@ -142,6 +173,30 @@ class Settings(context: Context) {
 
     fun buttonShown(b: ButtonDef) = p.getBoolean(k("btn.${b.id}.shown"), p.getBoolean(gk("btn.${b.id}.shown"), b.shownByDefault))
     fun setButtonShown(b: ButtonDef, shown: Boolean) = p.edit().putBoolean(k("btn.${b.id}.shown"), shown).apply()
+    /** Which Xbox button an on-screen button sends (games bind things differently; presets change this). */
+    fun buttonBit(b: ButtonDef) = p.getInt(k("btn.${b.id}.bit"), p.getInt(gk("btn.${b.id}.bit"), b.bit))
+    fun setButtonBit(b: ButtonDef, bit: Int) = p.edit().putInt(k("btn.${b.id}.bit"), bit).apply()
+
+    /** Steering range for tilt or touch explicitly (presets set both). */
+    fun rangeFor(touch: Boolean): Float {
+        val name = if (touch) "rangeTouch" else "range"
+        return p.getFloat(k(name), p.getFloat(gk(name), when {
+            mode == Protocol.MODE_PLANE -> 45f
+            touch -> 270f
+            else -> 90f
+        }))
+    }
+    fun setRangeFor(touch: Boolean, v: Float) = p.edit().putFloat(k(if (touch) "rangeTouch" else "range"), v).apply()
+
+    /** Name of the preset last applied for this mode/profile ("" = none). */
+    var activePreset: String
+        get() = p.getString(k("activePreset"), "") ?: ""
+        set(v) = p.edit().putString(k("activePreset"), v).apply()
+
+    /** Raw storage for presets (JSON), shared across profiles. */
+    fun presetStore(key: String): String = p.getString("presets.$key", "") ?: ""
+    fun setPresetStore(key: String, v: String) = p.edit().putString("presets.$key", v).apply()
+
     fun buttonLabel(b: ButtonDef) = (p.getString(k("btn.${b.id}.label"), null) ?: p.getString(gk("btn.${b.id}.label"), null))?.takeIf { it.isNotBlank() } ?: b.label
     fun setButtonLabel(b: ButtonDef, label: String) = p.edit().putString(k("btn.${b.id}.label"), label.trim()).apply()
 

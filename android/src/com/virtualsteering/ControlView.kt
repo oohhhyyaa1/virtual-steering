@@ -52,6 +52,8 @@ class ControlView(
     private val dragStart = HashMap<Int, Pair<Float, Float>>()  // pointer -> (start y, start value) for the throttle lever
     /** Status line, re-read every frame (connection, ping, rumble). */
     var status: () -> String = { "" }
+    /** Car speed from game telemetry (m/s), or null when the game doesn't send it. */
+    var speedMps: () -> Float? = { null }
     private var statusY = 0f
 
     // Touch steering (instead of the gyro): car = turn the on-screen wheel, plane = drag a virtual stick.
@@ -88,7 +90,7 @@ class ControlView(
         val swap = settings.swapSides
 
         // Top row: the user's buttons
-        val buttons = settings.visibleButtons().map { (def, label) -> Ctl(Kind.BUTTON, label, def.bit, "btn." + def.id) }
+        val buttons = settings.visibleButtons().map { (def, label) -> Ctl(Kind.BUTTON, label, settings.buttonBit(def), "btn." + def.id) }
         if (buttons.isNotEmpty()) {
             val bw = (w - 2 * m - gap * (buttons.size - 1)) / buttons.size
             buttons.forEachIndexed { i, b -> val l = m + i * (bw + gap); b.rect.set(l, m, l + bw, m + btnH) }
@@ -143,6 +145,8 @@ class ControlView(
 
         // Editor overrides (normalized) replace the computed positions.
         applyLayout(list, w, h)
+        if (settings.cockpitMode) for (c in list) if (c.kind == Kind.CENTER || c.kind == Kind.SETTINGS || c.kind == Kind.DASH || c.kind == Kind.EXIT)
+            c.opacity = minOf(c.opacity, 0.3f)
 
         for (c in list) {
             val isBtn = c.kind == Kind.BUTTON
@@ -364,7 +368,10 @@ class ControlView(
             state.steer = 0f; state.pitch = 0f; state.rudder = 0f; state.throttle = 0f; state.brake = 0f; state.buttons = 0
             return
         }
-        state.steer = settings.shape(steerDeg() / settings.range)
+        // Speed-sensitive steering: same wheel angle steers less at speed (only with real game speed data).
+        val speed = if (plane) null else speedMps()
+        val speedFactor = if (speed != null && settings.speedSteer > 0f) 1f - settings.speedSteer * (speed / 40f).coerceIn(0f, 1f) else 1f
+        state.steer = settings.shape(steerDeg() / settings.range) * speedFactor
         var gas = 0f; var brake = 0f; var throttle = 0f; var rudder = 0f; var bits = 0
         for (c in controls) when (c.kind) {
             Kind.GAS -> gas = c.value
@@ -381,10 +388,10 @@ class ControlView(
             state.rudder = rudder
         } else {
             state.pitch = 0f
-            state.throttle = gas
+            state.throttle = settings.pedal(gas, settings.gasDeadzone, settings.gasCurve)
             state.rudder = 0f
         }
-        state.brake = brake
+        state.brake = settings.pedal(brake, settings.brakeDeadzone, settings.brakeCurve)
         state.buttons = bits
     }
 
@@ -528,7 +535,7 @@ class ControlView(
         if (editing) { drawEditor(canvas); postInvalidateOnAnimation(); return }
         setText(12.5f, Ui.TEXT_DIM)
         text.textAlign = Paint.Align.RIGHT
-        val st = status()
+        val st = if (settings.cockpitMode && !editing) "" else status()
         val room = width - 16 * dp - (controls.firstOrNull { it.kind == Kind.EXIT }?.rect?.right ?: 0f) - 16 * dp
         while (text.measureText(st) > room && text.textSize > 9 * dp) text.textSize -= 0.5f * dp
         canvas.drawText(st, width - 16 * dp, statusY, text)

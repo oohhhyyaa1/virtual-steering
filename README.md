@@ -25,6 +25,9 @@ Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.ex
 - **Steering Lab**: live view of the phone's tilt and the steering it produces, drift compensation, Precise / Balanced / Arcade presets, soft, linear or aggressive response curves.
 - **Layout editor**: drag, resize, fade and rotate controls on the drive screen, with snap, undo/redo, reset and copy/paste to share layouts.
 - **Virtual Steering Studio** (PC): Overview, Profiles, Diagnostics, Game Integrations, Dashboard, Force Feedback and Settings pages.
+- **Presets**: ready-made setups for Forza Horizon 6 and 5, GTA 5, American Truck Simulator, BeamNG.drive, Assetto Corsa, Assetto Corsa Competizione and Microsoft Flight Simulator, each with in-game setting tips. Edit any of them (Restore default brings it back), create your own, save your current setup, and share presets through the clipboard.
+- **Pedal tuning** (dead zone and response curve per pedal), **speed-sensitive steering** (uses real game speed when telemetry is available) and **cockpit mode** (dims the utility buttons, hides the status line).
+- **Studio diagnostics**: missing-driver hint and a one-click diagnostic report.
 - **Protocol v2** with a handshake: new and old (1.x) phone and PC apps still work together.
 
 <p align="center">

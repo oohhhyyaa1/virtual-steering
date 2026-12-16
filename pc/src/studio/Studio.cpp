@@ -301,7 +301,12 @@ void pageOverview(StudioContext& c, const Live& L) {
     label("ACTIVE GAME"); ImGui::Text("%s", c.detector.detectedExe().empty() ? "No game detected" : L.act.name.c_str());
     ImGui::NextColumn(); label("PROFILE"); ImGui::Text("%s%s", L.act.name.c_str(), c.detector.pinned().empty() ? "  (auto)" : "  (manual)");
     ImGui::NextColumn(); label("VIRTUAL CONTROLLER");
-    if (c.padOk) ImGui::TextColored(col::green, "Xbox 360 pad active"); else ImGui::TextColored(col::red, "%s", c.pad.error().c_str());
+    if (c.padOk) ImGui::TextColored(col::green, "Xbox 360 pad active");
+    else {
+        ImGui::TextColored(col::red, "Not available");
+        if (ImGui::SmallButton("Get the ViGEmBus driver"))
+            ShellExecuteW(nullptr, L"open", L"https://github.com/nefarius/ViGEmBus/releases", nullptr, nullptr, SW_SHOWNORMAL);
+    }
     ImGui::NextColumn(); label("PROTOCOL"); ImGui::Text("%s", !L.s.live ? "-" : L.phone.v2 ? "v2 (app 2.0)" : "v1 (older app)");
     ImGui::Columns(1);
     endPanel();
@@ -761,6 +766,41 @@ void pageFeedback(StudioContext& c, const Live& L) {
     }
 }
 
+// ---------- diagnostic report ----------
+// Plain-text snapshot of everything useful for troubleshooting. No personal data beyond the PC name and local IPs.
+void saveReport(StudioContext& c, const Live& L) {
+    std::wstring dir = c.profiles.folder();
+    dir = dir.substr(0, dir.find_last_of(L'\\'));
+    std::time_t now = std::time(nullptr);
+    std::tm tm{}; localtime_s(&tm, &now);
+    wchar_t name[64]; wcsftime(name, 64, L"\\diagnostics-%Y%m%d-%H%M%S.txt", &tm);
+    std::wstring path = dir + name;
+    FILE* f = _wfopen(path.c_str(), L"w");
+    if (!f) return;
+    char tb[32]; strftime(tb, sizeof tb, "%Y-%m-%d %H:%M:%S", &tm);
+    fprintf(f, "Virtual Steering Studio 2.0 diagnostic report\n%s\n\n", tb);
+    fprintf(f, "[Virtual controller]\n%s\n\n", c.padOk ? "Xbox 360 pad active" : ("NOT available: " + c.pad.error()).c_str());
+    fprintf(f, "[Connections]\n");
+    for (auto& w : c.workers) fprintf(f, "%-10s %s  %s\n", w.name, w.worker->ok() ? "OK " : "ERR", w.worker->status().c_str());
+    fprintf(f, "PC: %s", c.host.c_str());
+    for (auto& ip : *c.ips) fprintf(f, "  %s", ip.c_str());
+    fprintf(f, "\n\n[Phone]\n");
+    fprintf(f, "live=%d transport=%s rate=%.0f/s loss=%.1f%%\n", L.s.live, sourceName(L.s.source), L.s.packetsPerSec, c.state.lossPermille() / 10.f);
+    fprintf(f, "protocol=%s app=%s device=%s heartbeat=%d ping=%d ms phoneRx=%u/s\n", L.phone.v2 ? "v2" : "v1",
+            L.phone.appVersion.c_str(), L.phone.deviceName.c_str(), L.phone.heartbeat, L.phone.pingMs, L.phone.phoneRxRate);
+    fprintf(f, "\n[Profile]\nactive=%s (%s) pinned=%s running=%s phoneAcked=%s\n", L.act.id.c_str(), L.act.name.c_str(),
+            c.detector.pinned().c_str(), c.detector.detectedExe().c_str(), L.phone.ackedId.c_str());
+    for (auto& p : c.profiles.list()) fprintf(f, "  %-20s adapter=%s detect=%d\n", p.id.c_str(), p.adapterType.c_str(), p.detect);
+    for (auto& pb : c.profiles.problems()) fprintf(f, "  PROBLEM: %s\n", pb.c_str());
+    fprintf(f, "\n[Telemetry]\nadapter=%s state=%s receiving=%d rate=%.0f/s fields=0x%X\n", L.ai.type.c_str(), L.ai.state.c_str(),
+            L.ai.receiving, L.ai.rateHz, L.ai.validMask);
+    fprintf(f, "\n[Recent activity]\n");
+    for (auto& [t, w] : c.log.items()) fprintf(f, "  %s\n", t.c_str());
+    fclose(f);
+    c.log.add("Diagnostic report saved");
+    ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
 // ---------- Settings ----------
 void pageSettings(StudioContext& c, const Live& L) {
     (void)L;
@@ -808,6 +848,7 @@ void pageSettings(StudioContext& c, const Live& L) {
         ShellExecuteW(nullptr, L"runas", L"powershell.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
     }
     if (ImGui::Button("Open profiles folder")) ShellExecuteW(nullptr, L"open", c.profiles.folder().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    if (ImGui::Button("Save diagnostic report")) saveReport(c, L);
     ImGui::Spacing();
     label("ABOUT");
     ImGui::Text("Virtual Steering Studio 2.0  ·  protocol v2 (v1 compatible)");

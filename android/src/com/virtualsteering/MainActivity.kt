@@ -33,6 +33,7 @@ class MainActivity : Activity() {
     @Volatile private var sending = false
     private var sender: Thread? = null
     @Volatile private var v2: V2Session? = null
+    @Volatile private var dashboard: DashboardView? = null
     private var attemptToken = 0   // bumped by every new connect attempt; stale auto-retries check it and stop
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -65,7 +66,8 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (control != null) disconnect("", retry = false) else super.onBackPressed()
+        if (dashboard != null) closeDashboard()
+        else if (control != null) disconnect("", retry = false) else super.onBackPressed()
     }
 
     // ---------------- connect screen ----------------
@@ -93,22 +95,22 @@ class MainActivity : Activity() {
         root.addView(ScrollView(this).apply { addView(right); isVerticalScrollBarEnabled = false }, LinearLayout.LayoutParams(0, -1, 1.05f))
 
         // ----- left: title, mode, steering, reconnect -----
-        left.addView(Ui.text(this, "Virtual Steering", 28f, bold = true))
-        left.addView(Ui.text(this, "Your phone becomes a wheel or a yoke. The PC sees an Xbox controller.", 13f, Ui.TEXT_DIM))
+        left.addView(Ui.text(this, "VIRTUAL STEERING 2.0", 24f, bold = true).apply { letterSpacing = 0.06f })
+        left.addView(Ui.text(this, "Your phone. Your wheel. Your simulator.", 13f, Ui.ACCENT))
 
         left.addView(section("MODE"))
         val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         modeCards.clear()
-        modeCards[Protocol.MODE_CAR] = choiceCard("🏎", "Car", "Wheel · gas · brake") { setMode(Protocol.MODE_CAR) }
-        modeCards[Protocol.MODE_PLANE] = choiceCard("✈", "Plane", "Yoke · throttle · rudder") { setMode(Protocol.MODE_PLANE) }
+        modeCards[Protocol.MODE_CAR] = choiceCard("car", "Car", "Wheel · gas · brake") { setMode(Protocol.MODE_CAR) }
+        modeCards[Protocol.MODE_PLANE] = choiceCard("plane", "Plane", "Yoke · throttle · rudder") { setMode(Protocol.MODE_PLANE) }
         modes.addView(modeCards[Protocol.MODE_CAR], LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6f).toInt() })
         modes.addView(modeCards[Protocol.MODE_PLANE], LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(6f).toInt() })
         left.addView(modes)
 
         left.addView(section("STEERING"))
         val steer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        tiltCard = choiceCard("📱", "Tilt phone", "Gyro: turn the phone") { settings.touchSteering = false; refreshChoices() }
-        touchCard = choiceCard("👆", "Touch wheel", "Steer with your finger") { settings.touchSteering = true; refreshChoices() }
+        tiltCard = choiceCard("phone", "Tilt phone", "Gyro: turn the phone") { settings.touchSteering = false; refreshChoices() }
+        touchCard = choiceCard("touch", "Touch wheel", "Steer with your finger") { settings.touchSteering = true; refreshChoices() }
         touchCardTitle = touchCard.getChildAt(1) as TextView
         steer.addView(tiltCard, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6f).toInt() })
         steer.addView(touchCard, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(6f).toInt() })
@@ -117,7 +119,7 @@ class MainActivity : Activity() {
 
         if (settings.lastLink.isNotEmpty()) {
             left.addView(section("LAST CONNECTION"))
-            left.addView(Ui.pill(this, "↻  Reconnect · ${settings.lastLinkName.ifEmpty { if (settings.lastLink == "usb") "USB cable" else settings.lastLink }}", primary = true) { reconnect(tries = 1) })
+            left.addView(Ui.pill(this, "Reconnect · ${settings.lastLinkName.ifEmpty { if (settings.lastLink == "usb") "USB cable" else settings.lastLink }}", primary = true) { reconnect(tries = 1) })
             left.addView(CheckBox(this).apply {
                 text = "Reconnect automatically"
                 setTextColor(Ui.TEXT_DIM)
@@ -130,11 +132,11 @@ class MainActivity : Activity() {
         status = Ui.text(this, message, 14f, Ui.WARN, bold = true).apply { setPadding(0, 0, 0, dp(8f).toInt()) }
         right.addView(status)
 
-        right.addView(connCard("🔌", "USB cable", "Most stable, lowest lag. Needs USB debugging.").apply {
+        right.addView(connCard("usb", "USB cable", "Most stable, lowest lag. Needs USB debugging.").apply {
             addView(Ui.pill(this@MainActivity, "Connect", primary = true) { connect(UsbLink(), "usb", "USB cable") }, Ui.lp(topDp = 10f, c = this@MainActivity))
         }, Ui.lp())
 
-        right.addView(connCard("📶", "Wi-Fi", "Phone and PC on the same network.").apply {
+        right.addView(connCard("wifi", "Wi-Fi", "Phone and PC on the same network.").apply {
             addView(Ui.pill(this@MainActivity, "Find my PC", primary = true) { searchWifi() }, Ui.lp(topDp = 10f, c = this@MainActivity))
             wifiResults = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
             addView(wifiResults)
@@ -152,7 +154,7 @@ class MainActivity : Activity() {
             addView(row, Ui.lp(topDp = 6f, c = this@MainActivity))
         }, Ui.lp(topDp = 12f, c = this))
 
-        right.addView(connCard("🅱", "Bluetooth", "Pair the phone with the PC once in Windows settings.").apply {
+        right.addView(connCard("bluetooth", "Bluetooth", "Pair the phone with the PC once in Windows settings.").apply {
             addView(Ui.pill(this@MainActivity, "Show paired PCs", primary = true) { showBluetooth() }, Ui.lp(topDp = 10f, c = this@MainActivity))
             btResults = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
             addView(btResults)
@@ -175,13 +177,13 @@ class MainActivity : Activity() {
         setPadding(0, dp(18f).toInt(), 0, dp(8f).toInt())
     }
 
-    /** Big selectable card: emoji, title, one-line description. */
-    private fun choiceCard(emoji: String, title: String, desc: String, onClick: () -> Unit) = LinearLayout(this).apply {
+    /** Big selectable card: drawn icon, title, one-line description. */
+    private fun choiceCard(icon: String, title: String, desc: String, onClick: () -> Unit) = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         gravity = Gravity.CENTER
         val p = dp(12f).toInt()
         setPadding(p, p, p, p)
-        addView(Ui.text(this@MainActivity, emoji, 30f).apply { gravity = Gravity.CENTER })
+        addView(IconView(this@MainActivity, icon), LinearLayout.LayoutParams(dp(40f).toInt(), dp(40f).toInt()).apply { bottomMargin = dp(4f).toInt() })
         addView(Ui.text(this@MainActivity, title, 17f, bold = true).apply { gravity = Gravity.CENTER })
         addView(Ui.text(this@MainActivity, desc, 12f, Ui.TEXT_DIM).apply { gravity = Gravity.CENTER })
         isClickable = true
@@ -189,8 +191,8 @@ class MainActivity : Activity() {
     }
 
     private fun styleChoice(v: LinearLayout, selected: Boolean) {
-        v.background = if (selected) Ui.rounded(this, Color.argb(70, 124, 92, 255), Ui.ACCENT, 16f, 2f)
-                       else Ui.rounded(this, Ui.CARD, Ui.CARD_STROKE)
+        v.background = if (selected) Ui.rounded(this, Color.argb(60, 36, 168, 255), Ui.ACCENT, 8f, 2f)
+                       else Ui.rounded(this, Ui.CARD, Ui.CARD_STROKE, 8f)
     }
 
     private fun setMode(m: Int) {
@@ -209,7 +211,7 @@ class MainActivity : Activity() {
 
     private fun connCard(icon: String, title: String, subtitle: String) = Ui.card(this).apply {
         val head = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(Ui.text(this@MainActivity, icon, 22f).apply { setPadding(0, 0, dp(12f).toInt(), 0) })
+        head.addView(IconView(this@MainActivity, icon), LinearLayout.LayoutParams(dp(30f).toInt(), dp(30f).toInt()).apply { rightMargin = dp(14f).toInt() })
         val texts = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
         texts.addView(Ui.text(this@MainActivity, title, 17f, bold = true))
         texts.addView(Ui.text(this@MainActivity, subtitle, 12f, Ui.TEXT_DIM))
@@ -328,7 +330,8 @@ class MainActivity : Activity() {
         startFeedbackReader()
         val v = ControlView(this, state, tilt, settings,
             onSettings = { Dialogs.settings(this, settings, tilt) { hideSystemBars(); tilt.smoothing = settings.smoothing; control?.relayout() } },
-            onExit = { disconnect("", retry = false) })
+            onExit = { disconnect("", retry = false) },
+            onDash = { openDashboard() })
         v.status = {
             val ping = feedback.pingMs
             val pingText = if (ping >= 0) "  ·  ping ${ping.toInt()} ms" else ""
@@ -346,11 +349,26 @@ class MainActivity : Activity() {
             ui.postDelayed({ if (control === v) Dialogs.calibratePressure(this, settings) { hideSystemBars() } }, 400)
     }
 
+    /** Live game dashboard. The controls send neutral input while it is open, so a mounted phone can't steer by accident. */
+    private fun openDashboard() {
+        val v = control ?: return
+        val d = DashboardView(this, settings, { v2?.liveTelemetry() }, { v.status() }, onDrive = { closeDashboard() })
+        dashboard = d
+        setContentView(d)
+        hideSystemBars()
+    }
+
+    private fun closeDashboard() {
+        dashboard = null
+        control?.let { setContentView(it); it.relayout() }
+        hideSystemBars()
+    }
+
     /** One reader per link, alive as long as that link is current (survives pause/resume). */
     private fun startFeedbackReader() {
         val l = link ?: return
         // Fresh v2 session per link: HELLO, then profile + heartbeat if the PC speaks v2 (1.x PCs simply never answer).
-        val session = V2Session(state) { id, _, mode ->
+        val session = V2Session(state, { feedback.pingMs }) { id, _, mode ->
             ui.post {
                 settings.profileId = id
                 if (mode == Protocol.MODE_CAR || mode == Protocol.MODE_PLANE) { settings.mode = mode; state.mode = mode }
@@ -375,7 +393,9 @@ class MainActivity : Activity() {
             var next = System.nanoTime()
             try {
                 while (sending) {
-                    control?.updateState()
+                    if (dashboard != null) {
+                        state.steer = 0f; state.pitch = 0f; state.rudder = 0f; state.throttle = 0f; state.brake = 0f; state.buttons = 0
+                    } else control?.updateState()
                     v2?.let { s -> s.tick(); while (true) l.send(s.outbox.poll() ?: break) }
                     val bytes = enc.encode(state)
                     feedback.onSent(enc.lastSeq)
@@ -399,6 +419,7 @@ class MainActivity : Activity() {
     }
 
     private fun disconnect(message: String, retry: Boolean) {
+        dashboard = null
         stopControl()
         val l = link
         link = null

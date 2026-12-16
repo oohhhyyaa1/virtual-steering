@@ -109,6 +109,11 @@ class Settings(context: Context) {
         curveType = if (which == 2) 2 else 0
     }
 
+    /** Dashboard units. */
+    var mph: Boolean
+        get() = p.getBoolean("mph", false)
+        set(v) = p.edit().putBoolean("mph", v).apply()
+
     var autoReconnect: Boolean
         get() = p.getBoolean("autoReconnect", true)
         set(v) = p.edit().putBoolean("autoReconnect", v).apply()

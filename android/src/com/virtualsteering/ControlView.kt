@@ -30,9 +30,10 @@ class ControlView(
     private val settings: Settings,
     private val onSettings: () -> Unit,
     private val onExit: () -> Unit,
+    private val onDash: () -> Unit = {},
 ) : View(context) {
 
-    enum class Kind { GAS, BRAKE, THROTTLE, RUDDER, BUTTON, CENTER, SETTINGS, EXIT, WHEEL }
+    enum class Kind { GAS, BRAKE, THROTTLE, RUDDER, BUTTON, CENTER, SETTINGS, DASH, EXIT, WHEEL }
 
     class Ctl(val kind: Kind, val label: String, val bit: Int = 0, val id: String = kind.name.lowercase()) {
         val rect = RectF()
@@ -73,7 +74,7 @@ class ControlView(
     private fun dotTile(): android.graphics.Bitmap {
         val s = (10 * dp).toInt().coerceAtLeast(4)
         val b = android.graphics.Bitmap.createBitmap(s, s, android.graphics.Bitmap.Config.ARGB_8888)
-        Canvas(b).drawCircle(s / 2f, s / 2f, 0.9f * dp, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(34, 170, 180, 255) })
+        Canvas(b).drawCircle(s / 2f, s / 2f, 0.9f * dp, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(26, 140, 170, 210) })
         return b
     }
 
@@ -96,13 +97,15 @@ class ControlView(
         val rowBottom = if (buttons.isEmpty()) m else m + btnH
 
         // Utility row
-        val uw = 96 * dp
+        val uw = 88 * dp
         val uh = 40 * dp
         val uy = rowBottom + 10 * dp
         val cx = w / 2f
-        list += Ctl(Kind.CENTER, "CENTER").apply { rect.set(cx - uw * 1.5f - gap, uy, cx - uw * 0.5f - gap, uy + uh) }
-        list += Ctl(Kind.SETTINGS, "SETTINGS").apply { rect.set(cx - uw * 0.5f, uy, cx + uw * 0.5f, uy + uh) }
-        list += Ctl(Kind.EXIT, "EXIT").apply { rect.set(cx + uw * 0.5f + gap, uy, cx + uw * 1.5f + gap, uy + uh) }
+        val ux = m   // left-aligned: the status line gets the right side
+        list += Ctl(Kind.CENTER, "CENTER").apply { rect.set(ux, uy, ux + uw, uy + uh) }
+        list += Ctl(Kind.SETTINGS, "SETTINGS").apply { rect.set(ux + (uw + gap), uy, ux + (uw + gap) + uw, uy + uh) }
+        list += Ctl(Kind.DASH, "DASHBOARD").apply { rect.set(ux + (uw + gap) * 2, uy, ux + (uw + gap) * 2 + uw, uy + uh) }
+        list += Ctl(Kind.EXIT, "EXIT").apply { rect.set(ux + (uw + gap) * 3, uy, ux + (uw + gap) * 3 + uw, uy + uh) }
         statusY = uy + uh / 2f + 5 * dp
 
         // Side controls
@@ -144,29 +147,29 @@ class ControlView(
         for (c in list) {
             val isBtn = c.kind == Kind.BUTTON
             c.bg = LinearGradient(0f, c.rect.top, 0f, c.rect.bottom,
-                if (isBtn) Color.rgb(28, 36, 92) else Color.rgb(22, 30, 82),
-                if (isBtn) Color.rgb(14, 20, 58) else Color.rgb(9, 13, 42), Shader.TileMode.CLAMP)
+                if (isBtn) Color.rgb(25, 36, 52) else Color.rgb(20, 30, 44),
+                if (isBtn) Color.rgb(15, 22, 33) else Color.rgb(11, 16, 25), Shader.TileMode.CLAMP)
             c.fill = when (c.kind) {
                 // gauge glow: bright at the level line, fading toward the bottom
                 Kind.GAS -> LinearGradient(0f, c.rect.top, 0f, c.rect.bottom,
-                    Color.argb(235, 90, 250, 255), Color.argb(70, 20, 190, 160), Shader.TileMode.CLAMP)
+                    Color.argb(235, 124, 255, 107), Color.argb(60, 40, 160, 60), Shader.TileMode.CLAMP)
                 Kind.BRAKE -> LinearGradient(0f, c.rect.top, 0f, c.rect.bottom,
-                    Color.argb(235, 255, 120, 225), Color.argb(70, 120, 60, 255), Shader.TileMode.CLAMP)
+                    Color.argb(235, 255, 65, 75), Color.argb(60, 150, 20, 30), Shader.TileMode.CLAMP)
                 else -> LinearGradient(c.rect.left, 0f, c.rect.right, 0f, Ui.ACCENT, Ui.ACCENT_DARK, Shader.TileMode.CLAMP)
             }
         }
         // dusk sky -> deep navy, like a night-drive dashboard
         background = LinearGradient(0f, 0f, 0f, h.toFloat(),
-            intArrayOf(Color.rgb(46, 36, 92), Color.rgb(20, 24, 72), Color.rgb(6, 9, 30)), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+            intArrayOf(Ui.BG_TOP, Color.rgb(10, 14, 22), Ui.BG_BOTTOM), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
         val r = wheelRadius()
         centerGlow = RadialGradient(center.centerX(), center.centerY(), r * 1.6f,
-            Color.argb(90, 124, 92, 255), Color.argb(0, 124, 92, 255), Shader.TileMode.CLAMP)
+            Color.argb(70, 36, 168, 255), Color.argb(0, 36, 168, 255), Shader.TileMode.CLAMP)
         metal = LinearGradient(0f, center.centerY() - r * 0.13f, 0f, center.centerY() + r * 0.13f,
-            intArrayOf(Color.rgb(200, 204, 245), Color.rgb(112, 118, 180), Color.rgb(58, 64, 118)), null, Shader.TileMode.CLAMP)
+            intArrayOf(Color.rgb(205, 214, 228), Color.rgb(110, 122, 140), Color.rgb(52, 60, 74)), null, Shader.TileMode.CLAMP)
         column = LinearGradient(center.centerX() - r * 0.07f, 0f, center.centerX() + r * 0.07f, 0f,
-            intArrayOf(Color.rgb(40, 46, 100), Color.rgb(150, 156, 220), Color.rgb(40, 46, 100)), null, Shader.TileMode.CLAMP)
+            intArrayOf(Color.rgb(30, 38, 52), Color.rgb(140, 152, 170), Color.rgb(30, 38, 52)), null, Shader.TileMode.CLAMP)
         hubShader = RadialGradient(center.centerX(), center.centerY() - r * 0.08f, r * 0.32f,
-            Color.rgb(52, 62, 130), Color.rgb(10, 14, 44), Shader.TileMode.CLAMP)
+            Color.rgb(40, 54, 76), Color.rgb(9, 13, 20), Shader.TileMode.CLAMP)
         dots = BitmapShader(dotTile(), Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
 
         // Touch steering: the whole free center area is the wheel / stick. Added last so other controls win.
@@ -216,6 +219,7 @@ class ControlView(
     private var selWheel = false                 // the wheel/yoke area is selected
     private var dragMode = 0                     // 1 move, 2 resize
     private var dragX = 0f; private var dragY = 0f
+    private val dragStartRect = RectF()
     private val undo = ArrayDeque<String>()
     private val redo = ArrayDeque<String>()
     private var snap = true
@@ -266,11 +270,13 @@ class ControlView(
                     dragMode = if (hitC != null || selWheel) { snapshot(); 1 } else 0
                 }
                 dragX = x; dragY = y
+                (selected?.rect ?: if (selWheel) center else null)?.let { dragStartRect.set(it) }
             }
             MotionEvent.ACTION_MOVE -> {
                 val r = selected?.rect ?: if (selWheel) center else return
+                // Work from where the drag started, so snapping never swallows small finger movements.
                 val dx = x - dragX; val dy = y - dragY
-                dragX = x; dragY = y
+                r.set(dragStartRect)
                 if (dragMode == 1) r.offset(dx, dy)
                 else if (dragMode == 2) { r.right = max(r.left + 40 * dp, r.right + dx); r.bottom = max(r.top + 30 * dp, r.bottom + dy) }
                 // snap to a 1% grid and show a guide when centered on the screen
@@ -291,13 +297,13 @@ class ControlView(
     private fun refreshWheelShaders() {
         val r = wheelRadius()
         centerGlow = RadialGradient(center.centerX(), center.centerY(), max(r, 1f) * 1.6f,
-            Color.argb(90, 124, 92, 255), Color.argb(0, 124, 92, 255), Shader.TileMode.CLAMP)
+            Color.argb(70, 36, 168, 255), Color.argb(0, 36, 168, 255), Shader.TileMode.CLAMP)
         metal = LinearGradient(0f, center.centerY() - r * 0.13f, 0f, center.centerY() + r * 0.13f,
-            intArrayOf(Color.rgb(200, 204, 245), Color.rgb(112, 118, 180), Color.rgb(58, 64, 118)), null, Shader.TileMode.CLAMP)
+            intArrayOf(Color.rgb(205, 214, 228), Color.rgb(110, 122, 140), Color.rgb(52, 60, 74)), null, Shader.TileMode.CLAMP)
         hubShader = RadialGradient(center.centerX(), center.centerY() - r * 0.08f, max(r, 1f) * 0.32f,
-            Color.rgb(52, 62, 130), Color.rgb(10, 14, 44), Shader.TileMode.CLAMP)
+            Color.rgb(40, 54, 76), Color.rgb(9, 13, 20), Shader.TileMode.CLAMP)
         column = LinearGradient(center.centerX() - r * 0.07f, 0f, center.centerX() + r * 0.07f, 0f,
-            intArrayOf(Color.rgb(40, 46, 100), Color.rgb(150, 156, 220), Color.rgb(40, 46, 100)), null, Shader.TileMode.CLAMP)
+            intArrayOf(Color.rgb(30, 38, 52), Color.rgb(140, 152, 170), Color.rgb(30, 38, 52)), null, Shader.TileMode.CLAMP)
     }
 
     private fun drawEditor(cv: Canvas) {
@@ -315,7 +321,8 @@ class ControlView(
             fill.color = Ui.ACCENT; cv.drawCircle(r.right, r.bottom, 10 * dp, fill)   // resize handle
             val sel = selected
             val info = if (sel != null) "${sel.label.ifEmpty { sel.id }}  ·  ${(sel.opacity * 100).toInt()}%  ·  ${sel.rotation.toInt()}°" else "WHEEL AREA"
-            label(cv, info, r.centerX(), r.top - 8 * dp, width.toFloat(), 12f, Ui.ACCENT)
+            val infoY = if (r.top > 48 * dp) r.top - 8 * dp else r.bottom + 18 * dp
+            label(cv, info, r.centerX(), infoY, width.toFloat(), 12f, Ui.ACCENT)
         }
         stroke.color = Ui.ACCENT; stroke.strokeWidth = 1f * dp
         if (guideX > 0) cv.drawLine(guideX, 0f, guideX, height.toFloat(), stroke)
@@ -482,6 +489,7 @@ class ControlView(
             Kind.GAS, Kind.BRAKE, Kind.RUDDER -> c.value = 0f   // springs back
             Kind.SETTINGS -> if (fire) onSettings()
             Kind.EXIT -> if (fire) onExit()
+            Kind.DASH -> if (fire) onDash()
             else -> {}
         }
     }
@@ -492,7 +500,7 @@ class ControlView(
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER }
     private val bold = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-    private val rad = 16 * dp
+    private val rad = 8 * dp
 
     override fun onDraw(canvas: Canvas) {
         fill.shader = background
@@ -518,9 +526,12 @@ class ControlView(
             canvas.restore()
         }
         if (editing) { drawEditor(canvas); postInvalidateOnAnimation(); return }
-        setText(13f, Ui.TEXT_DIM)
+        setText(12.5f, Ui.TEXT_DIM)
         text.textAlign = Paint.Align.RIGHT
-        canvas.drawText(status(), width - 16 * dp, statusY, text)
+        val st = status()
+        val room = width - 16 * dp - (controls.firstOrNull { it.kind == Kind.EXIT }?.rect?.right ?: 0f) - 16 * dp
+        while (text.measureText(st) > room && text.textSize > 9 * dp) text.textSize -= 0.5f * dp
+        canvas.drawText(st, width - 16 * dp, statusY, text)
         text.textAlign = Paint.Align.CENTER
         postInvalidateOnAnimation()
     }
@@ -545,7 +556,7 @@ class ControlView(
         fill.shader = dots
         cv.drawRoundRect(c.rect, corner, corner, fill)
         fill.shader = null
-        stroke.color = Color.argb(90, 160, 150, 255); stroke.strokeWidth = 1.2f * dp
+        stroke.color = Color.argb(110, 60, 84, 115); stroke.strokeWidth = 1.2f * dp
         cv.drawRoundRect(c.rect, corner, corner, stroke)
     }
 
@@ -555,10 +566,10 @@ class ControlView(
         val bottom = height.toFloat()
         val spread = center.width() * 0.55f
         stroke.strokeWidth = 2 * dp
-        stroke.color = Color.argb(46, 150, 160, 255)
+        stroke.color = Color.argb(40, 130, 150, 180)
         cv.drawLine(vx - 6 * dp, vy, vx - spread, bottom, stroke)
         cv.drawLine(vx + 6 * dp, vy, vx + spread, bottom, stroke)
-        stroke.color = Color.argb(60, 62, 230, 255)
+        stroke.color = Color.argb(60, 0, 213, 255)
         var t = 0.08f
         while (t < 1f) {   // dashed centre line, dashes growing as they come closer
             val y1 = vy + (bottom - vy) * t
@@ -627,16 +638,16 @@ class ControlView(
     private fun drawUtility(cv: Canvas, c: Ctl) {
         val r = c.rect
         val rr = r.height() / 2
-        fill.color = if (c.pressed) Ui.ACCENT_DARK else Color.argb(150, 14, 20, 58)
+        fill.color = if (c.pressed) Ui.ACCENT_DARK else Color.argb(200, 17, 25, 37)
         cv.drawRoundRect(r, rr, rr, fill)
-        stroke.color = if (c.pressed) Ui.ACCENT else Color.argb(120, 160, 150, 255); stroke.strokeWidth = 1.5f * dp
+        stroke.color = if (c.pressed) Ui.ACCENT else Color.argb(160, 60, 84, 115); stroke.strokeWidth = 1.5f * dp
         cv.drawRoundRect(r, rr, rr, stroke)
         label(cv, c.label, r.centerX(), r.centerY() + 4.5f * dp, r.width() - 10 * dp, 12f)
     }
 
     private fun drawTouchHint(cv: Canvas, c: Ctl) {
         if (c.pressed) return
-        val hint = if (plane) "TOUCH STICK · drag here: ◀▶ roll, ▲▼ pitch" else "TOUCH WHEEL · grab the rim and turn"
+        val hint = if (plane) "TOUCH STICK · drag here: sideways = roll, up/down = pitch" else "TOUCH WHEEL · grab the rim and turn"
         label(cv, hint, c.rect.centerX(), c.rect.bottom - 4 * dp, c.rect.width(), 12f, Ui.TEXT_DIM, false)
     }
 
@@ -668,14 +679,14 @@ class ControlView(
         // rim
         arcRect.set(cx - rr, cy - rr, cx + rr, cy + rr)
         stroke.strokeCap = Paint.Cap.BUTT
-        stroke.color = Color.rgb(26, 32, 80); stroke.strokeWidth = rimW
+        stroke.color = Color.rgb(28, 32, 40); stroke.strokeWidth = rimW
         cv.drawCircle(cx, cy, rr, stroke)
         // thicker leather grips at 9 and 3 o'clock
-        stroke.color = Color.rgb(14, 18, 50); stroke.strokeWidth = rimW * 1.28f
+        stroke.color = Color.rgb(16, 18, 22); stroke.strokeWidth = rimW * 1.28f
         cv.drawArc(arcRect, 145f, 70f, false, stroke)
         cv.drawArc(arcRect, -35f, 70f, false, stroke)
         // edge highlights
-        stroke.color = Color.argb(150, 150, 150, 255); stroke.strokeWidth = 1.5f * dp
+        stroke.color = Color.argb(140, 150, 165, 185); stroke.strokeWidth = 1.5f * dp
         cv.drawCircle(cx, cy, rr - rimW * 0.45f, stroke)
         cv.drawCircle(cx, cy, rr + rimW * 0.45f, stroke)
         // top-center marker
@@ -686,7 +697,7 @@ class ControlView(
         fill.shader = hubShader
         cv.drawCircle(cx, cy, hubR, fill)
         fill.shader = null
-        stroke.color = Color.argb(160, 160, 150, 255); stroke.strokeWidth = 2 * dp
+        stroke.color = Color.argb(160, 90, 120, 160); stroke.strokeWidth = 2 * dp
         cv.drawCircle(cx, cy, hubR, stroke)
         cv.restore()
         // glowing arc outside the rim: how much steering the game is getting, like a speedometer sweep
@@ -829,7 +840,7 @@ class ControlView(
             glow.setShadowLayer(14 * dp, 0f, 0f, Ui.ACCENT)
             cv.drawCircle(kx, y, knobR, glow)
         }
-        label(cv, "◀ L        ${c.label}        R ▶", r.centerX(), r.top + 18 * dp, r.width() - 16 * dp, 12f, Ui.TEXT_DIM)
+        label(cv, "L        ${c.label}        R", r.centerX(), r.top + 18 * dp, r.width() - 16 * dp, 12f, Ui.TEXT_DIM)
     }
 
     companion object {

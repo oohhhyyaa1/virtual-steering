@@ -1,6 +1,8 @@
 <p align="center"><img src="assets/logo.png" width="120" alt="Virtual Steering logo"></p>
 
-<h1 align="center">Virtual Steering</h1>
+<h1 align="center">Virtual Steering 2.0</h1>
+
+<p align="center"><i>Your phone. Your wheel. Your simulator.</i></p>
 
 <p align="center">Turn your Android phone into a <b>steering wheel</b>, <b>flight yoke</b>, pedals and throttle for any PC game.<br>
 The PC sees a normal <b>Xbox 360 controller</b> (or keyboard keys), so it works with any game that supports either.</p>
@@ -12,8 +14,27 @@ The PC sees a normal <b>Xbox 360 controller</b> (or keyboard keys), so it works 
 
 ```
 Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.exe (C++) ──► virtual Xbox 360 pad / keyboard ──► game
-                   ◄──────── rumble + ping ─────────
+                   ◄── force feedback · game telemetry · profile ──
 ```
+
+## New in 2.0
+- **Game profiles**: General plus Assetto Corsa, BeamNG.drive, ETS2, ATS, Forza Horizon, MSFS and Slow Roads. The PC detects the running game and switches profile automatically (or pick one by hand). Phone steering, layout and force feedback follow the profile.
+- **Live dashboard** on the phone: speed, RPM with shift lights, gear, fuel, temperatures, tyres, lap times, position. Only values the game really reports are shown.
+- **Game telemetry**: Assetto Corsa (shared memory), BeamNG.drive / LFS (OutGauge), Forza (Data Out). Setup steps are in Studio > Game Integrations.
+- **Force Feedback 2.0**: game rumble mixed with effects from telemetry (engine RPM, ABS, kerbs, collisions, off-road, gear shifts), each with its own strength, threshold and test button. Phone vibration is haptics, not steering torque.
+- **Steering Lab**: live view of the phone's tilt and the steering it produces, drift compensation, Precise / Balanced / Arcade presets, soft, linear or aggressive response curves.
+- **Layout editor**: drag, resize, fade and rotate controls on the drive screen, with snap, undo/redo, reset and copy/paste to share layouts.
+- **Virtual Steering Studio** (PC): Overview, Profiles, Diagnostics, Game Integrations, Dashboard, Force Feedback and Settings pages.
+- **Protocol v2** with a handshake: new and old (1.x) phone and PC apps still work together.
+
+<p align="center">
+  <img src="assets/screenshots/pc-app.png" width="70%" alt="Virtual Steering Studio">
+</p>
+<p align="center">
+  <img src="assets/screenshots/phone-dashboard.png" width="49%" alt="Phone dashboard">
+  <img src="assets/screenshots/phone-editor.png" width="49%" alt="Layout editor">
+</p>
+<p align="center"><sub>Studio and dashboard screenshots were taken with simulated OutGauge test data.</sub></p>
 
 ## Features
 - **Car mode**: tilt the phone like a wheel, or use the **touch wheel** (up to 540° each way for fine control). Brake and gas sit together under one thumb in touch mode.
@@ -29,7 +50,6 @@ Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.ex
 
 <p align="center">
   <img src="assets/screenshots/phone-connect.png" width="60%" alt="Connect screen">
-  <img src="assets/screenshots/pc-app.png" width="32%" alt="PC app">
 </p>
 
 ## Setup

@@ -82,13 +82,14 @@ Sent right after an INPUT arrives (keeps ping accurate) but rate-capped at 100 H
 | u16 | lap | |
 | u32 | lapTimeMs | current lap |
 | u32 | lastLapMs | |
+| u32 | bestLapMs | |
 | u8 | position | |
 | u8 | flags | bit0 ABS active, bit1 TC active, bit2 pit limiter, bit3 off-track |
 | f32 | throttle | game-side, 0..1 |
 | f32 | brake | game-side, 0..1 |
 | f32 | steer | game-side, -1..1 |
 
-Fixed layout, 82 bytes. The phone marks the dashboard "stale" if no TELEMETRY arrives for 1 s and hides fields whose valid bit is 0.
+Fixed layout, 86 bytes. Valid bits follow row order from `speed_mps` (bit 0) to the inputs (bit 15, one bit for throttle/brake/steer); `lap`, `lapTimeMs`, `lastLapMs`, `bestLapMs`, `position`, `flags` are bits 9–14. The phone marks the dashboard "stale" if no TELEMETRY arrives for 1 s and hides fields whose valid bit is 0.
 
 ### 2.4 PROFILE / PROFILE_ACK
 PROFILE: `str profileId`, `str displayName`, `u8 mode` (0 car, 1 plane, 255 = keep the phone's current mode), `u8 reason` (0 auto-detect, 1 manual, 2 game closed → general).
@@ -100,7 +101,7 @@ The phone never applies a profile mid-steer: it waits until throttle and brake a
 `str key`, `u8 valueType` (0 bool, 1 i32, 2 f32, 3 str), value. Used for the few values both sides care about (`units`, `rumbleStrength`). Last writer wins, scoped to the active profile.
 
 ### 2.6 HEARTBEAT
-`u32 uptimeMs`, `u16 rxRate` (packets/s the sender currently receives), `u16 lossPermille`. Feeds the diagnostics screens. Connection health: **connected** if loss < 2 % and ping < 80 ms; **unstable** if either is exceeded or a heartbeat is missed; **disconnected** after 3 missed heartbeats or the input failsafe firing.
+`u32 uptimeMs`, `u16 rxRate` (packets/s the sender currently receives), `u16 lossPermille`, and from phones `u16 pingMs` (0xFFFF = unknown; receivers must accept heartbeats without it). Feeds the diagnostics screens. Connection health: **connected** if loss < 2 % and ping < 80 ms; **unstable** if either is exceeded or a heartbeat is missed; **disconnected** after 3 missed heartbeats or the input failsafe firing.
 
 ## 3. Threading rules (PC)
 - Network threads decode and hand INPUT to `InputState` exactly as today.
@@ -189,3 +190,9 @@ Phone profiles reuse today's per-mode keys in `Settings.kt` (`range`, `rangeTouc
 7. Run the test table, then release 1.1.0.
 
 JSON parsing on the PC: a small vendored single-header parser (e.g. nlohmann/json via FetchContent, header-only). On Android: `org.json`, built into the platform, so it adds no dependency.
+
+## 8. Implemented in 2.0 (Phases 1–6)
+- **Telemetry adapters (PC)**: Assetto Corsa shared memory, OutGauge UDP 4444 (BeamNG.drive, LFS), Forza Data Out UDP 5300. ETS2/ATS (SCS SDK) and MSFS (SimConnect) are listed in Studio as "not supported yet": controller only.
+- **Force feedback**: the PC mixes native rumble with RPM, ABS, kerb/surface, collision, off-road and gear-shift effects (per profile, `feedback` in the profile JSON) and sends the mixed level plus a pattern (steady / pulse / buzz) in FEEDBACK2. Wheel slip is defined but no adapter provides slip data yet.
+- **Phone**: Steering Lab (live tilt view, drift compensation, presets, response curves), on-screen layout editor (normalized positions per mode and profile, undo/redo, snap, fade, rotate, copy/paste JSON), full-screen dashboard (controls send neutral input while it is open), drawn icons instead of emoji.
+- **Studio**: Overview, Profiles (create/duplicate/import/export/restore/delete, auto/manual), Diagnostics (graphs, loss, latency, heartbeat), Game Integrations (per-game adapter status and setup steps), Dashboard preview, Force Feedback (per-effect tests and live meters), Settings (output, keys, start with Windows, firewall).

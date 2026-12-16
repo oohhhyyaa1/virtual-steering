@@ -57,7 +57,7 @@ class Feedback(context: Context, private val settings: Settings) {
                         val crc = (data[i + 8 + len].toInt() and 0xFF) or ((data[i + 9 + len].toInt() and 0xFF) shl 8)
                         if (V2.crc16(data, i, 8 + len) != crc) { i++; continue }
                         val type = data[i + 2].toInt() and 0xFF
-                        session?.onMessage(type, V2.Reader(data, i + 8, i + 8 + len)) { mixed, echo -> onFrame(mixed, echo) }
+                        session?.onMessage(type, V2.Reader(data, i + 8, i + 8 + len)) { mixed, echo, pattern -> onFrame(mixed, echo, pattern) }
                         i += len + 10
                     } else i++   // misaligned: resync on the magic bytes
                 }
@@ -77,7 +77,7 @@ class Feedback(context: Context, private val settings: Settings) {
     @Volatile var session: V2Session? = null
 
     /** [level] 0..255: v1 = max(heavy, light*0.7) computed here, v2 = the PC's mixed intensity. */
-    private fun onFrame(level: Int, echo: Int) {
+    private fun onFrame(level: Int, echo: Int, pattern: Int = 0) {
         val now = System.nanoTime()
         lastFrameAt = now
         val sent = sentAt[echo]
@@ -86,11 +86,20 @@ class Feedback(context: Context, private val settings: Settings) {
             if (rtt in 0f..2000f) pingMs = if (pingMs < 0) rtt else pingMs * 0.85f + rtt * 0.15f
         }
         val amp = if (!settings.rumbleOn) 0 else (level * settings.rumbleStrength).toInt()
-        vibrate(amp.coerceIn(0, 255))
+        vibrate(amp.coerceIn(0, 255), pattern)
     }
 
     /** Keeps a short vibration going while the game rumbles; re-issued ~every 100 ms so it feels continuous. */
-    private fun vibrate(amp: Int) {
+    /** Test from the settings screen: one effect-like pulse at the current strength. */
+    fun test(pattern: Int) {
+        val amp = (200 * settings.rumbleStrength).toInt().coerceIn(1, 255)
+        vibAmp = 0; vibrate(amp, pattern)
+    }
+
+    private var vibPattern = 0
+
+    /** pattern: 0 steady, 1 pulses (ABS, shifts), 2 buzz (RPM, kerbs). */
+    private fun vibrate(amp: Int, pattern: Int = 0) {
         val v = vibrator ?: return
         rumble = amp
         val now = System.nanoTime()
@@ -99,11 +108,16 @@ class Feedback(context: Context, private val settings: Settings) {
             return
         }
         if (!amplitudeControl && amp < 60) return   // phone can only buzz at full strength: skip faint rumble
-        if (kotlin.math.abs(amp - vibAmp) < 12 && now - vibAt < 100_000_000L) return
+        if (kotlin.math.abs(amp - vibAmp) < 12 && pattern == vibPattern && now - vibAt < 100_000_000L) return
         vibAmp = amp
+        vibPattern = pattern
         vibAt = now
-        val effect = if (amplitudeControl) VibrationEffect.createOneShot(160, amp)
-                     else VibrationEffect.createOneShot(160, VibrationEffect.DEFAULT_AMPLITUDE)
+        val a = if (amplitudeControl) amp else VibrationEffect.DEFAULT_AMPLITUDE
+        val effect = when {
+            pattern == 1 && amplitudeControl -> VibrationEffect.createWaveform(longArrayOf(0, 35, 25, 35, 25, 40), intArrayOf(0, a, 0, a, 0, a), -1)
+            pattern == 2 && amplitudeControl -> VibrationEffect.createWaveform(longArrayOf(0, 20, 12, 20, 12, 20, 12, 20, 12, 20), intArrayOf(0, a, a / 4, a, a / 4, a, a / 4, a, a / 4, a), -1)
+            else -> VibrationEffect.createOneShot(160, a)
+        }
         // Tag it as game vibration: follows the media intensity setting, not touch feedback (which users often turn off).
         @Suppress("DEPRECATION")
         v.vibrate(effect, gameAudio)

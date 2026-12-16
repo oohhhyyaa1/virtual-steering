@@ -24,6 +24,7 @@ import kotlin.math.roundToInt
 object Dialogs {
     /** Set by the activity: opens the drag-and-drop editor on the drive screen. */
     var onEditLayout: (() -> Unit)? = null
+    private var settingsDialog: AlertDialog? = null
 
     fun settings(a: Activity, s: Settings, tilt: Tilt, onClose: () -> Unit) {
         val plane = s.mode == Protocol.MODE_PLANE
@@ -115,8 +116,9 @@ object Dialogs {
             .setTitle(if (plane) "Plane settings" else "Car settings")
             .setView(ScrollView(a).apply { addView(col) })
             .setPositiveButton("Done", null)
-            .setOnDismissListener { if (reopen) settings(a, s, tilt, onClose) else onClose() }
+            .setOnDismissListener { settingsDialog = null; if (reopen) settings(a, s, tilt, onClose) else onClose() }
             .show()
+        settingsDialog = dialog
     }
 
     /** Live view of the tilt pipeline: the phone as you hold it, the steering that comes out, raw angles and drift. */
@@ -128,29 +130,38 @@ object Dialogs {
         override fun onDraw(c: Canvas) {
             val w = width.toFloat(); val h = height.toFloat()
             // phone outline rotated by the wheel angle
-            val cx = h * 0.6f; val cy = h / 2
+            val ph = minOf(h, w * 0.32f)
+            val cx = ph * 0.55f; val cy = h / 2
             c.save(); c.rotate(tilt.wheelDeg, cx, cy)
             p.style = Paint.Style.STROKE; p.strokeWidth = 3 * dp; p.color = Ui.ACCENT
-            r.set(cx - h * 0.45f, cy - h * 0.22f, cx + h * 0.45f, cy + h * 0.22f)
-            c.drawRoundRect(r, 10 * dp, 10 * dp, p)
-            p.style = Paint.Style.FILL; c.drawCircle(cx + h * 0.38f, cy, 3 * dp, p)
+            r.set(cx - ph * 0.45f, cy - ph * 0.22f, cx + ph * 0.45f, cy + ph * 0.22f)
+            c.drawRoundRect(r, 8 * dp, 8 * dp, p)
+            p.style = Paint.Style.FILL; c.drawCircle(cx + ph * 0.38f, cy, 3 * dp, p)
             c.restore()
             p.color = Color.argb(90, 255, 255, 255); p.strokeWidth = 1.5f * dp
-            c.drawLine(cx, cy - h * 0.48f, cx, cy + h * 0.48f, p)
-            // output bar
+            c.drawLine(cx, cy - ph * 0.4f, cx, cy + ph * 0.4f, p)
+            // output bar + readings, shrunk to fit the dialog
             val out = s.shape(tilt.wheelDeg / s.range)
-            val bx = h * 1.25f; val bw = w - bx - 8 * dp; val by = h * 0.18f
+            val bx = ph * 1.15f; val bw = w - bx - 8 * dp; val by = h * 0.12f
             p.color = Color.argb(60, 255, 255, 255)
-            r.set(bx, by, bx + bw, by + 14 * dp); c.drawRoundRect(r, 7 * dp, 7 * dp, p)
+            r.set(bx, by, bx + bw, by + 12 * dp); c.drawRoundRect(r, 6 * dp, 6 * dp, p)
             p.color = Ui.ACCENT
             val mid = bx + bw / 2
-            r.set(minOf(mid, mid + out * bw / 2), by, maxOf(mid, mid + out * bw / 2), by + 14 * dp); c.drawRect(r, p)
-            p.color = Color.WHITE; p.textSize = 13 * dp
-            c.drawText("Output ${(out * 100).roundToInt()}%", bx, by + 34 * dp, p)
-            p.color = Color.argb(180, 255, 255, 255); p.textSize = 12 * dp
-            c.drawText("Wheel ${"%.1f".format(tilt.wheelDeg)}°   Pitch ${"%.1f".format(tilt.pitchDeg)}°", bx, by + 58 * dp, p)
-            c.drawText("Drift corrected ${"%.2f".format(tilt.driftOffset)}°   ${tilt.sensorName} · ${tilt.updatesPerSec} Hz", bx, by + 78 * dp, p)
-            c.drawText(if (tilt.updatesPerSec > 0) "Calibrated: tap CENTER in the drive screen to reset" else "Sensor idle (connect to start it)", bx, by + 98 * dp, p)
+            r.set(minOf(mid, mid + out * bw / 2), by, maxOf(mid, mid + out * bw / 2), by + 12 * dp); c.drawRect(r, p)
+            val lines = listOf(
+                "Output ${(out * 100).roundToInt()}%",
+                "Wheel ${"%.1f".format(tilt.wheelDeg)}°  ·  Pitch ${"%.1f".format(tilt.pitchDeg)}°",
+                "Drift corrected ${"%.2f".format(tilt.driftOffset)}°",
+                if (tilt.updatesPerSec > 0) "${tilt.sensorName} · ${tilt.updatesPerSec} Hz" else "Sensor idle",
+                "CENTER on the drive screen recenters")
+            var y = by + 34 * dp
+            for ((i, line) in lines.withIndex()) {
+                p.color = if (i == 0) Color.WHITE else Color.argb(185, 255, 255, 255)
+                p.textSize = (if (i == 0) 14 else 12) * dp
+                while (p.measureText(line) > bw && p.textSize > 8 * dp) p.textSize -= 0.5f * dp
+                c.drawText(line, bx, y, p)
+                y += 21 * dp
+            }
             postInvalidateOnAnimation()
         }
     }
@@ -178,7 +189,7 @@ object Dialogs {
         var dlg: AlertDialog? = null
         col.addView(Button(a).apply {
             text = "Edit on screen: drag, resize, fade, rotate"
-            setOnClickListener { dlg?.dismiss(); onEditLayout?.invoke() }
+            setOnClickListener { dlg?.dismiss(); settingsDialog?.dismiss(); onEditLayout?.invoke() }
         })
         val clip = a.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
         col.addView(LinearLayout(a).apply {

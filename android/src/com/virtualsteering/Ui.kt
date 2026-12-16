@@ -11,17 +11,20 @@ import android.widget.TextView
 
 /** Shared colors and small builders so the connect screen and dialogs look consistent. */
 object Ui {
-    // Night-drive dashboard palette: dusk purple sky, deep navy panels, cyan / violet glow.
-    val BG_TOP = Color.rgb(46, 36, 92)
-    val BG_BOTTOM = Color.rgb(6, 9, 30)
-    val CARD = Color.rgb(18, 26, 70)
-    val CARD_STROKE = Color.argb(110, 143, 140, 255)
-    val ACCENT = Color.rgb(62, 230, 255)
-    val ACCENT_DARK = Color.rgb(124, 92, 255)
-    val GAS = Color.rgb(46, 242, 200)
-    val BRAKE = Color.rgb(255, 80, 200)
-    val TEXT_DIM = Color.argb(190, 190, 198, 240)
-    val WARN = Color.rgb(255, 200, 90)
+    // Virtual Steering 2.0 palette (same as Studio): midnight surfaces, electric blue / cyan accents,
+    // green = healthy / gas, orange = warnings / RPM, red = brake / critical.
+    val BG_TOP = Color.rgb(13, 18, 28)          // #0D121C
+    val BG_BOTTOM = Color.rgb(7, 10, 16)        // #070A10
+    val CARD = Color.rgb(17, 25, 37)            // #111925
+    val RAISED = Color.rgb(23, 34, 49)          // #172231
+    val CARD_STROKE = Color.argb(140, 60, 84, 115)
+    val ACCENT = Color.rgb(0, 213, 255)         // #00D5FF cyan
+    val ACCENT_DARK = Color.rgb(36, 168, 255)   // #24A8FF electric blue
+    val GAS = Color.rgb(124, 255, 107)          // #7CFF6B
+    val BRAKE = Color.rgb(255, 65, 75)          // #FF414B
+    val TEXT = Color.rgb(242, 246, 252)         // #F2F6FC
+    val TEXT_DIM = Color.rgb(130, 144, 164)     // #8290A4
+    val WARN = Color.rgb(255, 170, 54)          // #FFAA36
 
     fun dp(c: Context, v: Float) = (v * c.resources.displayMetrics.density)
 
@@ -32,11 +35,11 @@ object Ui {
             if (stroke != 0) setStroke(dp(c, strokeDp).toInt(), stroke)
         }
 
-    fun screenBackground() = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(BG_TOP, Color.rgb(20, 24, 72), BG_BOTTOM))
+    fun screenBackground() = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(BG_TOP, BG_BOTTOM))
 
     fun card(c: Context) = LinearLayout(c).apply {
         orientation = LinearLayout.VERTICAL
-        background = rounded(c, CARD, CARD_STROKE)
+        background = rounded(c, CARD, CARD_STROKE, 8f)
         val p = dp(c, 16f).toInt()
         setPadding(p, p, p, p)
     }
@@ -57,9 +60,9 @@ object Ui {
         setTextColor(Color.WHITE)
         val h = dp(c, 12f).toInt()
         setPadding(h * 2, h, h * 2, h)
-        val normal = if (primary) GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.rgb(40, 170, 230), ACCENT_DARK)).apply { cornerRadius = dp(c, 24f) }
-                     else rounded(c, Color.argb(40, 18, 26, 70), CARD_STROKE, 24f, 1.5f)
-        val pressed = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(ACCENT, Color.rgb(160, 120, 255))).apply { cornerRadius = dp(c, 24f) }
+        val normal = if (primary) rounded(c, ACCENT_DARK, 0, 6f)
+                     else rounded(c, RAISED, CARD_STROKE, 6f, 1.2f)
+        val pressed = rounded(c, ACCENT, 0, 6f)
         background = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), pressed)
             addState(intArrayOf(), normal)

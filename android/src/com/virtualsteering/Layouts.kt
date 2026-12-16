@@ -18,11 +18,11 @@ object Layouts {
     )
 
     val plane = listOf(
-        ButtonDef("flaps_up", "FLAPS ▲", Protocol.D_UP),
-        ButtonDef("flaps_down", "FLAPS ▼", Protocol.D_DOWN),
+        ButtonDef("flaps_up", "FLAPS UP", Protocol.D_UP),
+        ButtonDef("flaps_down", "FLAPS DN", Protocol.D_DOWN),
         ButtonDef("gear", "GEAR", Protocol.X),
-        ButtonDef("trim_up", "TRIM ▲", Protocol.Y),
-        ButtonDef("trim_down", "TRIM ▼", Protocol.B),
+        ButtonDef("trim_up", "TRIM UP", Protocol.Y),
+        ButtonDef("trim_down", "TRIM DN", Protocol.B),
         ButtonDef("spoilers", "SPOILERS", Protocol.R_THUMB, shownByDefault = false),
         ButtonDef("view", "VIEW", Protocol.BACK, shownByDefault = false),
         ButtonDef("parking", "PARK BRAKE", Protocol.A, shownByDefault = false),

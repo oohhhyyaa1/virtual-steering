@@ -2,7 +2,7 @@
 /tools/
 
 # Build outputs
-pc/build/
+pc/build*/
 android/build/
 
 # Signing key and local settings: never publish

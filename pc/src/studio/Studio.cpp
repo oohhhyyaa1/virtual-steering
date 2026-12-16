@@ -275,6 +275,81 @@ void pageHeader(const char* title, const char* sub = nullptr) {
 }
 
 // ---------- Overview ----------
+// Runs allow-firewall.ps1 elevated (Windows asks for permission).
+void allowFirewall() {
+    wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    std::wstring dir = exe; dir = dir.substr(0, dir.find_last_of(L'\\'));
+    std::wstring script = dir + L"\\allow-firewall.ps1";
+    if (GetFileAttributesW(script.c_str()) == INVALID_FILE_ATTRIBUTES) script = dir + L"\\..\\..\\allow-firewall.ps1";
+    std::wstring args = L"-NoProfile -ExecutionPolicy Bypass -File \"" + script + L"\"";
+    ShellExecuteW(nullptr, L"runas", L"powershell.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+}
+
+// Numbered step badge: filled green check when done, blue number otherwise.
+void stepBadge(int n, bool done) {
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    float r = 13;
+    ImVec2 c(p.x + r, p.y + r);
+    if (done) {
+        dl->AddCircleFilled(c, r, u32(col::green));
+        dl->AddLine(ImVec2(c.x - 6, c.y), ImVec2(c.x - 2, c.y + 5), u32(col::bg), 2.5f);
+        dl->AddLine(ImVec2(c.x - 2, c.y + 5), ImVec2(c.x + 6, c.y - 5), u32(col::bg), 2.5f);
+    } else {
+        dl->AddCircle(c, r, u32(col::blue), 0, 2);
+        char t[4]; snprintf(t, sizeof t, "%d", n);
+        ImVec2 ts = ImGui::CalcTextSize(t);
+        dl->AddText(ImVec2(c.x - ts.x / 2, c.y - ts.y / 2), u32(col::blue), t);
+    }
+    ImGui::Dummy(ImVec2(r * 2 + 8, r * 2));
+    ImGui::SameLine();
+}
+
+// First-run guide shown on Overview until a phone connects.
+void getStarted(StudioContext& c, float W, float h) {
+    beginPanel("start", ImVec2(W, h), "GET STARTED  -  3 STEPS, ABOUT 2 MINUTES");
+    float cw = (W - 28 - 2 * 16) / 3;
+    auto column = [&](const char* id, int n, bool done, const char* title, auto body) {
+        ImGui::BeginChild(id, ImVec2(cw, h - 52), 0, ImGuiWindowFlags_NoScrollbar);
+        stepBadge(n, done);
+        ImGui::BeginGroup();
+        ImGui::TextUnformatted(title);
+        if (done) ImGui::TextColored(col::green, "Done");
+        ImGui::EndGroup();
+        ImGui::Spacing();
+        ImGui::PushTextWrapPos(cw - 6);
+        body();
+        ImGui::PopTextWrapPos();
+        ImGui::EndChild();
+    };
+    column("st1", 1, c.padOk, "Controller driver", [&] {
+        if (c.padOk) label("ViGEmBus is installed. Games will see an Xbox 360 controller.");
+        else {
+            ImGui::TextWrapped("Games need the free ViGEmBus driver to see your phone as a controller.");
+            if (ImGui::Button("Download ViGEmBus")) ShellExecuteW(nullptr, L"open", L"https://github.com/nefarius/ViGEmBus/releases", nullptr, nullptr, SW_SHOWNORMAL);
+            label("Install it, then restart this app.");
+        }
+    });
+    ImGui::SameLine(0, 16);
+    column("st2", 2, false, "Get the phone app", [&] {
+        ImGui::TextWrapped("Install VirtualSteering.apk on your Android phone (Android 8 or newer).");
+        if (ImGui::Button("Open download page")) ShellExecuteW(nullptr, L"open", L"https://github.com/oohhhyyaa1/virtual-steering/releases/latest", nullptr, nullptr, SW_SHOWNORMAL);
+        label("If Android asks, allow installing apps from your browser.");
+    });
+    ImGui::SameLine(0, 16);
+    column("st3", 3, false, "Connect", [&] {
+        ImGui::TextColored(col::blue, "Wi-Fi (easiest)"); 
+        ImGui::TextWrapped("Same Wi-Fi as this PC, open the phone app and tap Find my PC. It connects by itself.");
+        if (!c.ips->empty()) { label("This PC's address:"); ImGui::SameLine(); ImGui::TextColored(col::text, "%s", c.ips->front().c_str()); }
+        if (ImGui::SmallButton("Not found? Allow through firewall")) allowFirewall();
+        ImGui::Spacing();
+        ImGui::TextColored(col::blue, "USB / Bluetooth");
+        label("USB: turn on USB debugging, plug in, tap USB. Bluetooth: pair the phone in Windows first.");
+        if (ImGui::SmallButton("Open Bluetooth settings")) ShellExecuteW(nullptr, L"open", L"ms-settings:bluetooth", nullptr, nullptr, SW_SHOWNORMAL);
+    });
+    endPanel();
+}
+
 void pageOverview(StudioContext& c, const Live& L) {
     pageHeader("Overview", "Everything about the current session at a glance");
     float W = ImGui::GetContentRegionAvail().x;
@@ -313,6 +388,8 @@ void pageOverview(StudioContext& c, const Live& L) {
 
     const Packet& p = L.s.packet;
     float h = 250;
+    if (!L.s.live) { getStarted(c, W, 312); goto bottom; }
+    {
     beginPanel("steer", ImVec2(230, h), p.mode == 1 ? "ROLL INPUT" : "STEERING INPUT");
     steerGauge(p.steer / 32767.f, 80);
     endPanel();
@@ -329,9 +406,10 @@ void pageOverview(StudioContext& c, const Live& L) {
     label("FORCE FEEDBACK OUTPUT");
     hbar(c.ffb.mixedLevel(), col::cyan, ImGui::GetContentRegionAvail().x, 12);
     endPanel();
-
+    }
+bottom:
     float bw = (W - 20) / 3;
-    beginPanel("activity", ImVec2(bw, 200), "RECENT ACTIVITY");
+    beginPanel("activity", ImVec2(bw, L.s.live ? 200.f : 182.f), "RECENT ACTIVITY");
     for (auto& [text, when] : c.log.items()) {
         std::time_t tt = std::chrono::system_clock::to_time_t(when);
         std::tm tm{}; localtime_s(&tm, &tt);
@@ -340,14 +418,14 @@ void pageOverview(StudioContext& c, const Live& L) {
     }
     endPanel();
     ImGui::SameLine();
-    beginPanel("tstat", ImVec2(bw, 200), "TELEMETRY STATUS");
+    beginPanel("tstat", ImVec2(bw, L.s.live ? 200.f : 182.f), "TELEMETRY STATUS");
     ImGui::Text("%s", adapterDisplayName(L.ai.type));
     dot(L.ai.receiving ? col::green : (L.ai.type == "none" ? col::dim : col::orange));
     ImGui::TextWrapped("%s", L.ai.state.c_str());
     if (L.ai.receiving) ImGui::TextColored(col::dim, "%.0f updates/s", L.ai.rateHz);
     endPanel();
     ImGui::SameLine();
-    beginPanel("quick", ImVec2(bw, 200), "QUICK ACTIONS");
+    beginPanel("quick", ImVec2(bw, L.s.live ? 200.f : 182.f), "QUICK ACTIONS");
     float qw = ImGui::GetContentRegionAvail().x;
     if (ImGui::Button("Test force feedback", ImVec2(qw, 0))) c.ffb.test(FxCollision);
     if (ImGui::Button("Open diagnostics", ImVec2(qw, 0))) g_page = PDiagnostics;
@@ -874,14 +952,7 @@ void pageSettings(StudioContext& c, const Live& L) {
     ImGui::Spacing();
     ImGui::Text("This PC: %s", c.host.c_str());
     for (auto& ip : *c.ips) { ImGui::SameLine(); ImGui::TextColored(col::blue, "%s", ip.c_str()); }
-    if (ImGui::Button("Allow through Windows Firewall (Wi-Fi)")) {
-        wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
-        std::wstring dir = exe; dir = dir.substr(0, dir.find_last_of(L'\\'));
-        std::wstring script = dir + L"\\allow-firewall.ps1";
-        if (GetFileAttributesW(script.c_str()) == INVALID_FILE_ATTRIBUTES) script = dir + L"\\..\\..\\allow-firewall.ps1";
-        std::wstring args = L"-NoProfile -ExecutionPolicy Bypass -File \"" + script + L"\"";
-        ShellExecuteW(nullptr, L"runas", L"powershell.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
-    }
+    if (ImGui::Button("Allow through Windows Firewall (Wi-Fi)")) allowFirewall();
     if (ImGui::Button("Open profiles folder")) ShellExecuteW(nullptr, L"open", c.profiles.folder().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     if (ImGui::Button("Save diagnostic report")) saveReport(c, L);
     ImGui::Spacing();

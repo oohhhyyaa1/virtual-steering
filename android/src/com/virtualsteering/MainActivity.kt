@@ -43,6 +43,7 @@ class MainActivity : Activity() {
         tilt = Tilt(this)
         state.mode = settings.mode
         showConnect("")
+        if (Welcome.shouldShow(this)) Welcome.open(this)
         if (settings.autoReconnect && settings.lastLink.isNotEmpty()) reconnect(tries = 2)
     }
 
@@ -135,11 +136,7 @@ class MainActivity : Activity() {
         status = Ui.text(this, message, 14f, Ui.WARN, bold = true).apply { setPadding(0, 0, 0, dp(8f).toInt()) }
         right.addView(status)
 
-        right.addView(connCard("usb", "USB cable", "Most stable, lowest lag. Needs USB debugging.").apply {
-            addView(Ui.pill(this@MainActivity, "Connect", primary = true) { connect(UsbLink(), "usb", "USB cable") }, Ui.lp(topDp = 10f, c = this@MainActivity))
-        }, Ui.lp())
-
-        right.addView(connCard("wifi", "Wi-Fi", "Phone and PC on the same network.").apply {
+        right.addView(connCard("wifi", "Wi-Fi  ·  easiest", "Phone and PC on the same Wi-Fi. Finds your PC by itself.").apply {
             addView(Ui.pill(this@MainActivity, "Find my PC", primary = true) { searchWifi() }, Ui.lp(topDp = 10f, c = this@MainActivity))
             wifiResults = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
             addView(wifiResults)
@@ -155,6 +152,10 @@ class MainActivity : Activity() {
                 if (t.isNotEmpty()) connect(UdpLink(t), "wifi:$t", "Wi-Fi ($t)")
             })
             addView(row, Ui.lp(topDp = 6f, c = this@MainActivity))
+        }, Ui.lp())
+
+        right.addView(connCard("usb", "USB cable", "Most stable, lowest lag. Needs USB debugging (see How to connect).").apply {
+            addView(Ui.pill(this@MainActivity, "Connect", primary = true) { connect(UsbLink(), "usb", "USB cable") }, Ui.lp(topDp = 10f, c = this@MainActivity))
         }, Ui.lp(topDp = 12f, c = this))
 
         right.addView(connCard("bluetooth", "Bluetooth", "Pair the phone with the PC once in Windows settings.").apply {
@@ -166,6 +167,10 @@ class MainActivity : Activity() {
         right.addView(Ui.text(this,
             "Start VirtualSteering.exe on the PC first. In game, hold the phone in your neutral position and tap CENTER.",
             12f, Ui.TEXT_DIM).apply { setPadding(0, dp(12f).toInt(), 0, 0) })
+        right.addView(Ui.pill(this, "How to connect") { Welcome.open(this) }, Ui.lp(topDp = 10f, c = this))
+        right.addView(Ui.text(this,
+            "USB debugging: Settings > About phone > Software information, tap Build number 7 times, then Settings > Developer options > USB debugging.",
+            12f, Ui.TEXT_DIM).apply { setPadding(0, dp(8f).toInt(), 0, 0) })
 
         // Keep focus on the root so no checkbox / text field grabs it and scrolls a column away from the top.
         root.isFocusableInTouchMode = true
@@ -238,6 +243,7 @@ class MainActivity : Activity() {
                 if (found.isEmpty()) {
                     status.text = "No PC found. Is VirtualSteering running on the PC, on the same Wi-Fi? You can also type its IP."
                 } else {
+                    if (found.size == 1) { val (ip, name) = found[0]; connect(UdpLink(ip), "wifi:$ip", "Wi-Fi ($name)"); return@post }
                     status.text = "Tap your PC:"
                     for ((ip, name) in found) wifiResults.addView(resultButton("$name  ·  $ip") { connect(UdpLink(ip), "wifi:$ip", "Wi-Fi ($name)") })
                 }

@@ -2,7 +2,10 @@
 # Removes any "Block" rules Windows created for the app (e.g. from a dismissed firewall prompt)
 # and allows it on PRIVATE networks only (your home Wi-Fi). Public networks stay blocked.
 # Run as administrator:  powershell -ExecutionPolicy Bypass -File pc\allow-firewall.ps1
-$exe = Join-Path $PSScriptRoot 'build\Release\VirtualSteering.exe'
+# Works next to the .exe (release zip) or from the source tree (pc\build\Release).
+$exe = Join-Path $PSScriptRoot 'VirtualSteering.exe'
+if (-not (Test-Path $exe)) { $exe = Join-Path $PSScriptRoot 'build\Release\VirtualSteering.exe' }
+if (-not (Test-Path $exe)) { throw "VirtualSteering.exe not found next to this script" }
 Get-NetFirewallApplicationFilter -Program $exe -ErrorAction SilentlyContinue |
     Get-NetFirewallRule | Where-Object Action -eq 'Block' | Remove-NetFirewallRule
 Get-NetFirewallRule -DisplayName 'Virtual Steering (phone over Wi-Fi)' -ErrorAction SilentlyContinue | Remove-NetFirewallRule

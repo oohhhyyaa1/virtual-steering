@@ -1,0 +1,28 @@
+Virtual Steering Studio 2.0 - PC app
+=========================
+
+1. Install the ViGEmBus driver (creates the virtual Xbox controller):
+   https://github.com/nefarius/ViGEmBus/releases
+
+2. Run VirtualSteering.exe. Closing the window keeps it running in the
+   system tray; right-click the tray icon > Quit to exit.
+
+3. Install VirtualSteering.apk on your Android phone and connect:
+   - Wi-Fi: phone and PC on the same network, tap "Find my PC".
+     If Windows Firewall blocks it, right-click allow-firewall.ps1 >
+     Run with PowerShell (as administrator). It allows the app on
+     private networks only.
+   - Bluetooth: pair the phone with the PC once in Windows Bluetooth
+     settings, then pick the PC in the app.
+   - USB: turn on USB debugging on the phone, then download Google's
+     SDK Platform-Tools (https://developer.android.com/tools/releases/platform-tools)
+     and unzip it so the "platform-tools" folder sits next to
+     VirtualSteering.exe. The app sets up the USB link by itself.
+
+Game telemetry: open Studio > Game Integrations for each game's setup step
+(Assetto Corsa: nothing; BeamNG: enable OutGauge 127.0.0.1:4444;
+Forza: Data Out 127.0.0.1:5300; ETS2 / ATS: click "Install plugin",
+which copies VirtualSteeringScs.dll into the game's bin\win_x64\plugins
+folder. Keep VirtualSteeringScs.dll next to VirtualSteering.exe).
+
+Source code and full guide: https://github.com/oohhhyyaa1/virtual-steering

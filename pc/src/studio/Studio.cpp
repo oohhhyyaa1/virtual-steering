@@ -355,6 +355,40 @@ void wireArt(ImVec2 c, float size, float t) {
     }
 }
 
+// Slim slider: thin track, glowing fill, round knob, value text at the right. Same use as ImGui::SliderFloat.
+bool slider(const char* lbl, float* v, float mn, float mx, const char* fmt = "%.2f") {
+    ImGui::PushID(lbl);
+    char txt[64]; snprintf(txt, sizeof txt, fmt, *v);
+    float w = ImGui::CalcItemWidth();
+    float tw = ImGui::CalcTextSize(txt).x + 14;
+    float trackW = std::max(60.f, w - tw);
+    float h = ImGui::GetFrameHeight();
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    ImGui::InvisibleButton("##sl", ImVec2(trackW, h));
+    bool changed = false;
+    if (ImGui::IsItemActive()) {
+        float f = std::clamp((ImGui::GetIO().MousePos.x - p.x - 8) / (trackW - 16), 0.f, 1.f);
+        float nv = mn + f * (mx - mn);
+        if (nv != *v) { *v = nv; changed = true; }
+    }
+    bool hot = ImGui::IsItemActive() || ImGui::IsItemHovered();
+    float f = std::clamp((*v - mn) / (mx - mn), 0.f, 1.f);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    float cy = p.y + h / 2, x0 = p.x + 8, x1 = p.x + trackW - 8, kx = x0 + (x1 - x0) * f;
+    dl->AddRectFilled(ImVec2(x0, cy - 2), ImVec2(x1, cy + 2), IM_COL32(255, 255, 255, 28), 2);
+    dl->AddRectFilledMultiColor(ImVec2(x0, cy - 2), ImVec2(kx, cy + 2), u32(col::blue), u32(col::cyan), u32(col::cyan), u32(col::blue));
+    if (hot) dl->AddCircleFilled(ImVec2(kx, cy), 12, u32(col::cyan, 0.18f));
+    dl->AddCircleFilled(ImVec2(kx, cy), 7.5f, IM_COL32(255, 255, 255, 255));
+    dl->AddCircle(ImVec2(kx, cy), 7.5f, u32(col::cyan), 0, 1.5f);
+    ImGui::SameLine(0, 6);
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(col::text, "%s", txt);
+    const char* end = ImGui::FindRenderedTextEnd(lbl);
+    if (end != lbl) { ImGui::SameLine(0, 12); ImGui::TextUnformatted(lbl, end); }
+    ImGui::PopID();
+    return changed;
+}
+
 // ---------- sidebar ----------
 void sidebar(StudioContext& c, const Live& L, float h) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, col::bg2);
@@ -829,13 +863,13 @@ void pageDiagnostics(StudioContext& c, const Live& L) {
     float half = (W - 10) / 2;
     const Packet& p = L.s.packet;
 
-    beginPanel("dg1", ImVec2(half, 200), "STEERING (last 4 s)");
+    beginPanel("dg1", ImVec2(half, 230), "STEERING (last 4 s)");
     ImGui::PlotLines("##s", g_steer, kHist, g_histPos, nullptr, -1, 1, ImVec2(-1, 110));
     hbar(p.steer / 32767.f, col::blue, ImGui::GetContentRegionAvail().x, 10, true);
     ImGui::Text("%+.1f%%   pitch %+.1f%%   rudder %+.1f%%", p.steer / 327.67f, p.pitch / 327.67f, p.rudder / 327.67f);
     endPanel();
     ImGui::SameLine();
-    beginPanel("dg2", ImVec2(half, 200), "PEDALS (last 4 s)");
+    beginPanel("dg2", ImVec2(half, 230), "PEDALS (last 4 s)");
     ImGui::PushStyleColor(ImGuiCol_PlotLines, col::green);
     ImGui::PlotLines("##t", g_thr, kHist, g_histPos, nullptr, 0, 1, ImVec2(-1, 60));
     ImGui::PopStyleColor();
@@ -845,7 +879,7 @@ void pageDiagnostics(StudioContext& c, const Live& L) {
     ImGui::Text("Gas %.0f%%   Brake %.0f%%", p.throttle / 655.35f, p.brake / 655.35f);
     endPanel();
 
-    beginPanel("dg3", ImVec2(half, 230), "CONNECTION");
+    beginPanel("dg3", ImVec2(half, std::max(230.f, ImGui::GetContentRegionAvail().y - 34)), "CONNECTION");
     float loss = c.state.lossPermille() / 10.f;
     bool unstable = L.s.live && (loss > 2 || (L.phone.v2 && !L.phone.heartbeat) || L.phone.pingMs > 80);
     if (!L.s.live) { dot(col::red); ImGui::TextColored(col::red, "Disconnected (controls held at center)"); }
@@ -861,7 +895,7 @@ void pageDiagnostics(StudioContext& c, const Live& L) {
     ImGui::PlotHistogram("##r", g_rate, kHist, g_histPos, "packets/s", 0, 160, ImVec2(-1, 40));
     endPanel();
     ImGui::SameLine();
-    beginPanel("dg4", ImVec2(half, 230), "BUTTONS & OUTPUT");
+    beginPanel("dg4", ImVec2(half, std::max(230.f, ImGui::GetContentRegionAvail().y - 34)), "BUTTONS & OUTPUT");
     buttonLamps(p.buttons);
     ImGui::Spacing();
     label("FORCE FEEDBACK MIX");
@@ -1012,9 +1046,10 @@ void pageDashboard(StudioContext& c, const Live& L) {
         const char* m1 = "No game telemetry";
         const char* m2 = L.ai.type == "none" ? "The active profile has no telemetry adapter. Start a supported game (Assetto Corsa, BeamNG, Forza)."
                                              : L.ai.state.c_str();
+        ringGauge(ImVec2(o.x + w / 2, o.y + h / 2 - 120), 62, 0, col::cyan, "0", "km/h");
         if (g_big) ImGui::PushFont(g_big);
         ImVec2 s1 = ImGui::CalcTextSize(m1);
-        dl->AddText(ImVec2(o.x + (w - s1.x) / 2, o.y + h / 2 - 40), u32(col::dim), m1);
+        dl->AddText(ImVec2(o.x + (w - s1.x) / 2, o.y + h / 2 - 40), u32(col::text), m1);
         if (g_big) ImGui::PopFont();
         ImVec2 s2 = ImGui::CalcTextSize(m2);
         dl->AddText(ImVec2(o.x + (w - s2.x) / 2, o.y + h / 2 + 4), u32(col::dim), m2);
@@ -1090,15 +1125,15 @@ void pageFeedback(StudioContext& c, const Live& L) {
     bool changed = false;
     float W = ImGui::GetContentRegionAvail().x;
 
-    beginPanel("ffbm", ImVec2(W, 110), "OUTPUT");
+    beginPanel("ffbm", ImVec2(W, 132), "OUTPUT");
     ImGui::SetNextItemWidth(300);
-    changed |= ImGui::SliderFloat("Master intensity", &cfg.master, 0, 1.5f, "%.2f");
+    changed |= slider("Master intensity", &cfg.master, 0, 1.5f, "%.2f");
     ImGui::SameLine(0, 40);
     label("LIVE MIX"); ImGui::SameLine();
     hbar(c.ffb.mixedLevel(), col::cyan, 260, 14);
     changed |= toggle("Game rumble (native)", &cfg.nativeOn);
     ImGui::SameLine(); ImGui::SetNextItemWidth(220);
-    changed |= ImGui::SliderFloat("##nat", &cfg.native, 0, 1.5f, "strength %.2f");
+    changed |= slider("##nat", &cfg.native, 0, 1.5f, "strength %.2f");
     ImGui::SameLine(0, 40); hbar(c.ffb.nativeLevel(), col::blue, 260, 10);
     endPanel();
 
@@ -1119,11 +1154,11 @@ void pageFeedback(StudioContext& c, const Live& L) {
             bool avail = L.ai.type != "none" && (L.ai.validMask & effectNeeds(i)) == effectNeeds(i);
             label(avail ? "available in this game" : L.ai.type == "none" ? "needs game telemetry" : "not provided by this game");
             ImGui::TableNextColumn(); changed |= toggle("##on", &cfg.fx[i].enabled);
-            ImGui::TableNextColumn(); ImGui::SetNextItemWidth(-1); changed |= ImGui::SliderFloat("##st", &cfg.fx[i].strength, 0, 1, "%.2f");
+            ImGui::TableNextColumn(); ImGui::SetNextItemWidth(-1); changed |= slider("##st", &cfg.fx[i].strength, 0, 1, "%.2f");
             ImGui::TableNextColumn(); ImGui::SetNextItemWidth(-1);
-            if (i == FxRpm) changed |= ImGui::SliderFloat("##th", &cfg.fx[i].threshold, 0.5f, 0.99f, "from %.2f of max rpm");
-            else if (i == FxCollision) changed |= ImGui::SliderFloat("##th", &cfg.fx[i].threshold, 0.3f, 5.f, "%.1f g jump");
-            else if (i == FxKerb || i == FxSlip) changed |= ImGui::SliderFloat("##th", &cfg.fx[i].threshold, 0.f, 0.9f, "%.2f");
+            if (i == FxRpm) changed |= slider("##th", &cfg.fx[i].threshold, 0.5f, 0.99f, "from %.2f of max rpm");
+            else if (i == FxCollision) changed |= slider("##th", &cfg.fx[i].threshold, 0.3f, 5.f, "%.1f g jump");
+            else if (i == FxKerb || i == FxSlip) changed |= slider("##th", &cfg.fx[i].threshold, 0.f, 0.9f, "%.2f");
             else label("on/off event");
             ImGui::TableNextColumn(); hbar(c.ffb.level(i), col::cyan, ImGui::GetContentRegionAvail().x, 10);
             ImGui::TableNextColumn(); if (ImGui::SmallButton("Test")) c.ffb.test(i);

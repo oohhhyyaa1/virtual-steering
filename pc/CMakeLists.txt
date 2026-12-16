@@ -23,7 +23,13 @@ FetchContent_Declare(json
     URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     SOURCE_SUBDIR _none)
-FetchContent_MakeAvailable(vigemclient imgui json)
+# SCS Telemetry SDK headers (MIT-style licence, ~60 KB zip) for the ETS2 / ATS plugin.
+FetchContent_Declare(scssdk
+    URL https://download.eurotrucksimulator2.com/scs_sdk_1_14.zip
+    URL_HASH SHA256=c6c1f7376b7324994d9f9c567f3c4141fbbf305b6bf803bc4cfeef2437b2023a
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    SOURCE_SUBDIR _none)
+FetchContent_MakeAvailable(vigemclient imgui json scssdk)
 
 add_library(vigem STATIC ${vigemclient_SOURCE_DIR}/src/ViGEmClient.cpp)
 target_include_directories(vigem PUBLIC ${vigemclient_SOURCE_DIR}/include)
@@ -77,3 +83,12 @@ target_include_directories(protocol_test PRIVATE src)
 if(MSVC)
     target_compile_options(protocol_test PRIVATE /utf-8)
 endif()
+
+# ETS2 / ATS telemetry plugin: users copy VirtualSteeringScs.dll into <game>\bin\win_x64\plugins
+# (Studio > Game Integrations > Install plugin does it). Built next to VirtualSteering.exe.
+add_library(VirtualSteeringScs SHARED plugins/scs/VirtualSteeringScs.cpp plugins/scs/VirtualSteeringScs.def)
+target_include_directories(VirtualSteeringScs PRIVATE src ${scssdk_SOURCE_DIR}/include)
+if(MSVC)
+    target_compile_options(VirtualSteeringScs PRIVATE /utf-8)
+endif()
+add_dependencies(VirtualSteering VirtualSteeringScs)

@@ -23,8 +23,8 @@ const std::vector<BuiltIn>& builtIns() {
         {"general", "General", {}, 255, 0, "none"},
         {"assetto-corsa", "Assetto Corsa", {"acs.exe"}, 0, 1, "ac_shm"},
         {"beamng", "BeamNG.drive", {"beamng.drive.x64.exe"}, 0, 2, "outgauge"},
-        {"ets2", "Euro Truck Simulator 2", {"eurotrucks2.exe"}, 0, 3, "none"},
-        {"ats", "American Truck Simulator", {"amtrucks.exe"}, 0, 4, "none"},
+        {"ets2", "Euro Truck Simulator 2", {"eurotrucks2.exe"}, 0, 3, "scs"},
+        {"ats", "American Truck Simulator", {"amtrucks.exe"}, 0, 4, "scs"},
         {"forza-horizon", "Forza Horizon", {"forzahorizon5.exe", "forzahorizon4.exe"}, 0, 5, "forza"},
         {"msfs", "Microsoft Flight Simulator", {"flightsimulator.exe", "flightsimulator2024.exe"}, 1, 6, "none"},
         {"slow-roads", "Slow Roads", {"slowroads.exe"}, 0, 7, "none"},
@@ -144,6 +144,8 @@ void ProfileManager::load(const std::wstring& legacyIni) {
                 p = fromJson(json::parse(in), def);
                 p.id = def.id;
                 p.gameId = def.gameId;
+                // 2.0 had no ETS2/ATS telemetry; switch saved profiles over to the new SCS plugin adapter.
+                if (def.adapterType == "scs" && p.adapterType == "none") p.adapterType = "scs";
             } catch (...) {
                 fs::path bad = f; bad += L".bad";
                 fs::rename(f, bad, ec);

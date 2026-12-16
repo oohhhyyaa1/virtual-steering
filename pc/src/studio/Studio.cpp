@@ -7,6 +7,8 @@
 #include <cmath>
 #include <cstdio>
 #include <ctime>
+#include <filesystem>
+#include <fstream>
 
 namespace vs {
 
@@ -514,13 +516,13 @@ void pageProfiles(StudioContext& c, const Live& L) {
     changed |= ImGui::Checkbox("Invert pitch", &pr.invertPitch);
     ImGui::SameLine(); changed |= ImGui::Checkbox("Rudder on right stick (off = LB/RB)", &pr.rudderOnRightStick);
     sectionTitle("GAME TELEMETRY");
-    int at = pr.adapterType == "ac_shm" ? 1 : pr.adapterType == "outgauge" ? 2 : pr.adapterType == "forza" ? 3 : 0;
+    int at = pr.adapterType == "ac_shm" ? 1 : pr.adapterType == "outgauge" ? 2 : pr.adapterType == "forza" ? 3 : pr.adapterType == "scs" ? 4 : 0;
     ImGui::SetNextItemWidth(260);
-    if (ImGui::Combo("Adapter", &at, "None\0Assetto Corsa shared memory\0OutGauge UDP (BeamNG, LFS)\0Forza Data Out UDP\0")) {
-        static const char* t[] = {"none", "ac_shm", "outgauge", "forza"};
+    if (ImGui::Combo("Adapter", &at, "None\0Assetto Corsa shared memory\0OutGauge UDP (BeamNG, LFS)\0Forza Data Out UDP\0SCS plugin (ETS2 / ATS)\0")) {
+        static const char* t[] = {"none", "ac_shm", "outgauge", "forza", "scs"};
         pr.adapterType = t[at]; changed = true;
     }
-    if (at >= 2) {
+    if (at == 2 || at == 3) {
         ImGui::SetNextItemWidth(120);
         if (ImGui::InputInt("UDP port (0 = default)", &pr.adapterPort)) {
             pr.adapterPort = std::clamp(pr.adapterPort, 0, 65535);
@@ -534,8 +536,8 @@ void pageProfiles(StudioContext& c, const Live& L) {
         label("BeamNG / LFS: enable OutGauge and set destination IP to 127.0.0.1. Default port: 4444.");
     else if (pr.adapterType == "forza")
         label("Forza Horizon: enable Data Out and set destination IP to 127.0.0.1. Default port: 5300.");
-    else if (pr.id == "ets2" || pr.id == "ats")
-        label("Telemetry is not supported yet. Controller input works; SCS SDK integration is still needed.");
+    else if (pr.adapterType == "scs")
+        label("ETS2 / ATS: install the Virtual Steering plugin from Game Integrations, then start the game (untested).");
     else if (pr.id == "msfs")
         label("Telemetry is not supported yet. Controller input works; SimConnect integration is still needed.");
     else if (pr.id == "slow-roads")
@@ -670,6 +672,58 @@ void pageDiagnostics(StudioContext& c, const Live& L) {
     label("Gyroscope state and calibration are shown live on the phone: Settings > Steering Lab.");
 }
 
+// ---------- ETS2 / ATS plugin install ----------
+std::string g_scsMsg;
+
+std::string narrow(const std::wstring& w) {
+    int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, nullptr, 0, nullptr, nullptr);
+    std::string s(n > 0 ? n - 1 : 0, '\0');
+    if (n > 1) WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, s.data(), n, nullptr, nullptr);
+    return s;
+}
+
+// Steam library folders: the main Steam folder plus every "path" in libraryfolders.vdf.
+std::vector<std::filesystem::path> steamLibraries() {
+    std::vector<std::filesystem::path> libs;
+    wchar_t buf[MAX_PATH]; DWORD sz = sizeof buf;
+    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath", RRF_RT_REG_SZ, nullptr, buf, &sz) != ERROR_SUCCESS) return libs;
+    std::filesystem::path steam = buf;
+    libs.push_back(steam);
+    std::ifstream in(steam / L"steamapps" / L"libraryfolders.vdf");
+    std::string line;
+    while (std::getline(in, line)) {
+        auto k = line.find("\"path\"");
+        if (k == std::string::npos) continue;
+        auto a = line.find('"', k + 6), b = line.rfind('"');
+        if (a == std::string::npos || b <= a) continue;
+        std::string v = line.substr(a + 1, b - a - 1), out;
+        for (size_t i = 0; i < v.size(); ++i) { if (v[i] == '\\' && i + 1 < v.size() && v[i + 1] == '\\') ++i; out += v[i]; }
+        int n = MultiByteToWideChar(CP_UTF8, 0, out.c_str(), -1, nullptr, 0);
+        std::wstring w(n > 0 ? n - 1 : 0, L'\0');
+        if (n > 1) MultiByteToWideChar(CP_UTF8, 0, out.c_str(), -1, w.data(), n);
+        libs.push_back(w);
+    }
+    return libs;
+}
+
+// Copies VirtualSteeringScs.dll (next to this exe) into <game>\bin\win_x64\plugins. Returns a message for the user.
+std::string installScsPlugin(const std::wstring& game) {
+    wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
+    std::filesystem::path dll = std::filesystem::path(exe).parent_path() / L"VirtualSteeringScs.dll";
+    std::error_code ec;
+    if (!std::filesystem::exists(dll, ec)) return "VirtualSteeringScs.dll is missing next to VirtualSteering.exe. Download the full PC zip again.";
+    for (auto& lib : steamLibraries()) {
+        std::filesystem::path bin = lib / L"steamapps" / L"common" / game / L"bin" / L"win_x64";
+        if (!std::filesystem::exists(bin, ec)) continue;
+        std::filesystem::create_directories(bin / L"plugins", ec);
+        std::filesystem::copy_file(dll, bin / L"plugins" / L"VirtualSteeringScs.dll", std::filesystem::copy_options::overwrite_existing, ec);
+        if (ec) return "Could not copy the plugin (" + ec.message() + "). Close the game and try again, or copy it by hand into " + narrow((bin / L"plugins").wstring());
+        return "Plugin installed in " + narrow((bin / L"plugins").wstring()) + ". Start the game and click OK on the SDK message.";
+    }
+    ShellExecuteW(nullptr, L"open", std::filesystem::path(exe).parent_path().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    return "Game not found in your Steam libraries. Copy VirtualSteeringScs.dll (folder just opened) into <game folder>\\bin\\win_x64\\plugins.";
+}
+
 // ---------- Game integrations ----------
 void pageGames(StudioContext& c, const Live& L) {
     pageHeader("Game Integrations", "Configure the game's telemetry output, then check live fields here. Controller input works independently.");
@@ -677,20 +731,21 @@ void pageGames(StudioContext& c, const Live& L) {
         {"assetto-corsa", "Nothing to set up. Telemetry appears once you are on track."},
         {"beamng", "In BeamNG: Options > Other > enable OutGauge, IP 127.0.0.1, port 4444."},
         {"forza-horizon", "In Forza: Settings > HUD and Gameplay > Data Out ON, IP 127.0.0.1, port 5300."},
-        {"ets2", "Controller works. Telemetry needs the SCS SDK plugin: not supported yet."},
-        {"ats", "Controller works. Telemetry needs the SCS SDK plugin: not supported yet."},
+        {"ets2", "Click Install plugin, then start the game and accept the SDK message. Untested so far."},
+        {"ats", "Click Install plugin, then start the game and accept the SDK message. Untested so far."},
         {"msfs", "Controller works. Telemetry needs SimConnect: not supported yet."},
         {"slow-roads", "Controller only: the game does not publish telemetry."},
     };
     static const char* fieldNames[] = {"Speed", "RPM", "Max RPM", "Gear", "Fuel", "Fuel cap", "Engine temp", "Oil temp",
                                        "Tyre temps", "Lap", "Lap time", "Last lap", "Best lap", "Position", "ABS/TC flags", "Inputs"};
     std::string running = c.detector.detectedExe();
+    if (!g_scsMsg.empty()) ImGui::TextWrapped("%s", g_scsMsg.c_str());
     if (ImGui::BeginTable("games", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) {
         ImGui::TableSetupColumn("Game", 0, 1.0f);
         ImGui::TableSetupColumn("Detection", 0, 0.8f);
         ImGui::TableSetupColumn("Telemetry", 0, 1.4f);
         ImGui::TableSetupColumn("Setup", 0, 2.0f);
-        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 88.f);
+        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 104.f);
         ImGui::TableHeadersRow();
         for (auto& g : games) {
             Profile pr = c.profiles.get(g.id);
@@ -704,7 +759,7 @@ void pageGames(StudioContext& c, const Live& L) {
             if (detected) { dot(col::green); ImGui::TextColored(col::green, "Running"); }
             else { dot(col::dim); ImGui::TextColored(col::dim, "Not running"); }
             ImGui::TableNextColumn();
-            bool adapterAvailable = pr.adapterType == "ac_shm" || pr.adapterType == "outgauge" || pr.adapterType == "forza";
+            bool adapterAvailable = pr.adapterType == "ac_shm" || pr.adapterType == "outgauge" || pr.adapterType == "forza" || pr.adapterType == "scs";
             if (!adapterAvailable && (pr.id == "ets2" || pr.id == "ats" || pr.id == "msfs")) {
                 ImGui::TextColored(col::orange, "Not available yet");
                 label("Controller only");
@@ -729,6 +784,10 @@ void pageGames(StudioContext& c, const Live& L) {
             ImGui::TableNextColumn();
             ImGui::PushID(g.id);
             if (ImGui::SmallButton("Configure")) { g_selProfile = g.id; g_page = PProfiles; }
+            if (pr.id == "ets2" || pr.id == "ats") {
+                if (ImGui::SmallButton("Install plugin"))
+                    g_scsMsg = installScsPlugin(pr.id == "ets2" ? L"Euro Truck Simulator 2" : L"American Truck Simulator");
+            }
             ImGui::PopID();
         }
         ImGui::EndTable();

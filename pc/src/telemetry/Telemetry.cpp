@@ -1,4 +1,5 @@
 #include "telemetry/Telemetry.h"
+#include "telemetry/ScsShared.h"
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -222,10 +223,79 @@ private:
 
 } // namespace
 
+namespace {
+
+// ETS2 / ATS through our own SCS SDK plugin (pc/plugins/scs), which publishes telemetry/ScsShared.h.
+class ScsPlugin : public Adapter {
+public:
+    ~ScsPlugin() override { close(); }
+    bool poll(TelemetryFrame& f) override {
+        if (!open()) return false;
+        scs::Shared c;
+        for (int tries = 0;; ++tries) {          // seqlock read: retry if the plugin was mid-write
+            uint32_t a = mem_->seq;
+            MemoryBarrier();
+            std::memcpy(&c, (const void*)mem_, sizeof c);
+            MemoryBarrier();
+            if (!(a & 1) && a == mem_->seq) break;
+            if (tries > 4) return false;
+        }
+        if (c.magic != scs::kMagic || c.version != scs::kVersion) { state_ = "Plugin version mismatch: reinstall the plugin"; return false; }
+        if (c.seq == lastSeq_) {
+            if (++idle_ > 60) state_ = "Plugin loaded; waiting for the game (start driving)";
+            return false;
+        }
+        lastSeq_ = c.seq; idle_ = 0;
+        if (!c.running) { state_ = "Game paused or in a menu"; }
+        else state_ = "Receiving";
+        f.sessionState = c.running ? SsDriving : SsPaused;
+        f.speedMps = std::fabs(c.speedMps);
+        f.rpm = c.rpm;
+        f.maxRpm = c.rpmLimit;
+        f.gear = static_cast<int8_t>(c.gear < 0 ? -1 : c.gear > 127 ? 127 : c.gear);
+        f.fuelL = c.fuelL;
+        f.fuelCapL = c.fuelCapL;
+        f.engineTempC = c.waterTempC;
+        f.oilTempC = c.oilTempC;
+        f.throttle = c.throttle; f.brake = c.brake; f.steer = c.steer;
+        float g = std::sqrt(c.accel[0] * c.accel[0] + c.accel[2] * c.accel[2]) / 9.81f;
+        f.impactG = std::fabs(g - lastG_);
+        lastG_ = g;
+        f.valid = TvSpeed | TvRpm | TvGear | TvFuel | TvEngineTemp | TvOilTemp | TvInputs | TvImpact;
+        if (f.maxRpm > 0) f.valid |= TvMaxRpm;
+        if (f.fuelCapL > 0) f.valid |= TvFuelCap;
+        return true;
+    }
+    std::string status() override { return state_; }
+
+private:
+    bool open() {
+        if (mem_) return true;
+        h_ = OpenFileMappingW(FILE_MAP_READ, FALSE, scs::kMapName);
+        if (h_) mem_ = static_cast<const scs::Shared*>(MapViewOfFile(h_, FILE_MAP_READ, 0, 0, sizeof(scs::Shared)));
+        if (!mem_) { close(); state_ = "Waiting for ETS2 / ATS with the Virtual Steering plugin installed"; return false; }
+        return true;
+    }
+    void close() {
+        if (mem_) UnmapViewOfFile(mem_);
+        if (h_) CloseHandle(h_);
+        mem_ = nullptr; h_ = nullptr;
+    }
+    HANDLE h_ = nullptr;
+    const scs::Shared* mem_ = nullptr;
+    uint32_t lastSeq_ = 0;
+    int idle_ = 0;
+    float lastG_ = 0;
+    std::string state_ = "Waiting for ETS2 / ATS with the Virtual Steering plugin installed";
+};
+
+} // namespace
+
 const char* adapterDisplayName(const std::string& t) {
     if (t == "ac_shm") return "Assetto Corsa shared memory";
     if (t == "outgauge") return "OutGauge UDP";
     if (t == "forza") return "Forza Data Out UDP";
+    if (t == "scs") return "SCS plugin (ETS2 / ATS)";
     return "No telemetry";
 }
 
@@ -273,6 +343,7 @@ void TelemetryManager::run() {
                 if (type == "ac_shm") adapter_ = std::make_unique<AcSharedMemory>();
                 else if (type == "outgauge") adapter_ = std::make_unique<OutGauge>(port ? port : 4444);
                 else if (type == "forza") adapter_ = std::make_unique<ForzaDataOut>(port ? port : 5300);
+                else if (type == "scs") adapter_ = std::make_unique<ScsPlugin>();
             } catch (...) { adapter_.reset(); }
             haveType_ = type;
             havePort_ = port;

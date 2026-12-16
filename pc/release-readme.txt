@@ -1,4 +1,4 @@
-Virtual Steering Studio 2.0 - PC app
+Virtual Steering Studio 2.2 - PC app
 =========================
 
 1. Install the ViGEmBus driver (creates the virtual Xbox controller):
@@ -26,3 +26,6 @@ which copies VirtualSteeringScs.dll into the game's bin\win_x64\plugins
 folder. Keep VirtualSteeringScs.dll next to VirtualSteering.exe).
 
 Source code and full guide: https://github.com/oohhhyyaa1/virtual-steering
+
+Screenshots: the SHOT button on the phone (2.2) saves a screenshot of this PC's
+screen in Pictures\Virtual Steering on both the PC and the phone.

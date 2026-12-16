@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/logo.png" width="120" alt="Virtual Steering logo"></p>
 
-<h1 align="center">Virtual Steering 2.1</h1>
+<h1 align="center">Virtual Steering 2.2</h1>
 
 <p align="center"><i>Your phone. Your wheel. Your simulator.</i></p>
 
@@ -17,12 +17,16 @@ Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.ex
                    ◄── force feedback · game telemetry · profile ──
 ```
 
-## New in 2.1
+## New in 2.2
 - **New look** on PC and phone: dark dashboard design with cards, ring gauges, switches and slim sliders. The Studio is now sharp on high-DPI screens (125%, 150%).
 - **SHOT button**: takes a screenshot of the PC screen from the phone and saves it on **both** devices (`Pictures\Virtual Steering`). Works over USB, Wi-Fi and Bluetooth; it never sends a controller button to the game.
-- **Beginner-friendly setup**: a "Get started" guide in the Studio and a welcome screen on the phone. "Find my PC" connects in one tap when there is one PC on the network. The app now opens on its menu.
 - **More precise tilt**: drift correction no longer pulls a held gentle turn back to center, quicker response on fast turns, highest sensor rate.
-- Fixes: presets in the last row were invisible (Microsoft Flight Simulator, your own presets); New preset no longer leaves an empty preset when cancelled; live connection dot (green / orange).
+- The phone app opens on its menu (Reconnect is one tap); auto-reconnect still covers dropped links.
+
+## New in 2.1
+- **Beginner-friendly setup**: a "Get started" guide in the Studio and a welcome screen on the phone; "Find my PC" connects in one tap when there is one PC on the network.
+- **Presets** for popular games, your own presets, per-button Xbox mapping, pedal tuning, speed-sensitive steering, cockpit mode.
+- **ETS2 / ATS telemetry** through a game plugin (Studio > Game Integrations > Install plugin; not yet tested in the games).
 
 ## New in 2.0
 - **Game profiles**: General plus Assetto Corsa, BeamNG.drive, ETS2, ATS, Forza Horizon, MSFS and Slow Roads. The PC detects the running game and switches profile automatically (or pick one by hand). Phone steering, layout and force feedback follow the profile.

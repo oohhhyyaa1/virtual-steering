@@ -99,7 +99,7 @@ class MainActivity : Activity() {
         // ----- left: title, mode, steering, reconnect -----
         left.addView(Ui.text(this, "Welcome back", 13f, Ui.TEXT_DIM))
         left.addView(Ui.text(this, "Let's drive", 30f, bold = true))
-        left.addView(Ui.text(this, "VIRTUAL STEERING 2.1", 11f, Ui.TEAL, bold = true).apply { letterSpacing = 0.18f; setPadding(0, dp(2f).toInt(), 0, 0) })
+        left.addView(Ui.text(this, "VIRTUAL STEERING 2.2", 11f, Ui.TEAL, bold = true).apply { letterSpacing = 0.18f; setPadding(0, dp(2f).toInt(), 0, 0) })
 
         left.addView(section("MODE"))
         val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -373,7 +373,7 @@ class MainActivity : Activity() {
     private fun takeShot() {
         val s = v2
         if (s == null || !s.requestShot()) {
-            Toast.makeText(this, "Update the PC app to 2.1 to take screenshots", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Update the PC app to 2.2 to take screenshots", Toast.LENGTH_SHORT).show()
             return
         }
         s.onShot = { name, jpeg ->

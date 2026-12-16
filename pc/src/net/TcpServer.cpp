@@ -1,4 +1,5 @@
 #include "net/Servers.h"
+#include "net/Session.h"
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -28,10 +29,12 @@ void TcpServer::run() {
         setsockopt(c, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<char*>(&noDelay), sizeof noDelay);
         setStatus("Phone connected over USB", true);
 
-        StreamDecoder dec;
+        FrameSplitter dec;
+        Session session(*hub_, *state_, Source::Usb);
+        std::vector<std::vector<uint8_t>> out;
         uint8_t buf[1024];
-        FeedbackClock clock;
-        while (running()) {
+        bool dead = false;
+        while (running() && !dead) {
             // A new connection waiting means the phone app restarted and this one is dead: switch to the new one.
             if (waitReadable(ls, 0) > 0) break;
             int r = waitReadable(c, 20);
@@ -39,11 +42,18 @@ void TcpServer::run() {
             if (r == 0) continue;
             int n = recv(c, reinterpret_cast<char*>(buf), sizeof buf, 0);
             if (n <= 0) break;  // phone closed the link
-            dec.feed(buf, n, [&](const Packet& p) { state_->submit(p, Source::Usb, "USB"); });
+            bool gotPacket = false;
+            dec.feed(buf, n,
+                [&](const Packet& p) { state_->submit(p, Source::Usb, "USB"); gotPacket = true; },
+                [&](const v2::Message& m) { session.onMessage(m); });
+            if (!gotPacket) continue;
             // Reply right after a packet arrives, so the echoed seq is fresh and the phone can time the round trip.
-            Feedback fb;
-            if (clock.due() && state_->feedback(Source::Usb, fb) && !trySend(c, &fb, sizeof fb)) break;
+            out.clear();
+            session.outgoing(out);
+            for (auto& f : out)
+                if (!trySend(c, f.data(), static_cast<int>(f.size()))) { dead = true; break; }
         }
+        session.reset();
         closesocket(c);
     }
     closesocket(ls);

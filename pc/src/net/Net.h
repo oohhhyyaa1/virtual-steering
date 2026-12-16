@@ -10,6 +10,8 @@
 
 namespace vs {
 
+class Hub;
+
 bool winsockInit();
 std::vector<std::string> localIPv4Addresses();
 std::string hostName();
@@ -26,7 +28,7 @@ private:
 class Worker {
 public:
     virtual ~Worker() = default;
-    void start(InputState& state);
+    void start(InputState& state, Hub& hub);
     void stop();
     std::string status();
     bool ok() const { return ok_; }
@@ -37,6 +39,7 @@ protected:
     void setStatus(std::string text, bool ok);
     bool running() const { return running_; }
     InputState* state_ = nullptr;
+    Hub* hub_ = nullptr;
 
 private:
     std::thread thread_;

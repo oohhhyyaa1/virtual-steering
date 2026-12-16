@@ -3,6 +3,8 @@
 #include "InputState.h"
 #include "Keyboard.h"
 #include "net/Servers.h"
+#include "net/Session.h"
+#include "profiles/Profiles.h"
 
 #include <winsock2.h>
 #include <windows.h>
@@ -197,10 +199,34 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
 
     // Settings
     const std::wstring ini = iniPath();
-    std::atomic<bool> invertPitch = GetPrivateProfileIntW(L"mapping", L"invertPitch", 0, ini.c_str()) != 0;
-    std::atomic<bool> rudderStick = GetPrivateProfileIntW(L"mapping", L"rudderOnRightStick", 1, ini.c_str()) != 0;
+    // Profiles: PC-side settings live in %APPDATA%\VirtualSteering\profiles\<id>.json (1.x .ini migrated into "general").
+    vs::ProfileManager profiles;
+    profiles.load(ini);
+    vs::Hub hub;
+    vs::Profile general = profiles.get("general");
+    std::atomic<bool> invertPitch = general.invertPitch;
+    std::atomic<bool> rudderStick = general.rudderOnRightStick;
+    std::atomic<int> outputMode = general.outputMode;
+    std::string activeId = "general";
+    uint32_t appliedGen = 0;
+    auto applyProfile = [&](const vs::Profile& pr) {
+        invertPitch = pr.invertPitch;
+        rudderStick = pr.rudderOnRightStick;
+        outputMode = pr.outputMode;
+        activeId = pr.id;
+    };
+    hub.setActive({general.id, general.name, static_cast<uint8_t>(general.mode), 1});
+    vs::GameDetector detector;
+    detector.start(profiles, [&](const std::string& id, int reason) {
+        vs::Profile pr = profiles.get(id);
+        hub.setActive({pr.id, pr.name, static_cast<uint8_t>(pr.mode), static_cast<uint8_t>(reason)});
+    });
+    auto saveActive = [&] {
+        vs::Profile pr = profiles.get(activeId);
+        pr.invertPitch = invertPitch; pr.rudderOnRightStick = rudderStick; pr.outputMode = outputMode;
+        profiles.save(pr);
+    };
 
-    std::atomic<int> outputMode = GetPrivateProfileIntW(L"output", L"mode", 0, ini.c_str());
     vs::KeyMap keyMap;
     keyMap.load(ini);
     std::mutex keyMapMu;
@@ -229,7 +255,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     });
 
     vs::UdpServer udp; vs::TcpServer tcp; vs::BtServer bt; vs::Discovery disc; vs::AdbBridge adb;
-    for (vs::Worker* w : std::initializer_list<vs::Worker*>{&udp, &tcp, &bt, &disc, &adb}) w->start(state);
+    for (vs::Worker* w : std::initializer_list<vs::Worker*>{&udp, &tcp, &bt, &disc, &adb}) w->start(state, hub);
 
     // Window
     HICON appIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));   // res/app.ico
@@ -289,6 +315,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
             if (msg.message == WM_QUIT) done = true;
         }
         if (done) break;
+        // A profile switch (game detected / closed / picked by hand) loads that profile's PC settings.
+        uint32_t gen;
+        vs::ActiveProfile act = hub.active(&gen);
+        if (gen != appliedGen) { appliedGen = gen; applyProfile(profiles.get(act.id)); }
         if (!IsWindowVisible(hwnd)) {   // hidden in the tray: no drawing, just keep handling messages
             MsgWaitForMultipleObjects(0, nullptr, FALSE, 200, QS_ALLINPUT);
             continue;
@@ -313,12 +343,49 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         if (padOk) ImGui::TextColored(kGreen, "  ● Active: games see it as a normal Xbox controller");
         else ImGui::TextColored(kRed, "  ● %s", pad.error().c_str());
 
+        // Profile
+        ImGui::SeparatorText("Profile");
+        {
+            auto list = profiles.list();
+            std::string pin = detector.pinned();
+            std::string preview = pin.empty() ? "Auto (detect game)" : profiles.get(pin).name;
+            ImGui::SetNextItemWidth(260);
+            if (ImGui::BeginCombo("##profile", preview.c_str())) {
+                if (ImGui::Selectable("Auto (detect game)", pin.empty())) detector.pin("");
+                for (auto& pr : list)
+                    if (ImGui::Selectable(pr.name.c_str(), pin == pr.id)) detector.pin(pr.id);
+                ImGui::EndCombo();
+            }
+            ImGui::SameLine();
+            ImGui::Text("Active: %s", act.name.c_str());
+            std::string exe = detector.detectedExe();
+            if (!exe.empty()) { ImGui::SameLine(); ImGui::TextDisabled("(%s running)", exe.c_str()); }
+            vs::PhoneInfo ph = hub.phone();
+            if (ph.v2) {
+                bool synced = ph.ackedId == act.id;
+                ImGui::TextColored(synced ? kGreen : kGrey, "  ● Phone %s", synced ? "is using this profile" : "switching profile...");
+            } else {
+                ImGui::TextDisabled("  Phone app 1.x: profile is PC-side only");
+            }
+            if (ImGui::SmallButton("Open profiles folder"))
+                ShellExecuteW(nullptr, L"open", profiles.folder().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+            for (auto& pb : profiles.problems()) ImGui::TextColored(kRed, "  %s", pb.c_str());
+        }
+
         // Phone link
         vs::Snapshot s = state.snapshot();
         ImGui::SeparatorText("Phone");
         if (s.live)
+        {
             ImGui::TextColored(kGreen, "  ● Connected via %s (%s), %s mode, %.0f updates/s", vs::sourceName(s.source),
                                s.peer.c_str(), s.packet.mode == 1 ? "plane" : "car", s.packetsPerSec);
+            vs::PhoneInfo ph = hub.phone();
+            float loss = state.lossPermille() / 10.0f;
+            bool unstable = loss > 2 || (ph.v2 && !ph.heartbeat);
+            ImGui::TextColored(unstable ? ImVec4(1, 0.6f, 0.2f, 1) : kGreen, "    %s · loss %.1f%%%s%s",
+                               unstable ? "Unstable" : "Healthy", loss,
+                               ph.v2 ? " · protocol v2 · app " : " · protocol v1", ph.v2 ? ph.appVersion.c_str() : "");
+        }
         else
             ImGui::TextColored(kGrey, "  ● Waiting for the phone app... (controls held at center)");
 
@@ -358,8 +425,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         if (changed) {
             invertPitch = inv;
             rudderStick = rs;
-            WritePrivateProfileStringW(L"mapping", L"invertPitch", inv ? L"1" : L"0", ini.c_str());
-            WritePrivateProfileStringW(L"mapping", L"rudderOnRightStick", rs ? L"1" : L"0", ini.c_str());
+            saveActive();
         }
         ImGui::TextDisabled("Sticks: steer/roll = left X, pitch = left Y, rudder = right X. Gas = RT, brake = LT.");
 
@@ -376,7 +442,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         ImGui::SameLine(); omChanged |= ImGui::RadioButton("Both", &om, 2);
         if (omChanged) {
             outputMode = om;
-            WritePrivateProfileStringW(L"output", L"mode", std::to_wstring(om).c_str(), ini.c_str());
+            saveActive();
         }
         ImGui::TextDisabled("Keyboard = for games without controller support. Keys go to the game window in front.");
 
@@ -449,6 +515,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     }
 
     for (vs::Worker* w : std::initializer_list<vs::Worker*>{&udp, &tcp, &bt, &disc, &adb}) w->stop();
+    detector.stop();
     quit = true;
     output.join();
 

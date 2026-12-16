@@ -1,0 +1,113 @@
+#pragma once
+// Protocol v2 state: the shared Hub (active profile + what the phone reported) and one Session per live link.
+// None of this is touched by the 250 Hz output loop.
+#include "InputState.h"
+#include "net/ProtocolV2.h"
+
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace vs {
+
+struct ActiveProfile {
+    std::string id = "general";
+    std::string name = "General";
+    uint8_t mode = 255;      // 0 car, 1 plane, 255 keep the phone's mode
+    uint8_t reason = 1;      // 0 auto-detect, 1 manual, 2 game closed -> general
+};
+
+struct PhoneInfo {
+    bool v2 = false;              // a HELLO was received on the current link
+    Source source = Source::None;
+    std::string appVersion, deviceName;
+    uint32_t caps = 0;
+    std::string ackedId;          // last profile the phone confirmed
+    uint8_t ackResult = 0;
+    bool heartbeat = false;       // a heartbeat arrived within the last 3 s
+    uint16_t phoneRxRate = 0;     // feedback frames/s the phone receives
+    uint16_t phoneLossPermille = 0;
+};
+
+class Hub {
+public:
+    void setActive(const ActiveProfile& p);
+    ActiveProfile active(uint32_t* generation = nullptr);
+    uint32_t generation() const { return gen_; }
+
+    PhoneInfo phone();
+    // Called by sessions.
+    void onHello(Source src, const std::string& app, const std::string& dev, uint32_t caps);
+    void onAck(Source src, const std::string& id, uint8_t result);
+    void onHeartbeat(Source src, uint16_t rx, uint16_t loss);
+    void onLinkClosed(Source src);
+
+private:
+    using Clock = std::chrono::steady_clock;
+    std::mutex mu_;
+    ActiveProfile active_;
+    std::atomic<uint32_t> gen_{1};
+    PhoneInfo phone_;
+    Clock::time_point lastHb_{};
+};
+
+class Session {
+public:
+    Session(Hub& hub, InputState& state, Source src) : hub_(hub), state_(state), src_(src) {}
+    void onMessage(const v2::Message& m);
+    // Called right after an INPUT packet arrives: appends the frames to send back (feedback, hello, heartbeat, profile).
+    void outgoing(std::vector<std::vector<uint8_t>>& out);
+    void reset();   // link dropped / new phone
+    bool v2() const { return v2_; }
+
+private:
+    using Clock = std::chrono::steady_clock;
+    Hub& hub_;
+    InputState& state_;
+    Source src_;
+    bool v2_ = false;
+    bool helloPending_ = false;
+    uint32_t caps_ = 0;
+    uint32_t ackedGen_ = 0;
+    uint16_t seq_ = 0;
+    Clock::time_point start_ = Clock::now(), nextFeedback_{}, nextHeartbeat_{}, nextProfile_{};
+};
+
+// Shared by both stream servers: splits bytes into v1 INPUT packets and v2 messages, resyncing on magic bytes.
+class FrameSplitter {
+public:
+    template <class OnPacket, class OnMsg>
+    void feed(const uint8_t* data, size_t len, OnPacket onPacket, OnMsg onMsg);
+private:
+    std::vector<uint8_t> buf_;
+};
+
+template <class OnPacket, class OnMsg>
+void FrameSplitter::feed(const uint8_t* data, size_t len, OnPacket onPacket, OnMsg onMsg) {
+    buf_.insert(buf_.end(), data, data + len);
+    size_t i = 0;
+    while (i < buf_.size()) {
+        size_t left = buf_.size() - i;
+        const uint8_t* p = buf_.data() + i;
+        if (left < 2) break;
+        if (p[0] == 0x56 && p[1] == 0x53) {            // 'V''S' INPUT
+            if (left < kPacketSize) break;
+            Packet pk;
+            if (decode(p, kPacketSize, pk)) { onPacket(pk); i += kPacketSize; continue; }
+        } else if (p[0] == 0x56 && p[1] == 0x4D) {     // 'V''M' v2 message
+            v2::Message m;
+            size_t used = 0;
+            auto r = v2::parse(p, left, m, used);
+            if (r == v2::Parse::NeedMore) break;
+            if (r == v2::Parse::Ok) { onMsg(m); i += used; continue; }
+        }
+        ++i;   // noise or a bad frame: slide one byte
+    }
+    buf_.erase(buf_.begin(), buf_.begin() + i);
+    if (buf_.size() > 4096) buf_.clear();   // never grow without bound on garbage
+}
+
+} // namespace vs

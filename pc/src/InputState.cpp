@@ -17,6 +17,17 @@ void InputState::submit(const Packet& p, Source src, const std::string& peer) {
     bool fresh = !haveSeq_ || (now - lastTime_) > kFailsafe || src != source_;
     // Drop out-of-order datagrams (UDP can reorder); accept anything after a gap or a source switch.
     if (!fresh && static_cast<int16_t>(p.seq - last_.seq) <= 0) return;
+    if (!fresh) {
+        int gap = static_cast<int16_t>(p.seq - last_.seq) - 1;
+        if (gap > 0 && gap < 500) lostCount_ += gap;
+    }
+    ++lossRecv_;
+    if (now - lossStart_ >= std::chrono::seconds(1)) {
+        int total = lossRecv_ + lostCount_;
+        lossPermille_ = static_cast<uint16_t>(total ? lostCount_ * 1000 / total : 0);
+        lostCount_ = lossRecv_ = 0;
+        lossStart_ = now;
+    }
     last_ = p;
     source_ = src;
     peer_ = peer;

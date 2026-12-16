@@ -57,8 +57,9 @@ void StreamDecoder::feed(const uint8_t* data, size_t len, const std::function<vo
     buf_.erase(buf_.begin(), buf_.begin() + i);
 }
 
-void Worker::start(InputState& state) {
+void Worker::start(InputState& state, Hub& hub) {
     state_ = &state;
+    hub_ = &hub;
     running_ = true;
     thread_ = std::thread([this] { run(); });
 }

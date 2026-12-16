@@ -1,0 +1,191 @@
+# Virtual Steering 2.0: implementation spec (Phase 1 contract)
+
+This is the engineering contract for Phase 1 of the 2.0 blueprint: **protocol v2** and the **profile format**.
+Nothing here changes the code yet. v1 (see `PROTOCOL.md`) stays valid and unchanged.
+
+## Ground rules
+1. The 24-byte v1 input packet **is** the v2 INPUT message. The hot path (phone 120 Hz → PC 250 Hz → ViGEm) does not change at all.
+2. All new traffic uses a separate envelope with its own magic, so an old receiver skips it the same way it skips noise (old stream decoders resync on `'V''S'`; old UDP code drops datagrams with the wrong magic).
+3. v2 is used only after both sides send HELLO. Until then each side speaks pure v1.
+4. Telemetry, profile and settings messages are **never** needed for steering. The 300 ms input failsafe stays exactly as it is.
+5. Little-endian everywhere. Strings are UTF-8, length-prefixed (`u8 len` + bytes), never NUL-terminated.
+
+## 1. Message envelope (everything except INPUT and v1 FEEDBACK)
+
+| Offset | Type | Field | Meaning |
+|---|---|---|---|
+| 0 | u16 | magic | `0x4D56` (bytes `'V' 'M'`) |
+| 2 | u8 | type | see table below |
+| 3 | u8 | flags | bit0 = needs ACK; others 0 |
+| 4 | u16 | length | payload bytes, 0..1024 |
+| 6 | u16 | msgSeq | per-sender counter, per type |
+| 8 | … | payload | `length` bytes |
+| 8+len | u16 | crc | CRC-16/CCITT-FALSE over bytes 0..8+len-1 |
+
+- **UDP**: exactly one message per datagram. A datagram whose size ≠ `10 + length` is dropped.
+- **Streams (USB, Bluetooth)**: messages are back-to-back, mixed with v1 INPUT/FEEDBACK frames. The decoder looks at the magic: `VS` → 24 bytes, `VF` → 8 bytes, `VM` → read the header, wait for `10 + length` bytes, check CRC. On a bad CRC or `length > 1024`, skip one byte and resync. Partial frames wait for more bytes; several frames in one read are all processed.
+- Unknown `type` with a valid CRC: ignore it (forward compatibility).
+
+## 2. Message types
+
+| type | Name | Direction | Rate | Payload |
+|---|---|---|---|---|
+| — | INPUT | phone → PC | 120 Hz | v1 24-byte packet, unchanged (not enveloped) |
+| — | FEEDBACK v1 | PC → phone | per packet, ≤25 Hz | v1 8-byte frame, unchanged (sent to v1 phones only) |
+| 0x01 | HELLO | both | at connect, then every 2 s until acked | §2.1 |
+| 0x02 | FEEDBACK2 | PC → phone | up to 100 Hz, only when changed or every 100 ms | §2.2 |
+| 0x03 | TELEMETRY | PC → phone | ≤30 Hz | §2.3 |
+| 0x04 | PROFILE | PC → phone | on change, repeated every 1 s until acked | §2.4 |
+| 0x05 | PROFILE_ACK | phone → PC | reply | §2.4 |
+| 0x06 | SETTINGS | both | on change | §2.5 |
+| 0x07 | HEARTBEAT | both | 1 Hz | §2.6 |
+
+### 2.1 HELLO
+| Type | Field |
+|---|---|
+| u8 | protoVersion = 2 |
+| u8 | role: 0 phone, 1 PC |
+| u32 | capabilities bitmask: bit0 FEEDBACK2, bit1 TELEMETRY, bit2 PROFILE, bit3 SETTINGS, bit4 HEARTBEAT |
+| str | appVersion, e.g. `"2.0.0"` |
+| str | deviceName |
+
+Negotiation: the phone sends HELLO right after connecting (and keeps sending v1 INPUT meanwhile). A v2 PC answers with its own HELLO and from then on uses the **intersection** of capabilities. If no HELLO comes back within 2 s × 3 tries, the phone stays v1. A PC that never receives HELLO keeps sending v1 FEEDBACK. Reconnecting restarts negotiation.
+
+### 2.2 FEEDBACK2 (replaces v1 FEEDBACK once negotiated)
+| Type | Field | Meaning |
+|---|---|---|
+| u16 | echoSeq | INPUT `seq` for ping, same as v1 |
+| u8 | nativeLarge | game rumble, heavy motor, 0..255 |
+| u8 | nativeSmall | game rumble, light motor, 0..255 |
+| u8 | mixed | final intensity after the effect mixer, 0..255 (phone vibrates at this) |
+| u8 | pattern | 0 steady, 1 pulse, 2 buzz (texture), 3 click |
+| u16 | durationMs | how long `mixed` holds before the phone decays to 0 (stale-safety, default 160) |
+
+Sent right after an INPUT arrives (keeps ping accurate) but rate-capped at 100 Hz, versus v1's 25 Hz.
+
+### 2.3 TELEMETRY
+| Type | Field | Unit / notes |
+|---|---|---|
+| u32 | validMask | one bit per field below, bit order = row order; **0 = unavailable, not zero** |
+| u32 | timestampMs | PC monotonic ms |
+| u8 | gameId | see §4 table |
+| u8 | sessionState | 0 none, 1 menu, 2 driving, 3 paused, 4 replay |
+| f32 | speed_mps | |
+| f32 | rpm | |
+| f32 | maxRpm | |
+| i8 | gear | -1 R, 0 N, 1..n |
+| f32 | fuel_l | |
+| f32 | fuelCap_l | |
+| f32 | engineTemp_c | |
+| f32 | oilTemp_c | |
+| f32[4] | tyreTemp_c | FL FR RL RR (one valid bit for all four) |
+| u16 | lap | |
+| u32 | lapTimeMs | current lap |
+| u32 | lastLapMs | |
+| u8 | position | |
+| u8 | flags | bit0 ABS active, bit1 TC active, bit2 pit limiter, bit3 off-track |
+| f32 | throttle | game-side, 0..1 |
+| f32 | brake | game-side, 0..1 |
+| f32 | steer | game-side, -1..1 |
+
+Fixed layout, 82 bytes. The phone marks the dashboard "stale" if no TELEMETRY arrives for 1 s and hides fields whose valid bit is 0.
+
+### 2.4 PROFILE / PROFILE_ACK
+PROFILE: `str profileId`, `str displayName`, `u8 mode` (0 car, 1 plane, 255 = keep the phone's current mode), `u8 reason` (0 auto-detect, 1 manual, 2 game closed → general).
+PROFILE_ACK: `str profileId`, `u8 result` (0 applied, 1 unknown id → phone created it from General defaults, 2 rejected by user lock).
+
+The phone never applies a profile mid-steer: it waits until throttle and brake are both 0 or 2 s pass, so the car doesn't jump. Studio shows "pending" until the ACK arrives.
+
+### 2.5 SETTINGS
+`str key`, `u8 valueType` (0 bool, 1 i32, 2 f32, 3 str), value. Used for the few values both sides care about (`units`, `rumbleStrength`). Last writer wins, scoped to the active profile.
+
+### 2.6 HEARTBEAT
+`u32 uptimeMs`, `u16 rxRate` (packets/s the sender currently receives), `u16 lossPermille`. Feeds the diagnostics screens. Connection health: **connected** if loss < 2 % and ping < 80 ms; **unstable** if either is exceeded or a heartbeat is missed; **disconnected** after 3 missed heartbeats or the input failsafe firing.
+
+## 3. Threading rules (PC)
+- Network threads decode and hand INPUT to `InputState` exactly as today.
+- Every other message goes into a lock-free single-producer queue consumed by a new `ServiceThread` (profiles, detection, telemetry). Nothing in that thread touches the 250 Hz output loop except `std::atomic` reads.
+- Game adapters run on their own thread each. A crash or hang there only flips the adapter state to `error`; steering is unaffected.
+
+## 4. Profiles
+
+### 4.1 Storage
+- **PC**: `%APPDATA%\VirtualSteering\profiles\<id>.json` (PC-side fields). The existing `VirtualSteering.ini` is migrated into `general.json` on first run and then left untouched as a backup.
+- **Phone**: `SharedPreferences` file `profile_<id>` (phone-side fields). The existing prefs become profile `general` on first run, with no setting lost.
+- Both sides share only the **profile id** and the display name. `general` always exists, cannot be deleted, and is the fallback.
+
+### 4.2 Built-in ids
+| id | gameId | Detected exe(s) | Adapter |
+|---|---|---|---|
+| `general` | 0 | — | none |
+| `assetto-corsa` | 1 | `acs.exe` | shared memory `Local\acpmf_physics` / `acpmf_graphics` / `acpmf_static` |
+| `beamng` | 2 | `BeamNG.drive.x64.exe` | OutGauge UDP |
+| `ets2` / `ats` | 3 / 4 | `eurotrucks2.exe` / `amtrucks.exe` | SCS telemetry SDK plugin |
+| `forza-horizon` | 5 | `ForzaHorizon5.exe` | Data Out UDP |
+| `msfs` | 6 | `FlightSimulator.exe` | SimConnect |
+| `slow-roads` | 7 | `slowroads.exe` | none (controller only) |
+
+### 4.3 PC profile JSON (`schemaVersion` 1)
+```json
+{
+  "schemaVersion": 1,
+  "id": "assetto-corsa",
+  "name": "Assetto Corsa",
+  "detect": { "exe": ["acs.exe"], "enabled": true },
+  "mode": "car",
+  "output": {
+    "mode": "controller",
+    "invertPitch": false,
+    "rudderOnBumpers": false,
+    "keys": { "steerLeft": "A", "steerRight": "D", "gas": "W", "brake": "S" }
+  },
+  "adapter": { "type": "ac_shm", "enabled": true, "rateHz": 30, "options": {} },
+  "feedback": {
+    "masterStrength": 1.0,
+    "native": { "enabled": true, "strength": 1.0 },
+    "effects": {
+      "rpm":      { "enabled": true,  "strength": 0.4, "threshold": 0.85 },
+      "abs":      { "enabled": true,  "strength": 0.8, "threshold": 0.0 },
+      "kerb":     { "enabled": true,  "strength": 0.7, "threshold": 0.1 },
+      "collision":{ "enabled": true,  "strength": 1.0, "threshold": 2.0 },
+      "slip":     { "enabled": false, "strength": 0.5, "threshold": 0.15 },
+      "offroad":  { "enabled": true,  "strength": 0.5, "threshold": 0.0 },
+      "shift":    { "enabled": true,  "strength": 0.6, "threshold": 0.0 }
+    }
+  },
+  "dashboard": { "units": "metric", "layout": "race" }
+}
+```
+Rules: unknown keys are kept on save; a missing key falls back to the `general` value, then to built-in defaults; a file that fails to parse is renamed `<id>.json.bad` and the profile is recreated from defaults (logged in Diagnostics).
+
+### 4.4 Phone profile fields
+Phone profiles reuse today's per-mode keys in `Settings.kt` (`range`, `rangeTouch`, `pitchRange`, `deadzone`, `expo`, `invertPitch`, `touchSteering`, `wheelSelfCenter`, `swapSides`, `pedalWidth`, `buttonHeight`, button shown/label) plus new keys added by later phases (`layoutId`, `dashWidgets`, gyro drift settings). Export/import is the same key set as JSON with `"schemaVersion": 1` and `"id"`.
+
+## 5. Game detection (PC)
+- Every 2 s, on the service thread: `CreateToolhelp32Snapshot`, match exe names (case-insensitive) against enabled profiles.
+- Exactly one match → activate it. Several → keep the current one if it is still running, otherwise take the first in Studio order. None → `general` after a 5 s grace period (so a game restart doesn't flap).
+- A manual selection in Studio pins that profile until the user picks "Auto" again.
+
+## 6. Tests required before Phase 1 is done
+| Test | Pass condition |
+|---|---|
+| Old phone APK → new PC | Steering, rumble and ping work; PC never sends a `VM` frame |
+| New phone → old PC (v1.0.0 exe) | Steering, rumble and ping work; phone gives up HELLO after 3 tries |
+| `fake_phone --v2 --garbage` | Random bytes, truncated frames, bad CRCs and 1 KB+ lengths never desync INPUT on TCP |
+| `fake_phone --loss 20 --delay 50` | No stuck axes; failsafe centers within 300 ms of the stream stopping |
+| Launch/close `slowroads.exe` | Profile goes to `slow-roads` within 2 s, back to `general` 5 s after exit; phone ACKs both |
+| Profile switch while steering | Applied only after the pedals are released or 2 s pass |
+| Kill the service thread / adapter | Output loop keeps 250 Hz; steering unaffected |
+| All three transports | The rows above pass on USB, Wi-Fi and Bluetooth |
+| Shared vectors | `tests/protocol_vectors.bin` round-trips identically in Kotlin and C++ (one file of known-good frames, CRCs included) |
+
+## 7. Phase 1 work order
+1. `pc/src/net/ProtocolV2.{h,cpp}` + `android/.../ProtocolV2.kt`: envelope, CRC, encode/decode, shared test vectors.
+2. Stream decoders accept `VM` frames; UDP servers route them; HELLO negotiation on both sides.
+3. HEARTBEAT + Diagnostics data model (both sides).
+4. PC `ProfileManager` (JSON load/save, INI migration) + `GameDetector`.
+5. PROFILE / PROFILE_ACK; phone `ProfileManager` with prefs migration.
+6. Studio: profile picker (Auto / manual) on the existing ImGui window.
+7. Run the test table, then release 1.1.0.
+
+JSON parsing on the PC: a small vendored single-header parser (e.g. nlohmann/json via FetchContent, header-only). On Android: `org.json`, built into the platform, so it adds no dependency.

@@ -18,7 +18,12 @@ FetchContent_Declare(imgui
     GIT_TAG v1.91.9
     GIT_SHALLOW TRUE
     SOURCE_SUBDIR _none)
-FetchContent_MakeAvailable(vigemclient imgui)
+# JSON for profiles: header-only release tarball (~100 KB), no git history.
+FetchContent_Declare(json
+    URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    SOURCE_SUBDIR _none)
+FetchContent_MakeAvailable(vigemclient imgui json)
 
 add_library(vigem STATIC ${vigemclient_SOURCE_DIR}/src/ViGEmClient.cpp)
 target_include_directories(vigem PUBLIC ${vigemclient_SOURCE_DIR}/include)
@@ -46,9 +51,11 @@ add_executable(VirtualSteering WIN32
     src/net/BtServer.cpp
     src/net/Discovery.cpp
     src/net/Adb.cpp
+    src/net/Session.cpp
+    src/profiles/Profiles.cpp
     res/app.rc)
-target_include_directories(VirtualSteering PRIVATE src)
-target_link_libraries(VirtualSteering PRIVATE vigem imgui_lib ws2_32 iphlpapi winmm shell32)
+target_include_directories(VirtualSteering PRIVATE src ${json_SOURCE_DIR}/include)
+target_link_libraries(VirtualSteering PRIVATE vigem imgui_lib ws2_32 iphlpapi winmm shell32 ole32)
 if(MSVC)
 
     target_compile_options(VirtualSteering PRIVATE /utf-8 /W3 /wd4828)

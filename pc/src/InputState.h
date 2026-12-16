@@ -34,6 +34,9 @@ public:
     uint8_t rumbleSmall() const { return rumbleSmall_; }
     // What a transport should send back to the phone. False if `src` isn't the live link.
     bool feedback(Source src, Feedback& out);
+    // Diagnostics: packets/s and packets lost (seq gaps) per thousand, both over the last second.
+    double rate() { std::lock_guard lock(mu_); return rate_; }
+    uint16_t lossPermille() const { return lossPermille_; }
 
 private:
     using Clock = std::chrono::steady_clock;
@@ -46,6 +49,9 @@ private:
     Clock::time_point rateStart_ = Clock::now();
     int rateCount_ = 0;
     double rate_ = 0;
+    int lostCount_ = 0, lossRecv_ = 0;
+    Clock::time_point lossStart_ = Clock::now();
+    std::atomic<uint16_t> lossPermille_{0};
     std::atomic<uint8_t> rumbleLarge_{0};
     std::atomic<uint8_t> rumbleSmall_{0};
 };

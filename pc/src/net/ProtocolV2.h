@@ -73,6 +73,9 @@ private:
 };
 
 inline std::vector<uint8_t> frame(uint8_t type, uint16_t seq, const std::vector<uint8_t>& payload, uint8_t flags = 0) {
+    // Keep the encoder's contract aligned with parse(): an oversized frame must
+    // never be emitted because every conforming receiver will reject it.
+    if (payload.size() > kMaxPayload) return {};
     std::vector<uint8_t> f;
     f.reserve(payload.size() + kOverhead);
     uint16_t len = static_cast<uint16_t>(payload.size());

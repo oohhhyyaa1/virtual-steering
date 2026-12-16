@@ -35,6 +35,7 @@ object V2 {
 
     private var seq = 0
     @Synchronized fun frame(type: Int, payload: ByteArray, flags: Int = 0): ByteArray {
+        require(payload.size <= MAX_PAYLOAD) { "Protocol v2 payload exceeds $MAX_PAYLOAD bytes" }
         val f = ByteArray(payload.size + 10)
         f[0] = 0x56; f[1] = 0x4D; f[2] = type.toByte(); f[3] = flags.toByte()
         f[4] = payload.size.toByte(); f[5] = (payload.size shr 8).toByte()

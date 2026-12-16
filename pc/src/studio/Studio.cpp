@@ -442,8 +442,28 @@ void pageProfiles(StudioContext& c, const Live& L) {
         static const char* t[] = {"none", "ac_shm", "outgauge", "forza"};
         pr.adapterType = t[at]; changed = true;
     }
-    if (at >= 2) { ImGui::SetNextItemWidth(120); changed |= ImGui::InputInt("UDP port (0 = default)", &pr.adapterPort); }
+    if (at >= 2) {
+        ImGui::SetNextItemWidth(120);
+        if (ImGui::InputInt("UDP port (0 = default)", &pr.adapterPort)) {
+            pr.adapterPort = std::clamp(pr.adapterPort, 0, 65535);
+            changed = true;
+        }
+    }
     changed |= ImGui::Checkbox("Telemetry enabled", &pr.adapterEnabled);
+    if (pr.adapterType == "ac_shm")
+        label("Assetto Corsa: shared memory is read automatically while the game is running.");
+    else if (pr.adapterType == "outgauge")
+        label("BeamNG / LFS: enable OutGauge and set destination IP to 127.0.0.1. Default port: 4444.");
+    else if (pr.adapterType == "forza")
+        label("Forza Horizon: enable Data Out and set destination IP to 127.0.0.1. Default port: 5300.");
+    else if (pr.id == "ets2" || pr.id == "ats")
+        label("Telemetry is not supported yet. Controller input works; SCS SDK integration is still needed.");
+    else if (pr.id == "msfs")
+        label("Telemetry is not supported yet. Controller input works; SimConnect integration is still needed.");
+    else if (pr.id == "slow-roads")
+        label("Controller only: this game does not publish telemetry to Virtual Steering.");
+    else
+        label("Choose an adapter only when its game telemetry output is enabled and configured.");
     label("Steering, layout and dashboard settings for this profile live on the phone and follow it automatically.");
 
     if (changed) {
@@ -574,7 +594,7 @@ void pageDiagnostics(StudioContext& c, const Live& L) {
 
 // ---------- Game integrations ----------
 void pageGames(StudioContext& c, const Live& L) {
-    pageHeader("Game Integrations", "Each game has its own adapter; if one fails, steering keeps working");
+    pageHeader("Game Integrations", "Configure the game's telemetry output, then check live fields here. Controller input works independently.");
     static const struct { const char* id; const char* how; } games[] = {
         {"assetto-corsa", "Nothing to set up. Telemetry appears once you are on track."},
         {"beamng", "In BeamNG: Options > Other > enable OutGauge, IP 127.0.0.1, port 4444."},
@@ -587,17 +607,18 @@ void pageGames(StudioContext& c, const Live& L) {
     static const char* fieldNames[] = {"Speed", "RPM", "Max RPM", "Gear", "Fuel", "Fuel cap", "Engine temp", "Oil temp",
                                        "Tyre temps", "Lap", "Lap time", "Last lap", "Best lap", "Position", "ABS/TC flags", "Inputs"};
     std::string running = c.detector.detectedExe();
-    if (ImGui::BeginTable("games", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) {
-        ImGui::TableSetupColumn("Game", 0, 1.1f);
+    if (ImGui::BeginTable("games", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp)) {
+        ImGui::TableSetupColumn("Game", 0, 1.0f);
         ImGui::TableSetupColumn("Detection", 0, 0.8f);
-        ImGui::TableSetupColumn("Telemetry", 0, 1.6f);
+        ImGui::TableSetupColumn("Telemetry", 0, 1.4f);
         ImGui::TableSetupColumn("Setup", 0, 2.0f);
+        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 88.f);
         ImGui::TableHeadersRow();
         for (auto& g : games) {
             Profile pr = c.profiles.get(g.id);
             bool isActive = L.act.id == pr.id;
             bool detected = isActive && !running.empty();
-            ImGui::TableNextRow(0, 52);
+            ImGui::TableNextRow(0, 66);
             ImGui::TableNextColumn();
             ImGui::TextUnformatted(pr.name.c_str());
             label(pr.exes.empty() ? "" : pr.exes.front().c_str());
@@ -605,8 +626,17 @@ void pageGames(StudioContext& c, const Live& L) {
             if (detected) { dot(col::green); ImGui::TextColored(col::green, "Running"); }
             else { dot(col::dim); ImGui::TextColored(col::dim, "Not running"); }
             ImGui::TableNextColumn();
-            ImGui::Text("%s", adapterDisplayName(pr.adapterType));
-            if (isActive && pr.adapterType != "none") {
+            bool adapterAvailable = pr.adapterType == "ac_shm" || pr.adapterType == "outgauge" || pr.adapterType == "forza";
+            if (!adapterAvailable && (pr.id == "ets2" || pr.id == "ats" || pr.id == "msfs")) {
+                ImGui::TextColored(col::orange, "Not available yet");
+                label("Controller only");
+            } else if (pr.adapterType == "none") {
+                ImGui::TextColored(col::dim, "Not configured");
+                label("Controller only");
+            } else {
+                ImGui::Text("%s", adapterDisplayName(pr.adapterType));
+            }
+            if (isActive && adapterAvailable && pr.adapterEnabled) {
                 dot(L.ai.receiving ? col::green : col::orange, 3.5f);
                 ImGui::TextWrapped("%s", L.ai.state.c_str());
                 if (L.ai.validMask) {
@@ -614,9 +644,14 @@ void pageGames(StudioContext& c, const Live& L) {
                     for (int i = 0; i < 16; ++i) if (L.ai.validMask & (1u << i)) f += (f.empty() ? "" : ", ") + std::string(fieldNames[i]);
                     label(f.c_str());
                 }
-            } else label(pr.adapterType == "none" ? "No telemetry" : "Starts when this game's profile is active");
+            } else if (adapterAvailable && !pr.adapterEnabled) label("Disabled in profile");
+            else if (adapterAvailable) label("Starts when this game's profile is active");
             ImGui::TableNextColumn();
             ImGui::TextWrapped("%s", g.how);
+            ImGui::TableNextColumn();
+            ImGui::PushID(g.id);
+            if (ImGui::SmallButton("Configure")) { g_selProfile = g.id; g_page = PProfiles; }
+            ImGui::PopID();
         }
         ImGui::EndTable();
     }

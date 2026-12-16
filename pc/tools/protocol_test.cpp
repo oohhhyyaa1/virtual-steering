@@ -32,6 +32,9 @@ int main() {
     vs::v2::Message m; size_t used = 0;
     CHECK(vs::v2::parse(f.data(), f.size(), m, used) == vs::v2::Parse::Ok);
     CHECK(used == f.size() && m.type == vs::v2::Hello && m.seq == 5);
+    CHECK(vs::v2::frame(vs::v2::Hello, 0, std::vector<uint8_t>(vs::v2::kMaxPayload)).size() ==
+          vs::v2::kMaxPayload + vs::v2::kOverhead);
+    CHECK(vs::v2::frame(vs::v2::Hello, 0, std::vector<uint8_t>(vs::v2::kMaxPayload + 1)).empty());
     vs::v2::Reader r(m.payload, m.length);
     CHECK(r.u8() == 2 && r.u8() == 1 && r.u32() == 0x1F && r.str() == "2.0.0" && r.str() == "PC" && r.ok());
 

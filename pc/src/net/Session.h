@@ -3,6 +3,8 @@
 // None of this is touched by the 250 Hz output loop.
 #include "InputState.h"
 #include "net/ProtocolV2.h"
+#include "feedback/ForceFeedback.h"
+#include "telemetry/Telemetry.h"
 
 #include <atomic>
 #include <chrono>
@@ -30,10 +32,13 @@ struct PhoneInfo {
     bool heartbeat = false;       // a heartbeat arrived within the last 3 s
     uint16_t phoneRxRate = 0;     // feedback frames/s the phone receives
     uint16_t phoneLossPermille = 0;
+    int pingMs = -1;              // round trip the phone measured, -1 unknown
 };
 
 class Hub {
 public:
+    TelemetryManager* telemetry = nullptr;   // set once at startup
+    ForceFeedback* ffb = nullptr;
     void setActive(const ActiveProfile& p);
     ActiveProfile active(uint32_t* generation = nullptr);
     uint32_t generation() const { return gen_; }
@@ -42,7 +47,7 @@ public:
     // Called by sessions.
     void onHello(Source src, const std::string& app, const std::string& dev, uint32_t caps);
     void onAck(Source src, const std::string& id, uint8_t result);
-    void onHeartbeat(Source src, uint16_t rx, uint16_t loss);
+    void onHeartbeat(Source src, uint16_t rx, uint16_t loss, int pingMs);
     void onLinkClosed(Source src);
 
 private:
@@ -73,7 +78,7 @@ private:
     uint32_t caps_ = 0;
     uint32_t ackedGen_ = 0;
     uint16_t seq_ = 0;
-    Clock::time_point start_ = Clock::now(), nextFeedback_{}, nextHeartbeat_{}, nextProfile_{};
+    Clock::time_point start_ = Clock::now(), nextFeedback_{}, nextHeartbeat_{}, nextProfile_{}, nextTelemetry_{};
 };
 
 // Shared by both stream servers: splits bytes into v1 INPUT packets and v2 messages, resyncing on magic bytes.

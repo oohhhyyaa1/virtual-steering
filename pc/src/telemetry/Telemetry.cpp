@@ -1,0 +1,312 @@
+#include "telemetry/Telemetry.h"
+
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+
+#include <cmath>
+#include <cstring>
+
+namespace vs {
+
+namespace {
+
+template <class T> T at(const uint8_t* base, size_t off) { T v; std::memcpy(&v, base + off, sizeof v); return v; }
+
+// ---------- Assetto Corsa: shared memory (Local\acpmf_physics / graphics / static) ----------
+// Offsets follow the official SharedMemory.h layout (SPageFilePhysics, SPageFileGraphic, SPageFileStatic).
+class AcSharedMemory : public Adapter {
+public:
+    ~AcSharedMemory() override { close(); }
+    bool poll(TelemetryFrame& f) override {
+        if (!open()) return false;
+        int status = at<int>(gfx_, 4);   // 0 off, 1 replay, 2 live, 3 pause
+        int packet = at<int>(phys_, 0);
+        if (status == 0) { state_ = "Assetto Corsa is running, not on track yet"; return false; }
+        if (packet == lastPacket_) return false;   // no new physics step
+        lastPacket_ = packet;
+        state_ = "Receiving";
+
+        f.sessionState = status == 2 ? SsDriving : status == 3 ? SsPaused : SsReplay;
+        f.throttle = at<float>(phys_, 4);
+        f.brake = at<float>(phys_, 8);
+        f.fuelL = at<float>(phys_, 12);
+        f.gear = static_cast<int8_t>(at<int>(phys_, 16) - 1);   // AC: 0 R, 1 N, 2 first
+        f.rpm = static_cast<float>(at<int>(phys_, 20));
+        f.steer = at<float>(phys_, 24);
+        f.speedMps = at<float>(phys_, 28) / 3.6f;
+        float ax = at<float>(phys_, 44), az = at<float>(phys_, 52);
+        float g = std::sqrt(ax * ax + az * az);
+        f.impactG = std::fabs(g - lastG_);
+        lastG_ = g;
+        for (int i = 0; i < 4; ++i) f.tyreTempC[i] = at<float>(phys_, 152 + i * 4);   // tyreCoreTemperature
+        int tyresOut = at<int>(phys_, 244);
+        int pitLimiter = at<int>(phys_, 248);
+        f.flags = static_cast<uint8_t>((tyresOut >= 2 ? TfOffTrack : 0) | (pitLimiter ? TfPitLimiter : 0));
+        f.surfaceRumble = tyresOut > 0 ? 0.25f * tyresOut : 0.f;
+
+        f.lap = static_cast<uint16_t>(at<int>(gfx_, 132) + 1);
+        f.position = static_cast<uint8_t>(at<int>(gfx_, 136));
+        f.lapMs = static_cast<uint32_t>(at<int>(gfx_, 140));
+        int last = at<int>(gfx_, 144), best = at<int>(gfx_, 148);
+        f.lastLapMs = static_cast<uint32_t>(last);
+        f.bestLapMs = static_cast<uint32_t>(best);
+
+        f.maxRpm = static_cast<float>(at<int>(stat_, 412));
+        f.fuelCapL = at<float>(stat_, 416);
+
+        f.valid = TvSpeed | TvRpm | TvGear | TvFuel | TvTyreTemp | TvLap | TvLapTime | TvPosition | TvFlags | TvInputs |
+                  TvImpact | TvSurface;
+        if (f.maxRpm > 0) f.valid |= TvMaxRpm;
+        if (f.fuelCapL > 0) f.valid |= TvFuelCap;
+        if (last > 0 && last < 0x7fffffff) f.valid |= TvLastLap;
+        if (best > 0 && best < 0x7fffffff) f.valid |= TvBestLap;
+        return true;
+    }
+    std::string status() override { return state_; }
+
+private:
+    bool open() {
+        if (phys_) return true;
+        auto map = [](const wchar_t* name, HANDLE& h, const uint8_t*& view) {
+            h = OpenFileMappingW(FILE_MAP_READ, FALSE, name);
+            if (!h) return false;
+            view = static_cast<const uint8_t*>(MapViewOfFile(h, FILE_MAP_READ, 0, 0, 0));
+            return view != nullptr;
+        };
+        if (!map(L"Local\\acpmf_physics", hp_, phys_) || !map(L"Local\\acpmf_graphics", hg_, gfx_) ||
+            !map(L"Local\\acpmf_static", hs_, stat_)) {
+            close();
+            state_ = "Waiting for Assetto Corsa (start a session)";
+            return false;
+        }
+        return true;
+    }
+    void close() {
+        for (auto* v : {phys_, gfx_, stat_}) if (v) UnmapViewOfFile(v);
+        for (HANDLE h : {hp_, hg_, hs_}) if (h) CloseHandle(h);
+        phys_ = gfx_ = stat_ = nullptr;
+        hp_ = hg_ = hs_ = nullptr;
+    }
+    HANDLE hp_ = nullptr, hg_ = nullptr, hs_ = nullptr;
+    const uint8_t *phys_ = nullptr, *gfx_ = nullptr, *stat_ = nullptr;
+    int lastPacket_ = -1;
+    float lastG_ = 0;
+    std::string state_ = "Waiting for Assetto Corsa";
+};
+
+// ---------- UDP base: listens on 127.0.0.1/any port, non-blocking ----------
+class UdpAdapter : public Adapter {
+public:
+    explicit UdpAdapter(int port) : port_(port) {
+        sock_ = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        sockaddr_in a{};
+        a.sin_family = AF_INET;
+        a.sin_port = htons(static_cast<u_short>(port));
+        a.sin_addr.s_addr = htonl(INADDR_ANY);
+        if (sock_ == INVALID_SOCKET || bind(sock_, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0) {
+            state_ = "UDP port " + std::to_string(port) + " is busy";
+            if (sock_ != INVALID_SOCKET) closesocket(sock_);
+            sock_ = INVALID_SOCKET;
+            return;
+        }
+        u_long on = 1;
+        ioctlsocket(sock_, FIONBIO, &on);
+        state_ = "Listening on UDP " + std::to_string(port) + ", waiting for the game";
+    }
+    ~UdpAdapter() override { if (sock_ != INVALID_SOCKET) closesocket(sock_); }
+    std::string status() override { return state_; }
+protected:
+    // Newest datagram only (older ones are stale).
+    int receive(uint8_t* buf, int cap) {
+        if (sock_ == INVALID_SOCKET) return 0;
+        int got = 0;
+        for (;;) {
+            int n = recv(sock_, reinterpret_cast<char*>(buf), cap, 0);
+            if (n <= 0) break;
+            got = n;
+        }
+        return got;
+    }
+    SOCKET sock_ = INVALID_SOCKET;
+    int port_;
+    std::string state_;
+};
+
+// ---------- OutGauge (BeamNG.drive, Live for Speed, others) ----------
+class OutGauge : public UdpAdapter {
+public:
+    using UdpAdapter::UdpAdapter;
+    bool poll(TelemetryFrame& f) override {
+        uint8_t b[128];
+        int n = receive(b, sizeof b);
+        if (n < 92) return false;
+        state_ = "Receiving OutGauge on UDP " + std::to_string(port_);
+        f.sessionState = SsDriving;
+        f.gear = static_cast<int8_t>(b[10] - 1);   // 0 R, 1 N, 2 first
+        f.speedMps = at<float>(b, 12);
+        f.rpm = at<float>(b, 16);
+        f.engineTempC = at<float>(b, 24);
+        float fuel = at<float>(b, 28);             // 0..1
+        f.oilTempC = at<float>(b, 36);
+        uint32_t lights = at<uint32_t>(b, 44);
+        f.throttle = at<float>(b, 48);
+        f.brake = at<float>(b, 52);
+        f.flags = static_cast<uint8_t>(((lights & (1u << 10)) ? TfAbs : 0) | ((lights & (1u << 4)) ? TfTc : 0) |
+                                       ((lights & (1u << 3)) ? TfPitLimiter : 0));
+        f.fuelL = fuel * 100.f;                    // shown as percent: capacity 100
+        f.fuelCapL = 100.f;
+        if (f.rpm > peakRpm_) peakRpm_ = f.rpm;
+        f.maxRpm = peakRpm_ * 1.02f;
+        f.valid = TvSpeed | TvRpm | TvGear | TvFuel | TvFuelCap | TvFlags | TvInputs;
+        if (peakRpm_ > 2500) f.valid |= TvMaxRpm;
+        if (f.engineTempC > 0) f.valid |= TvEngineTemp;
+        if (f.oilTempC > 0) f.valid |= TvOilTemp;
+        // impact from speed drop
+        f.impactG = std::fabs(f.speedMps - lastSpeed_) / 9.81f * 60.f / 2.f;
+        lastSpeed_ = f.speedMps;
+        f.valid |= TvImpact;
+        return true;
+    }
+private:
+    float peakRpm_ = 0, lastSpeed_ = 0;
+};
+
+// ---------- Forza Data Out ("Dash" format; Horizon adds 12 bytes after the sled block) ----------
+class ForzaDataOut : public UdpAdapter {
+public:
+    using UdpAdapter::UdpAdapter;
+    bool poll(TelemetryFrame& f) override {
+        uint8_t b[512];
+        int n = receive(b, sizeof b);
+        if (n < 311) return false;
+        const size_t d = n == 324 ? 244 : 232;   // where the dash block starts
+        state_ = "Receiving Forza Data Out on UDP " + std::to_string(port_);
+        bool racing = at<int32_t>(b, 0) != 0;
+        f.sessionState = racing ? SsDriving : SsMenu;
+        f.maxRpm = at<float>(b, 8);
+        f.rpm = at<float>(b, 16);
+        float ax = at<float>(b, 20), az = at<float>(b, 28);
+        float g = std::sqrt(ax * ax + az * az) / 9.81f;
+        f.impactG = std::fabs(g - lastG_);
+        lastG_ = g;
+        // surface rumble per wheel (sled 148..163) and "wheel on rumble strip" flags (sled 116..131, int32)
+        float rumble = 0;
+        bool kerb = false;
+        for (int i = 0; i < 4; ++i) { rumble += std::fabs(at<float>(b, 148 + i * 4)); kerb |= at<int32_t>(b, 116 + i * 4) != 0; }
+        f.surfaceRumble = std::fmin(1.f, rumble / 4.f);
+        if (kerb) f.surfaceRumble = std::fmax(f.surfaceRumble, 0.8f);
+        f.speedMps = at<float>(b, d + 12);
+        for (int i = 0; i < 4; ++i) f.tyreTempC[i] = (at<float>(b, d + 24 + i * 4) - 32.f) * 5.f / 9.f;
+        f.fuelL = at<float>(b, d + 44) * 100.f;
+        f.fuelCapL = 100.f;
+        f.bestLapMs = static_cast<uint32_t>(at<float>(b, d + 52) * 1000);
+        f.lastLapMs = static_cast<uint32_t>(at<float>(b, d + 56) * 1000);
+        f.lapMs = static_cast<uint32_t>(at<float>(b, d + 60) * 1000);
+        f.lap = static_cast<uint16_t>(at<uint16_t>(b, d + 68) + 1);
+        f.position = b[d + 70];
+        f.throttle = b[d + 71] / 255.f;
+        f.brake = b[d + 72] / 255.f;
+        uint8_t gear = b[d + 75];
+        f.gear = gear == 0 ? -1 : gear > 10 ? 0 : static_cast<int8_t>(gear);
+        f.steer = static_cast<int8_t>(b[d + 76]) / 127.f;
+        f.valid = TvSpeed | TvRpm | TvMaxRpm | TvGear | TvFuel | TvFuelCap | TvTyreTemp | TvLap | TvLapTime |
+                  TvPosition | TvInputs | TvImpact | TvSurface;
+        if (f.lastLapMs > 0) f.valid |= TvLastLap;
+        if (f.bestLapMs > 0) f.valid |= TvBestLap;
+        return racing;
+    }
+private:
+    float lastG_ = 0;
+};
+
+} // namespace
+
+const char* adapterDisplayName(const std::string& t) {
+    if (t == "ac_shm") return "Assetto Corsa shared memory";
+    if (t == "outgauge") return "OutGauge UDP";
+    if (t == "forza") return "Forza Data Out UDP";
+    return "No telemetry";
+}
+
+void TelemetryManager::start() {
+    running_ = true;
+    thread_ = std::thread([this] { run(); });
+}
+
+void TelemetryManager::stop() {
+    if (!running_.exchange(false)) return;
+    if (thread_.joinable()) thread_.join();
+}
+
+void TelemetryManager::select(uint8_t gameId, const std::string& type, int port) {
+    std::lock_guard lock(mu_);
+    gameId_ = gameId;
+    wantType_ = type;
+    wantPort_ = port;
+}
+
+bool TelemetryManager::latest(TelemetryFrame& out, int maxAgeMs) {
+    std::lock_guard lock(mu_);
+    if (frameAt_ == Clock::time_point{} || Clock::now() - frameAt_ > std::chrono::milliseconds(maxAgeMs)) return false;
+    out = frame_;
+    return true;
+}
+
+AdapterInfo TelemetryManager::info() {
+    std::lock_guard lock(mu_);
+    AdapterInfo i = info_;
+    i.receiving = frameAt_ != Clock::time_point{} && Clock::now() - frameAt_ < std::chrono::seconds(1);
+    return i;
+}
+
+void TelemetryManager::run() {
+    while (running_) {
+        std::string type;
+        int port;
+        uint8_t gameId;
+        { std::lock_guard lock(mu_); type = wantType_; port = wantPort_; gameId = gameId_; }
+
+        if (type != haveType_ || port != havePort_) {   // profile changed: swap adapters
+            adapter_.reset();
+            try {
+                if (type == "ac_shm") adapter_ = std::make_unique<AcSharedMemory>();
+                else if (type == "outgauge") adapter_ = std::make_unique<OutGauge>(port ? port : 4444);
+                else if (type == "forza") adapter_ = std::make_unique<ForzaDataOut>(port ? port : 5300);
+            } catch (...) { adapter_.reset(); }
+            haveType_ = type;
+            havePort_ = port;
+            std::lock_guard lock(mu_);
+            frameAt_ = {};
+            seenMask_ = 0;
+            info_ = AdapterInfo{type, adapter_ ? adapter_->status() : type == "none" ? "The active profile has no game telemetry" : "Could not start the adapter"};
+        }
+
+        bool fresh = false;
+        TelemetryFrame f;
+        std::string st;
+        if (adapter_) {
+            // A broken adapter must never take anything else down: contain everything it throws.
+            try { fresh = adapter_->poll(f); st = adapter_->status(); }
+            catch (...) { st = "Adapter error; retrying"; adapter_.reset(); haveType_.clear(); }
+        }
+        {
+            std::lock_guard lock(mu_);
+            if (!st.empty()) info_.state = st;
+            if (fresh) {
+                f.gameId = gameId;
+                frame_ = f;
+                frameAt_ = Clock::now();
+                seenMask_ |= f.valid;
+                ++count_;
+            }
+            double secs = std::chrono::duration<double>(Clock::now() - rateStart_).count();
+            if (secs >= 1) { info_.rateHz = count_ / secs; count_ = 0; rateStart_ = Clock::now(); }
+            info_.validMask = seenMask_;
+        }
+        Sleep(fresh ? 5 : 15);
+    }
+    adapter_.reset();
+}
+
+} // namespace vs

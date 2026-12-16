@@ -24,7 +24,7 @@ enum Cap : uint32_t {
     CapSettings = 1u << 3, CapHeartbeat = 1u << 4,
 };
 // What this PC build implements.
-constexpr uint32_t kPcCaps = CapFeedback2 | CapProfile | CapHeartbeat;
+constexpr uint32_t kPcCaps = CapFeedback2 | CapTelemetry | CapProfile | CapHeartbeat;
 
 inline uint16_t crc16(const uint8_t* d, size_t n) {
     uint16_t c = 0xFFFF;

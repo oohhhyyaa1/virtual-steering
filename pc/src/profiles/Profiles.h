@@ -1,5 +1,7 @@
 #pragma once
 // Game profiles (JSON files in %APPDATA%\VirtualSteering\profiles) and the game detector. See SPEC-v2.md §4-5.
+#include "feedback/ForceFeedback.h"
+
 #include <nlohmann/json.hpp>
 
 #include <atomic>
@@ -19,6 +21,11 @@ struct Profile {
     int outputMode = 0;              // 0 controller, 1 keyboard, 2 both
     bool invertPitch = false;
     bool rudderOnRightStick = true;
+    uint8_t gameId = 0;
+    std::string adapterType = "none";   // ac_shm, outgauge, forza, none
+    int adapterPort = 0;                 // 0 = adapter default
+    bool adapterEnabled = true;
+    FfbConfig ffb;
     nlohmann::json raw;              // the whole file, so unknown keys survive a save
 };
 
@@ -31,6 +38,11 @@ public:
     void save(const Profile& p);
     std::wstring folder() const { return dir_; }
     std::vector<std::string> problems();  // files that failed to parse (renamed to .bad)
+    // Studio profile manager
+    Profile duplicate(const std::string& id, const std::string& newName);
+    bool remove(const std::string& id);   // built-ins and General cannot be removed
+    void restoreDefaults(const std::string& id);
+    bool isBuiltIn(const std::string& id);
 
 private:
     Profile fromJson(const nlohmann::json& j, const Profile& fallback);

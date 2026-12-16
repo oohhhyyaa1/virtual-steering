@@ -53,6 +53,9 @@ add_executable(VirtualSteering WIN32
     src/net/Adb.cpp
     src/net/Session.cpp
     src/profiles/Profiles.cpp
+    src/telemetry/Telemetry.cpp
+    src/feedback/ForceFeedback.cpp
+    src/studio/Studio.cpp
     res/app.rc)
 target_include_directories(VirtualSteering PRIVATE src ${json_SOURCE_DIR}/include)
 target_link_libraries(VirtualSteering PRIVATE vigem imgui_lib ws2_32 iphlpapi winmm shell32 ole32)

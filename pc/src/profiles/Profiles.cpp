@@ -17,17 +17,17 @@ namespace vs {
 
 namespace {
 
-struct BuiltIn { const char* id; const char* name; std::vector<std::string> exes; int mode; };
+struct BuiltIn { const char* id; const char* name; std::vector<std::string> exes; int mode; uint8_t gameId; const char* adapter; };
 const std::vector<BuiltIn>& builtIns() {
     static const std::vector<BuiltIn> b = {
-        {"general", "General", {}, 255},
-        {"assetto-corsa", "Assetto Corsa", {"acs.exe"}, 0},
-        {"beamng", "BeamNG.drive", {"beamng.drive.x64.exe"}, 0},
-        {"ets2", "Euro Truck Simulator 2", {"eurotrucks2.exe"}, 0},
-        {"ats", "American Truck Simulator", {"amtrucks.exe"}, 0},
-        {"forza-horizon", "Forza Horizon", {"forzahorizon5.exe", "forzahorizon4.exe"}, 0},
-        {"msfs", "Microsoft Flight Simulator", {"flightsimulator.exe", "flightsimulator2024.exe"}, 1},
-        {"slow-roads", "Slow Roads", {"slowroads.exe"}, 0},
+        {"general", "General", {}, 255, 0, "none"},
+        {"assetto-corsa", "Assetto Corsa", {"acs.exe"}, 0, 1, "ac_shm"},
+        {"beamng", "BeamNG.drive", {"beamng.drive.x64.exe"}, 0, 2, "outgauge"},
+        {"ets2", "Euro Truck Simulator 2", {"eurotrucks2.exe"}, 0, 3, "none"},
+        {"ats", "American Truck Simulator", {"amtrucks.exe"}, 0, 4, "none"},
+        {"forza-horizon", "Forza Horizon", {"forzahorizon5.exe", "forzahorizon4.exe"}, 0, 5, "forza"},
+        {"msfs", "Microsoft Flight Simulator", {"flightsimulator.exe", "flightsimulator2024.exe"}, 1, 6, "none"},
+        {"slow-roads", "Slow Roads", {"slowroads.exe"}, 0, 7, "none"},
     };
     return b;
 }
@@ -66,6 +66,25 @@ Profile ProfileManager::fromJson(const json& j, const Profile& fb) {
         p.invertPitch = o->value("invertPitch", fb.invertPitch);
         p.rudderOnRightStick = o->value("rudderOnRightStick", fb.rudderOnRightStick);
     }
+    if (auto a = j.find("adapter"); a != j.end() && a->is_object()) {
+        p.adapterType = a->value("type", fb.adapterType);
+        p.adapterPort = a->value("port", fb.adapterPort);
+        p.adapterEnabled = a->value("enabled", fb.adapterEnabled);
+    }
+    if (auto f = j.find("feedback"); f != j.end() && f->is_object()) {
+        p.ffb.master = f->value("masterStrength", fb.ffb.master);
+        if (auto n = f->find("native"); n != f->end() && n->is_object()) {
+            p.ffb.nativeOn = n->value("enabled", fb.ffb.nativeOn);
+            p.ffb.native = n->value("strength", fb.ffb.native);
+        }
+        if (auto e = f->find("effects"); e != f->end() && e->is_object())
+            for (int i = 0; i < FxCount; ++i)
+                if (auto x = e->find(effectKey(i)); x != e->end() && x->is_object()) {
+                    p.ffb.fx[i].enabled = x->value("enabled", fb.ffb.fx[i].enabled);
+                    p.ffb.fx[i].strength = x->value("strength", fb.ffb.fx[i].strength);
+                    p.ffb.fx[i].threshold = x->value("threshold", fb.ffb.fx[i].threshold);
+                }
+    }
     return p;
 }
 
@@ -80,6 +99,14 @@ void ProfileManager::write(const Profile& p) {
     j["output"]["mode"] = p.outputMode == 1 ? "keyboard" : p.outputMode == 2 ? "both" : "controller";
     j["output"]["invertPitch"] = p.invertPitch;
     j["output"]["rudderOnRightStick"] = p.rudderOnRightStick;
+    j["adapter"]["type"] = p.adapterType;
+    j["adapter"]["port"] = p.adapterPort;
+    j["adapter"]["enabled"] = p.adapterEnabled;
+    j["feedback"]["masterStrength"] = p.ffb.master;
+    j["feedback"]["native"] = {{"enabled", p.ffb.nativeOn}, {"strength", p.ffb.native}};
+    for (int i = 0; i < FxCount; ++i)
+        j["feedback"]["effects"][effectKey(i)] = {{"enabled", p.ffb.fx[i].enabled}, {"strength", p.ffb.fx[i].strength},
+                                                 {"threshold", p.ffb.fx[i].threshold}};
     // write to a temp file then swap, so a crash never leaves a half-written profile
     fs::path path = fs::path(dir_) / (p.id + ".json");
     fs::path tmp = path;
@@ -103,7 +130,7 @@ void ProfileManager::load(const std::wstring& legacyIni) {
     Profile general;
     for (auto& b : builtIns()) {
         Profile def;
-        def.id = b.id; def.name = b.name; def.exes = b.exes; def.mode = b.mode;
+        def.id = b.id; def.name = b.name; def.exes = b.exes; def.mode = b.mode; def.gameId = b.gameId; def.adapterType = b.adapter;
         if (def.id != "general") {   // game profiles start from General's PC settings
             def.outputMode = general.outputMode;
             def.invertPitch = general.invertPitch;
@@ -116,6 +143,7 @@ void ProfileManager::load(const std::wstring& legacyIni) {
                 std::ifstream in(f, std::ios::binary);
                 p = fromJson(json::parse(in), def);
                 p.id = def.id;
+                p.gameId = def.gameId;
             } catch (...) {
                 fs::path bad = f; bad += L".bad";
                 fs::rename(f, bad, ec);
@@ -167,6 +195,49 @@ void ProfileManager::save(const Profile& p) {
 }
 
 std::vector<std::string> ProfileManager::problems() { std::lock_guard lock(mu_); return problems_; }
+
+bool ProfileManager::isBuiltIn(const std::string& id) {
+    for (auto& b : builtIns()) if (id == b.id) return true;
+    return false;
+}
+
+Profile ProfileManager::duplicate(const std::string& id, const std::string& newName) {
+    Profile p = get(id);
+    std::lock_guard lock(mu_);
+    std::string base = "custom-";
+    for (char ch : lower(newName)) base += (isalnum(static_cast<unsigned char>(ch)) ? ch : '-');
+    std::string nid = base;
+    for (int n = 2; std::any_of(profiles_.begin(), profiles_.end(), [&](auto& q) { return q.id == nid; }); ++n)
+        nid = base + "-" + std::to_string(n);
+    p.id = nid;
+    p.name = newName;
+    p.raw = nullptr;
+    profiles_.push_back(p);
+    write(p);
+    return p;
+}
+
+bool ProfileManager::remove(const std::string& id) {
+    if (isBuiltIn(id)) return false;
+    std::lock_guard lock(mu_);
+    auto it = std::find_if(profiles_.begin(), profiles_.end(), [&](auto& q) { return q.id == id; });
+    if (it == profiles_.end()) return false;
+    profiles_.erase(it);
+    std::error_code ec;
+    fs::path f = fs::path(dir_) / (id + ".json");
+    fs::path bak = f; bak += L".deleted";
+    fs::rename(f, bak, ec);   // keep a copy instead of destroying it
+    return true;
+}
+
+void ProfileManager::restoreDefaults(const std::string& id) {
+    Profile cur = get(id);
+    Profile def;
+    def.id = cur.id; def.name = cur.name; def.exes = cur.exes; def.mode = cur.mode;
+    def.gameId = cur.gameId; def.detect = cur.detect;
+    for (auto& b : builtIns()) if (id == b.id) { def.name = b.name; def.exes = b.exes; def.mode = b.mode; def.adapterType = b.adapter; }
+    save(def);
+}
 
 // ---------- GameDetector ----------
 void GameDetector::start(ProfileManager& pm, Activate cb) {

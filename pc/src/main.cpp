@@ -5,6 +5,7 @@
 #include "net/Servers.h"
 #include "net/Session.h"
 #include "profiles/Profiles.h"
+#include "studio/Studio.h"
 
 #include <winsock2.h>
 #include <windows.h>
@@ -153,41 +154,9 @@ std::wstring iniPath() {
     return (std::filesystem::path(buf).parent_path() / L"VirtualSteering.ini").wstring();
 }
 
-// ---------- UI helpers ----------
-const ImVec4 kGreen(0.30f, 0.85f, 0.45f, 1), kRed(0.95f, 0.35f, 0.30f, 1), kGrey(0.6f, 0.6f, 0.6f, 1);
-
-void statusLine(const char* label, vs::Worker& w) {
-    ImGui::TextColored(w.ok() ? kGreen : kRed, "  ●");
-    ImGui::SameLine();
-    ImGui::Text("%-10s %s", label, w.status().c_str());
-}
-
-void centeredBar(const char* label, int16_t v) {
-    float f = (v / 32767.0f + 1.0f) * 0.5f;
-    char overlay[32];
-    snprintf(overlay, sizeof overlay, "%+.0f%%", v / 327.67f);
-    ImGui::Text("%-9s", label);
-    ImGui::SameLine(90);
-    ImGui::ProgressBar(f, ImVec2(-1, 0), overlay);
-}
-
-void triggerBar(const char* label, uint16_t v) {
-    char overlay[32];
-    snprintf(overlay, sizeof overlay, "%.0f%%", v / 655.35f);
-    ImGui::Text("%-9s", label);
-    ImGui::SameLine(90);
-    ImGui::ProgressBar(v / 65535.0f, ImVec2(-1, 0), overlay);
-}
-
-void buttonLamp(const char* name, bool on) {
-    ImGui::PushStyleColor(ImGuiCol_Button, on ? ImVec4(0.2f, 0.7f, 0.35f, 1) : ImVec4(0.2f, 0.2f, 0.22f, 1));
-    ImGui::Button(name, ImVec2(52, 0));
-    ImGui::PopStyleColor();
-}
-
 } // namespace
 
-int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
+int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     // Only one copy may own the ports and the virtual pad.
     HANDLE single = CreateMutexW(nullptr, TRUE, L"VirtualSteering.SingleInstance");
     if (GetLastError() == ERROR_ALREADY_EXISTS) {
@@ -196,13 +165,20 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         return 0;
     }
     vs::winsockInit();
+    const bool startInTray = cmdLine && wcsstr(cmdLine, L"--tray");
 
-    // Settings
-    const std::wstring ini = iniPath();
     // Profiles: PC-side settings live in %APPDATA%\VirtualSteering\profiles\<id>.json (1.x .ini migrated into "general").
+    const std::wstring ini = iniPath();
     vs::ProfileManager profiles;
     profiles.load(ini);
     vs::Hub hub;
+    vs::TelemetryManager telemetry;
+    vs::ForceFeedback ffb;
+    vs::ActivityLog activity;
+    hub.telemetry = &telemetry;
+    hub.ffb = &ffb;
+    telemetry.start();
+
     vs::Profile general = profiles.get("general");
     std::atomic<bool> invertPitch = general.invertPitch;
     std::atomic<bool> rudderStick = general.rudderOnRightStick;
@@ -213,6 +189,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         invertPitch = pr.invertPitch;
         rudderStick = pr.rudderOnRightStick;
         outputMode = pr.outputMode;
+        ffb.setConfig(pr.ffb);
+        telemetry.select(pr.gameId, pr.adapterEnabled ? pr.adapterType : "none", pr.adapterPort);
         activeId = pr.id;
     };
     hub.setActive({general.id, general.name, static_cast<uint8_t>(general.mode), 1});
@@ -220,18 +198,20 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     detector.start(profiles, [&](const std::string& id, int reason) {
         vs::Profile pr = profiles.get(id);
         hub.setActive({pr.id, pr.name, static_cast<uint8_t>(pr.mode), static_cast<uint8_t>(reason)});
+        activity.add(reason == 0 ? "Game detected: " + pr.name : reason == 2 ? "Game closed: back to General" : "Profile selected: " + pr.name);
     });
     auto saveActive = [&] {
         vs::Profile pr = profiles.get(activeId);
         pr.invertPitch = invertPitch; pr.rudderOnRightStick = rudderStick; pr.outputMode = outputMode;
         profiles.save(pr);
     };
+    auto reloadActive = [&] { applyProfile(profiles.get(activeId)); };
 
     vs::KeyMap keyMap;
     keyMap.load(ini);
     std::mutex keyMapMu;
 
-    // Virtual controller + keyboard, fed by an output loop at 250 Hz
+    // Virtual controller + keyboard, fed by an output loop at 250 Hz. Nothing else runs on this thread.
     vs::InputState state;
     vs::Gamepad pad;
     bool padOk = pad.connect(&state);   // game rumble flows back through `state` to the phone
@@ -262,49 +242,40 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
     WNDCLASSEXW wc{sizeof wc, CS_CLASSDC, wndProc, 0, 0, inst, appIcon,
                    nullptr, nullptr, nullptr, L"VirtualSteering", appIcon};
     RegisterClassExW(&wc);
-    HWND hwnd = CreateWindowW(wc.lpszClassName, L"Virtual Steering", WS_OVERLAPPEDWINDOW, 100, 60, 600, 860,
+    HWND hwnd = CreateWindowW(wc.lpszClassName, L"Virtual Steering Studio", WS_OVERLAPPEDWINDOW, 80, 50, 1240, 820,
                               nullptr, nullptr, inst, nullptr);
     if (!createDevice(hwnd)) {
         MessageBoxW(nullptr, L"Could not start Direct3D 11.", L"Virtual Steering", MB_ICONERROR);
         return 1;
     }
-    ShowWindow(hwnd, SW_SHOWDEFAULT);
-    UpdateWindow(hwnd);
+    BOOL dark = TRUE;   // dark title bar to match
+    using DwmSet = HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD);
+    if (HMODULE dwm = LoadLibraryW(L"dwmapi.dll"))
+        if (auto f = reinterpret_cast<DwmSet>(GetProcAddress(dwm, "DwmSetWindowAttribute"))) f(hwnd, 20, &dark, sizeof dark);
+    if (!startInTray) { ShowWindow(hwnd, SW_SHOWDEFAULT); UpdateWindow(hwnd); }
     addTrayIcon(hwnd, inst);
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;
-    ImFontConfig fc;
-    fc.SizePixels = 16;
-    static const ImWchar ranges[] = {0x0020, 0x00FF, 0x25CF, 0x25CF, 0};
-    io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", 18.0f, &fc, ranges) || io.Fonts->AddFontDefault(&fc);
-    ImGui::StyleColorsDark();
-    {   // same night-dashboard look as the phone app
-        ImGuiStyle& st = ImGui::GetStyle();
-        st.FrameRounding = 6; st.GrabRounding = 6; st.WindowPadding = ImVec2(14, 12);
-        ImVec4* c = st.Colors;
-        c[ImGuiCol_WindowBg] = ImVec4(0.04f, 0.06f, 0.18f, 1);
-        c[ImGuiCol_FrameBg] = ImVec4(0.09f, 0.12f, 0.32f, 1);
-        c[ImGuiCol_FrameBgHovered] = ImVec4(0.14f, 0.18f, 0.42f, 1);
-        c[ImGuiCol_Button] = ImVec4(0.11f, 0.14f, 0.36f, 1);
-        c[ImGuiCol_ButtonHovered] = ImVec4(0.30f, 0.24f, 0.70f, 1);
-        c[ImGuiCol_ButtonActive] = ImVec4(0.49f, 0.36f, 1.00f, 1);
-        c[ImGuiCol_Header] = ImVec4(0.18f, 0.16f, 0.45f, 1);
-        c[ImGuiCol_HeaderHovered] = ImVec4(0.30f, 0.24f, 0.70f, 1);
-        c[ImGuiCol_CheckMark] = ImVec4(0.24f, 0.90f, 1.00f, 1);
-        c[ImGuiCol_PlotHistogram] = ImVec4(0.24f, 0.90f, 1.00f, 1);
-        c[ImGuiCol_Separator] = ImVec4(0.56f, 0.55f, 1.00f, 0.35f);
-        c[ImGuiCol_Text] = ImVec4(0.93f, 0.94f, 1.00f, 1);
-        c[ImGuiCol_TableRowBgAlt] = ImVec4(0.09f, 0.12f, 0.30f, 0.5f);
-    }
+    static const ImWchar ranges[] = {0x0020, 0x00FF, 0x2022, 0x2022, 0x25CF, 0x25CF, 0};
+    ImFont* body = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", 17.0f, nullptr, ranges);
+    if (!body) io.Fonts->AddFontDefault();
+    ImFont* big = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\seguisb.ttf", 30.0f, nullptr, ranges);
+    ImFont* huge = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\seguisb.ttf", 76.0f, nullptr, ranges);
+    ImFont* smallFont = io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeui.ttf", 13.5f, nullptr, ranges);
+    vs::applyStudioTheme();
     ImGui_ImplWin32_Init(hwnd);
     ImGui_ImplDX11_Init(g_device, g_context);
 
     std::vector<std::string> ips = vs::localIPv4Addresses();
     int ipRefresh = 0;
-    const std::string host = vs::hostName();
+    vs::StudioContext studio{state, hub, profiles, detector, telemetry, ffb, pad, padOk,
+        {{"Wi-Fi", &udp}, {"Discovery", &disc}, {"USB (adb)", &adb}, {"USB link", &tcp}, {"Bluetooth", &bt}},
+        invertPitch, rudderStick, outputMode, keyMap, keyMapMu, ini, saveActive, reloadActive, vs::hostName(), &ips, activity,
+        big, huge, smallFont};
+    activity.add("Virtual Steering Studio started");
 
     bool done = false;
     while (!done) {
@@ -334,180 +305,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
         ImGui_ImplDX11_NewFrame();
         ImGui_ImplWin32_NewFrame();
         ImGui::NewFrame();
-        ImGui::SetNextWindowPos(ImVec2(0, 0));
-        ImGui::SetNextWindowSize(io.DisplaySize);
-        ImGui::Begin("main", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove);
-
-        // Virtual controller
-        ImGui::SeparatorText("Virtual Xbox 360 controller");
-        if (padOk) ImGui::TextColored(kGreen, "  ● Active: games see it as a normal Xbox controller");
-        else ImGui::TextColored(kRed, "  ● %s", pad.error().c_str());
-
-        // Profile
-        ImGui::SeparatorText("Profile");
-        {
-            auto list = profiles.list();
-            std::string pin = detector.pinned();
-            std::string preview = pin.empty() ? "Auto (detect game)" : profiles.get(pin).name;
-            ImGui::SetNextItemWidth(260);
-            if (ImGui::BeginCombo("##profile", preview.c_str())) {
-                if (ImGui::Selectable("Auto (detect game)", pin.empty())) detector.pin("");
-                for (auto& pr : list)
-                    if (ImGui::Selectable(pr.name.c_str(), pin == pr.id)) detector.pin(pr.id);
-                ImGui::EndCombo();
-            }
-            ImGui::SameLine();
-            ImGui::Text("Active: %s", act.name.c_str());
-            std::string exe = detector.detectedExe();
-            if (!exe.empty()) { ImGui::SameLine(); ImGui::TextDisabled("(%s running)", exe.c_str()); }
-            vs::PhoneInfo ph = hub.phone();
-            if (ph.v2) {
-                bool synced = ph.ackedId == act.id;
-                ImGui::TextColored(synced ? kGreen : kGrey, "  ● Phone %s", synced ? "is using this profile" : "switching profile...");
-            } else {
-                ImGui::TextDisabled("  Phone app 1.x: profile is PC-side only");
-            }
-            if (ImGui::SmallButton("Open profiles folder"))
-                ShellExecuteW(nullptr, L"open", profiles.folder().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-            for (auto& pb : profiles.problems()) ImGui::TextColored(kRed, "  %s", pb.c_str());
-        }
-
-        // Phone link
-        vs::Snapshot s = state.snapshot();
-        ImGui::SeparatorText("Phone");
-        if (s.live)
-        {
-            ImGui::TextColored(kGreen, "  ● Connected via %s (%s), %s mode, %.0f updates/s", vs::sourceName(s.source),
-                               s.peer.c_str(), s.packet.mode == 1 ? "plane" : "car", s.packetsPerSec);
-            vs::PhoneInfo ph = hub.phone();
-            float loss = state.lossPermille() / 10.0f;
-            bool unstable = loss > 2 || (ph.v2 && !ph.heartbeat);
-            ImGui::TextColored(unstable ? ImVec4(1, 0.6f, 0.2f, 1) : kGreen, "    %s · loss %.1f%%%s%s",
-                               unstable ? "Unstable" : "Healthy", loss,
-                               ph.v2 ? " · protocol v2 · app " : " · protocol v1", ph.v2 ? ph.appVersion.c_str() : "");
-        }
-        else
-            ImGui::TextColored(kGrey, "  ● Waiting for the phone app... (controls held at center)");
-
-        ImGui::SeparatorText("Connections");
-        statusLine("Wi-Fi", udp);
-        statusLine("Discovery", disc);
-        statusLine("USB", adb);
-        statusLine("USB link", tcp);
-        statusLine("Bluetooth", bt);
-        ImGui::Text("  This PC: %s", host.c_str());
-        for (auto& ip : ips) { ImGui::SameLine(); ImGui::TextColored(ImVec4(0.55f, 0.75f, 1, 1), " %s", ip.c_str()); }
-
-        // Live input
-        ImGui::SeparatorText("Live input");
-        const vs::Packet& p = s.packet;
-        bool plane = p.mode == 1;
-        centeredBar(plane ? "Roll" : "Steering", p.steer);
-        centeredBar("Pitch", p.pitch);
-        centeredBar("Rudder", p.rudder);
-        triggerBar(plane ? "Throttle" : "Gas", p.throttle);
-        triggerBar("Brake", p.brake);
-        const struct { const char* n; uint32_t b; } lamps[] = {
-            {"A", vs::BtnA}, {"B", vs::BtnB}, {"X", vs::BtnX}, {"Y", vs::BtnY}, {"LB", vs::BtnLB}, {"RB", vs::BtnRB},
-            {"Back", vs::BtnBack}, {"Start", vs::BtnStart}, {"Up", vs::BtnDUp}, {"Down", vs::BtnDDown},
-            {"Left", vs::BtnDLeft}, {"Right", vs::BtnDRight}, {"LS", vs::BtnLThumb}, {"RS", vs::BtnRThumb}};
-        for (int i = 0; i < 14; ++i) {
-            if (i % 7) ImGui::SameLine();
-            buttonLamp(lamps[i].n, p.buttons & lamps[i].b);
-        }
-
-        // Mapping
-        ImGui::SeparatorText("Mapping");
-        bool inv = invertPitch, rs = rudderStick;
-        bool changed = ImGui::Checkbox("Invert pitch", &inv);
-        ImGui::SameLine(200);
-        changed |= ImGui::Checkbox("Rudder on right stick (off = LB/RB)", &rs);
-        if (changed) {
-            invertPitch = inv;
-            rudderStick = rs;
-            saveActive();
-        }
-        ImGui::TextDisabled("Sticks: steer/roll = left X, pitch = left Y, rudder = right X. Gas = RT, brake = LT.");
-
-        // Rumble coming from the game
-        ImGui::SeparatorText("Rumble from game (sent to phone)");
-        triggerBar("Heavy", static_cast<uint16_t>(state.rumbleLarge() * 257));
-        triggerBar("Light", static_cast<uint16_t>(state.rumbleSmall() * 257));
-
-        // Output: controller, keyboard or both
-        ImGui::SeparatorText("Output to games");
-        int om = outputMode;
-        bool omChanged = ImGui::RadioButton("Xbox controller", &om, 0);
-        ImGui::SameLine(); omChanged |= ImGui::RadioButton("Keyboard", &om, 1);
-        ImGui::SameLine(); omChanged |= ImGui::RadioButton("Both", &om, 2);
-        if (omChanged) {
-            outputMode = om;
-            saveActive();
-        }
-        ImGui::TextDisabled("Keyboard = for games without controller support. Keys go to the game window in front.");
-
-        if (om != 0 && ImGui::CollapsingHeader("Keyboard keys", ImGuiTreeNodeFlags_DefaultOpen)) {
-            static int editMode = 0;           // 0 car, 1 plane
-            static int binding = -1;           // action waiting for a key press
-            static bool waitRelease = false;   // ignore keys already held when binding started
-            ImGui::RadioButton("Car keys", &editMode, 0); ImGui::SameLine();
-            ImGui::RadioButton("Plane keys", &editMode, 1); ImGui::SameLine(0, 30);
-            if (ImGui::SmallButton("Reset to defaults")) {
-                std::lock_guard lock(keyMapMu);
-                vs::KeyMap d; d.setDefaults();
-                for (int a = 0; a < vs::kKeyActionCount; ++a) keyMap.vk[editMode][a] = d.vk[editMode][a];
-                keyMap.save(ini);
-                binding = -1;
-            }
-            ImGui::TextDisabled("Click a key box, then press the key. Analog inputs pulse the key (40%% steer = held 40%% of the time).");
-
-            // Capture the next key press for the action being bound (mouse buttons excluded).
-            if (binding >= 0) {
-                bool any = false;
-                int pressed = 0;
-                for (int vk = 0x08; vk <= 0xFE; ++vk) {
-                    if (GetAsyncKeyState(vk) & 0x8000) {
-                        any = true;
-                        // skip generic Shift/Ctrl/Alt in favour of the left/right specific codes
-                        if (vk != VK_SHIFT && vk != VK_CONTROL && vk != VK_MENU && !pressed) pressed = vk;
-                    }
-                }
-                if (waitRelease) { if (!any) waitRelease = false; }
-                else if (pressed) {
-                    std::lock_guard lock(keyMapMu);
-                    keyMap.vk[editMode][binding] = static_cast<uint16_t>(pressed);
-                    keyMap.save(ini);
-                    binding = -1;
-                }
-            }
-
-            if (ImGui::BeginTable("keys", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
-                for (int a = 0; a < vs::kKeyActionCount; ++a) {
-                    ImGui::TableNextRow();
-                    ImGui::TableNextColumn();
-                    ImGui::TextUnformatted(vs::actionName(editMode, a));
-                    ImGui::TableNextColumn();
-                    ImGui::PushID(a);
-                    uint16_t vk;
-                    { std::lock_guard lock(keyMapMu); vk = keyMap.vk[editMode][a]; }
-                    std::string label = binding == a ? "press a key..." : vs::keyName(vk);
-                    if (ImGui::Button(label.c_str(), ImVec2(160, 0))) { binding = a; waitRelease = true; }
-                    ImGui::SameLine();
-                    if (ImGui::SmallButton("clear")) {
-                        std::lock_guard lock(keyMapMu);
-                        keyMap.vk[editMode][a] = 0;
-                        keyMap.save(ini);
-                        if (binding == a) binding = -1;
-                    }
-                    ImGui::PopID();
-                }
-                ImGui::EndTable();
-            }
-        }
-
-        ImGui::End();
+        vs::drawStudio(studio);
         ImGui::Render();
-        const float clear[4] = {0.08f, 0.08f, 0.09f, 1};
+        const float clear[4] = {0.027f, 0.039f, 0.063f, 1};
         g_context->OMSetRenderTargets(1, &g_rtv, nullptr);
         g_context->ClearRenderTargetView(g_rtv, clear);
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
@@ -516,6 +316,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
 
     for (vs::Worker* w : std::initializer_list<vs::Worker*>{&udp, &tcp, &bt, &disc, &adb}) w->stop();
     detector.stop();
+    telemetry.stop();
     quit = true;
     output.join();
 

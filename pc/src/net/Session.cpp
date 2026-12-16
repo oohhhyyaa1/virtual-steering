@@ -39,11 +39,12 @@ void Hub::onAck(Source src, const std::string& id, uint8_t result) {
     phone_.ackResult = result;
 }
 
-void Hub::onHeartbeat(Source src, uint16_t rx, uint16_t loss) {
+void Hub::onHeartbeat(Source src, uint16_t rx, uint16_t loss, int pingMs) {
     std::lock_guard lock(mu_);
     if (phone_.source != src) return;
     phone_.phoneRxRate = rx;
     phone_.phoneLossPermille = loss;
+    phone_.pingMs = pingMs;
     lastHb_ = Clock::now();
 }
 
@@ -91,7 +92,9 @@ void Session::onMessage(const v2::Message& m) {
     case v2::Heartbeat: {
         r.u32();
         uint16_t rx = r.u16(), loss = r.u16();
-        if (r.ok()) hub_.onHeartbeat(src_, rx, loss);
+        if (!r.ok()) return;
+        uint16_t ping = r.u16();   // optional: phones from 2.0 add their measured ping
+        hub_.onHeartbeat(src_, rx, loss, r.ok() && ping != 0xFFFF ? ping : -1);
         break;
     }
     default: break;   // unknown types are ignored (forward compatibility)
@@ -114,9 +117,14 @@ void Session::outgoing(std::vector<std::vector<uint8_t>>& out) {
         if (state_.feedback(src_, fb)) {
             nextFeedback_ = now + std::chrono::milliseconds(fb2 ? 10 : 40);
             if (fb2) {
-                int mixed = fb.largeMotor > fb.smallMotor * 7 / 10 ? fb.largeMotor : fb.smallMotor * 7 / 10;
+                // Native rumble + telemetry effects, mixed on the PC (Force Feedback 2.0).
+                TelemetryFrame t;
+                bool haveT = hub_.telemetry && hub_.telemetry->latest(t, 500);
+                uint8_t pattern = 0;
+                int mixed = hub_.ffb ? hub_.ffb->mix(fb.largeMotor, fb.smallMotor, haveT ? &t : nullptr, pattern)
+                                     : (fb.largeMotor > fb.smallMotor * 7 / 10 ? fb.largeMotor : fb.smallMotor * 7 / 10);
                 v2::Writer w;
-                w.u16(fb.echoSeq).u8(fb.largeMotor).u8(fb.smallMotor).u8(static_cast<uint8_t>(mixed)).u8(0).u16(160);
+                w.u16(fb.echoSeq).u8(fb.largeMotor).u8(fb.smallMotor).u8(static_cast<uint8_t>(mixed)).u8(pattern).u16(160);
                 out.push_back(v2::frame(v2::Feedback2, seq_++, w.bytes()));
             } else {
                 const auto* b = reinterpret_cast<const uint8_t*>(&fb);
@@ -132,6 +140,22 @@ void Session::outgoing(std::vector<std::vector<uint8_t>>& out) {
         v2::Writer w;
         w.u32(static_cast<uint32_t>(up)).u16(static_cast<uint16_t>(state_.rate())).u16(state_.lossPermille());
         out.push_back(v2::frame(v2::Heartbeat, seq_++, w.bytes()));
+    }
+
+    // Game telemetry for the phone dashboard, up to 30 Hz, only while a game adapter is delivering data.
+    if ((caps_ & v2::CapTelemetry) && hub_.telemetry && now >= nextTelemetry_) {
+        TelemetryFrame t;
+        if (hub_.telemetry->latest(t, 1000)) {
+            nextTelemetry_ = now + std::chrono::milliseconds(33);
+            v2::Writer w;
+            w.u32(t.valid & 0xFFFF).u32(static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(now - start_).count()))
+             .u8(t.gameId).u8(t.sessionState).f32(t.speedMps).f32(t.rpm).f32(t.maxRpm).u8(static_cast<uint8_t>(t.gear))
+             .f32(t.fuelL).f32(t.fuelCapL).f32(t.engineTempC).f32(t.oilTempC);
+            for (float v : t.tyreTempC) w.f32(v);
+            w.u16(t.lap).u32(t.lapMs).u32(t.lastLapMs).u32(t.bestLapMs).u8(t.position).u8(t.flags)
+             .f32(t.throttle).f32(t.brake).f32(t.steer);
+            out.push_back(v2::frame(v2::Telemetry, seq_++, w.bytes()));
+        } else nextTelemetry_ = now + std::chrono::milliseconds(250);
     }
 
     if (caps_ & v2::CapProfile) {

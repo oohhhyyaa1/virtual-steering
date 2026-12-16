@@ -1,9 +1,12 @@
 #include "studio/Studio.h"
 
+#include <imgui_internal.h>
+
 #include <windows.h>
 #include <shellapi.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <ctime>
@@ -94,7 +97,7 @@ int g_histPos = 0;
 auto g_connectedAt = std::chrono::steady_clock::now();
 bool g_wasLive = false;
 
-ImFont* g_big = nullptr; ImFont* g_huge = nullptr; ImFont* g_small = nullptr;
+ImFont* g_big = nullptr; ImFont* g_huge = nullptr; ImFont* g_small = nullptr; ImFont* g_title = nullptr;
 
 // ---------- small widgets ----------
 void label(const char* t) {
@@ -123,7 +126,7 @@ bool beginPanel(const char* id, ImVec2 size, const char* title = nullptr) {
     dl->AddLine(ImVec2(a.x + r, a.y + 0.5f), ImVec2(b.x - r, a.y + 0.5f), IM_COL32(150, 190, 240, 40), 1.f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16, 14));
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
-    bool open = ImGui::BeginChild(id, size, ImGuiChildFlags_AlwaysUseWindowPadding);
+    bool open = ImGui::BeginChild(id, size, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();
     if (title) { sectionTitle(title); ImGui::Spacing(); }
@@ -242,6 +245,116 @@ struct Live {
     AdapterInfo ai;
 };
 
+// ---------- premium widgets (dark dashboard style) ----------
+// iOS-style switch; same signature as ImGui::Checkbox.
+bool toggle(const char* lbl, bool* v) {
+    ImGui::PushID(lbl);
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    float h = 22, w = 40;
+    bool changed = ImGui::InvisibleButton("##t", ImVec2(w, h));
+    if (changed) *v = !*v;
+    ImGuiStorage* st = ImGui::GetStateStorage();
+    ImGuiID id = ImGui::GetID("anim");
+    float t = st->GetFloat(id, *v ? 1.f : 0.f);
+    t += ((*v ? 1.f : 0.f) - t) * std::min(1.f, ImGui::GetIO().DeltaTime * 14.f);
+    st->SetFloat(id, t);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImVec4 on(0.08f, 0.72f, 0.52f, 1), off(0.22f, 0.26f, 0.32f, 1);
+    ImVec4 bg(off.x + (on.x - off.x) * t, off.y + (on.y - off.y) * t, off.z + (on.z - off.z) * t, 1);
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), u32(bg), h / 2);
+    float kx = p.x + h / 2 + t * (w - h);
+    dl->AddCircleFilled(ImVec2(kx, p.y + h / 2 + 1), h / 2 - 3, IM_COL32(0, 0, 0, 60));
+    dl->AddCircleFilled(ImVec2(kx, p.y + h / 2), h / 2 - 3, IM_COL32(255, 255, 255, 255));
+    const char* end = ImGui::FindRenderedTextEnd(lbl);
+    if (end != lbl) {
+        ImGui::SameLine(0, 10);
+        ImGui::SetCursorPosY(ImGui::GetCursorPosY() + (h - ImGui::GetTextLineHeight()) / 2);
+        ImGui::TextUnformatted(lbl, end);
+    }
+    ImGui::PopID();
+    return changed;
+}
+
+// Card title in semibold, optional dim subtitle.
+void cardTitle(const char* title, const char* sub = nullptr) {
+    if (g_title) ImGui::PushFont(g_title);
+    ImGui::TextUnformatted(title);
+    if (g_title) ImGui::PopFont();
+    if (sub) label(sub);
+}
+
+// Status line: colored dot + text, like "Optimal".
+void statusLine(const ImVec4& c, const char* text, const char* sub = nullptr) {
+    dot(c, 5);
+    ImGui::BeginGroup();
+    ImGui::TextColored(col::text, "%s", text);
+    if (sub) label(sub);
+    ImGui::EndGroup();
+}
+
+// Pill button with a chevron.
+bool pillButton(const char* lbl, float w = 0) {
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 10);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(16, 9));
+    ImVec2 ts = ImGui::CalcTextSize(lbl, nullptr, true);
+    float bw = w > 0 ? w : ts.x + 32 + 18;
+    ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, ImVec2(w > 0 ? 0.5f : 0.f, 0.5f));
+    bool r = ImGui::Button(lbl, ImVec2(bw, 0));
+    ImGui::PopStyleVar(3);
+    ImVec2 mx = ImGui::GetItemRectMax(), mn = ImGui::GetItemRectMin();
+    float cx = mx.x - 18, cy = (mn.y + mx.y) / 2;
+    ImGui::GetWindowDrawList()->AddPolyline(std::array<ImVec2, 3>{ImVec2(cx - 3, cy - 5), ImVec2(cx + 2, cy), ImVec2(cx - 3, cy + 5)}.data(),
+                                            3, u32(col::text, 0.8f), 0, 1.6f);
+    return r;
+}
+
+// Ring gauge: 270 deg track, value arc with a soft glow, centered value text.
+void ringGauge(ImVec2 c, float r, float frac, const ImVec4& color, const char* value, const char* unit) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float a0 = IM_PI * 0.75f, a1 = IM_PI * 2.25f;
+    dl->PathArcTo(c, r, a0, a1, 48); dl->PathStroke(IM_COL32(255, 255, 255, 22), 0, 6);
+    frac = std::clamp(frac, 0.f, 1.f);
+    if (frac > 0.005f) {
+        float ae = a0 + (a1 - a0) * frac;
+        dl->PathArcTo(c, r, a0, ae, 48); dl->PathStroke(u32(color, 0.18f), 0, 12);
+        dl->PathArcTo(c, r, a0, ae, 48); dl->PathStroke(u32(color), 0, 5);
+        dl->AddCircleFilled(ImVec2(c.x + std::cos(ae) * r, c.y + std::sin(ae) * r), 3.5f, IM_COL32(255, 255, 255, 230));
+    }
+    if (g_title) ImGui::PushFont(g_title);
+    ImVec2 vs = ImGui::CalcTextSize(value);
+    dl->AddText(ImVec2(c.x - vs.x / 2, c.y - vs.y / 2 - 6), u32(col::text), value);
+    if (g_title) ImGui::PopFont();
+    if (g_small) ImGui::PushFont(g_small);
+    ImVec2 us = ImGui::CalcTextSize(unit);
+    dl->AddText(ImVec2(c.x - us.x / 2, c.y + vs.y / 2 - 6), u32(col::dim), unit);
+    if (g_small) ImGui::PopFont();
+}
+
+// "Utilization 87%" style bar row.
+void meterRow(const char* name, float v, const ImVec4& c) {
+    float w = ImGui::GetContentRegionAvail().x;
+    char pct[16]; snprintf(pct, sizeof pct, "%d%%", int(std::round(std::clamp(v, 0.f, 1.f) * 100)));
+    label(name); ImGui::SameLine(w - ImGui::CalcTextSize(pct).x);
+    ImGui::TextColored(col::text, "%s", pct);
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + 4), IM_COL32(255, 255, 255, 25), 2);
+    dl->AddRectFilled(p, ImVec2(p.x + w * std::clamp(v, 0.f, 1.f), p.y + 4), u32(c), 2);
+    ImGui::Dummy(ImVec2(w, 10));
+}
+
+// Decorative wireframe: nested rotated squares fading out (hero card art).
+void wireArt(ImVec2 c, float size, float t) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    for (int i = 0; i < 14; ++i) {
+        float a = t * 0.15f + i * 0.11f, s = size * (0.35f + i * 0.05f);
+        ImVec2 pts[4];
+        for (int k = 0; k < 4; ++k) pts[k] = ImVec2(c.x + std::cos(a + k * IM_PI / 2) * s, c.y + std::sin(a + k * IM_PI / 2) * s);
+        int alpha = 10 + (14 - i) * 3;
+        dl->AddPolyline(pts, 4, IM_COL32(120, 110, 255, alpha), ImDrawFlags_Closed, 1.f);
+    }
+}
+
 // ---------- sidebar ----------
 void sidebar(StudioContext& c, const Live& L, float h) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, col::bg2);
@@ -250,14 +363,21 @@ void sidebar(StudioContext& c, const Live& L, float h) {
     ImGui::PopStyleVar();
     // wordmark
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    ImVec2 p = ImGui::GetCursorScreenPos();
-    dl->AddRectFilled(p, ImVec2(p.x + 4, p.y + 38), u32(col::blue));
-    ImGui::SetCursorScreenPos(ImVec2(p.x + 14, p.y));
-    ImGui::BeginGroup();
-    ImGui::TextColored(col::text, "VIRTUAL STEERING");
-    label("STUDIO 2.0");
-    ImGui::EndGroup();
-    ImGui::Dummy(ImVec2(0, 18));
+    {
+        if (g_title) ImGui::PushFont(g_title);
+        ImGui::TextColored(col::text, "VIRTUAL STEERING");
+        if (g_title) ImGui::PopFont();
+        ImVec2 p = ImGui::GetCursorScreenPos();
+        if (g_small) ImGui::PushFont(g_small);
+        ImVec2 ts = ImGui::CalcTextSize("STUDIO 2.0");
+        dl->AddRectFilled(p, ImVec2(p.x + ts.x + 14, p.y + ts.y + 6), IM_COL32(0, 213, 255, 30), 6);
+        dl->AddText(ImVec2(p.x + 7, p.y + 3), u32(col::cyan), "STUDIO 2.0");
+        if (g_small) ImGui::PopFont();
+        ImGui::Dummy(ImVec2(ts.x + 14, ts.y + 6));
+    }
+    ImGui::Dummy(ImVec2(0, 14));
+    label("MAIN");
+    ImGui::Dummy(ImVec2(0, 2));
 
     // Selection pill glides to the chosen page (eased each frame).
     static float pillY = -1;
@@ -267,32 +387,52 @@ void sidebar(StudioContext& c, const Live& L, float h) {
     if (pillY < 0) pillY = targetY;
     pillY += (targetY - pillY) * std::min(1.f, ImGui::GetIO().DeltaTime * 16.f);
     float sw = ImGui::GetContentRegionAvail().x;
-    dl->AddRectFilled(ImVec2(top.x - 4, pillY), ImVec2(top.x + sw + 4, pillY + rowH), IM_COL32(36, 168, 255, 34), 9);
-    dl->AddRectFilled(ImVec2(top.x - 4, pillY + 9), ImVec2(top.x - 1, pillY + rowH - 9), u32(col::cyan), 2);
+    dl->AddRectFilled(ImVec2(top.x - 4, pillY), ImVec2(top.x + sw + 4, pillY + rowH), IM_COL32(8, 190, 140, 26), 10);
+    dl->AddRect(ImVec2(top.x - 4, pillY), ImVec2(top.x + sw + 4, pillY + rowH), IM_COL32(8, 190, 140, 110), 10, 0, 1.f);
     for (int i = 0; i < PCount; ++i) {
         bool sel = g_page == i;
         ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0, 0, 0, 0));
-        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(1, 1, 1, 0.04f));
-        ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(1, 1, 1, 0.06f));
+        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0, 0, 0, 0));
         ImGui::PushStyleColor(ImGuiCol_Text, sel ? col::text : col::dim);
         ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 9);
         ImGui::SetCursorScreenPos(ImVec2(top.x + 10, top.y + i * (rowH + gap)));
         if (ImGui::Selectable(kPageNames[i], sel, 0, ImVec2(sw - 10, rowH))) g_page = i;
+        if (ImGui::IsItemHovered() && !sel) {
+            float y = top.y + i * (rowH + gap);
+            dl->AddRectFilled(ImVec2(top.x - 4, y), ImVec2(top.x + sw + 4, y + rowH), IM_COL32(255, 255, 255, 10), 10);
+        }
         ImGui::PopStyleVar();
         ImGui::PopStyleColor(4);
     }
 
-    // connection footer
-    ImGui::SetCursorPosY(h - 110);
-    ImGui::Separator();
-    ImGui::Spacing();
+    // connection + help card
+    ImGui::SetCursorPosY(h - 232);
     if (L.s.live) {
-        dot(col::green); ImGui::TextColored(col::green, "CONNECTED");
-        ImGui::TextColored(col::text, "%s", L.phone.v2 && !L.phone.deviceName.empty() ? L.phone.deviceName.c_str() : "Phone");
-        label((std::string(sourceName(L.s.source)) + (L.phone.pingMs >= 0 ? "  ·  " + std::to_string(L.phone.pingMs) + " ms" : "")).c_str());
-    } else {
-        dot(col::dim); ImGui::TextColored(col::dim, "WAITING FOR PHONE");
-        label("Open the app and tap Connect");
+        statusLine(col::green, "Phone connected",
+                   (std::string(sourceName(L.s.source)) + (L.phone.pingMs >= 0 ? "  ·  " + std::to_string(L.phone.pingMs) + " ms" : "")).c_str());
+    } else statusLine(col::dim, "Waiting for phone", "Open the app and tap Connect");
+    ImGui::Dummy(ImVec2(0, 10));
+    {
+        ImVec2 a = ImGui::GetCursorScreenPos();
+        float w = ImGui::GetContentRegionAvail().x;
+        ImVec2 b(a.x + w, a.y + 128);
+        dl->AddRectFilled(a, b, IM_COL32(18, 26, 38, 255), 12);
+        dl->AddRect(a, b, IM_COL32(8, 190, 140, 70), 12, 0, 1.f);
+        ImGui::SetCursorScreenPos(ImVec2(a.x + 14, a.y + 12));
+        ImGui::BeginGroup();
+        ImGui::TextColored(col::text, "Need help?");
+        label("Setup steps and live checks");
+        ImGui::Dummy(ImVec2(0, 4));
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.05f, 0.62f, 0.45f, 1));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.07f, 0.72f, 0.53f, 1));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.04f, 0.52f, 0.38f, 1));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 10);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10, 9));
+        if (ImGui::Button("Open diagnostics", ImVec2(w - 28, 0))) g_page = PDiagnostics;
+        ImGui::PopStyleVar(2);
+        ImGui::PopStyleColor(3);
+        ImGui::EndGroup();
     }
     ImGui::EndChild();
     ImGui::PopStyleColor();
@@ -339,10 +479,12 @@ void stepBadge(int n, bool done) {
 
 // First-run guide shown on Overview until a phone connects.
 void getStarted(StudioContext& c, float W, float h) {
-    beginPanel("start", ImVec2(W, h), "GET STARTED  -  3 STEPS, ABOUT 2 MINUTES");
-    float cw = (W - 28 - 2 * 16) / 3;
+    beginPanel("start", ImVec2(W, h));
+    cardTitle("Get started", "3 steps, about 2 minutes");
+    ImGui::Dummy(ImVec2(0, 8));
+    float cw = (W - 32 - 2 * 16) / 3;
     auto column = [&](const char* id, int n, bool done, const char* title, auto body) {
-        ImGui::BeginChild(id, ImVec2(cw, h - 52), 0, ImGuiWindowFlags_NoScrollbar);
+        ImGui::BeginChild(id, ImVec2(cw, h - 90), 0, ImGuiWindowFlags_NoScrollbar);
         stepBadge(n, done);
         ImGui::BeginGroup();
         ImGui::TextUnformatted(title);
@@ -373,7 +515,7 @@ void getStarted(StudioContext& c, float W, float h) {
         ImGui::TextColored(col::blue, "Wi-Fi (easiest)"); 
         ImGui::TextWrapped("Same Wi-Fi as this PC, open the phone app and tap Find my PC. It connects by itself.");
         if (!c.ips->empty()) { label("This PC's address:"); ImGui::SameLine(); ImGui::TextColored(col::text, "%s", c.ips->front().c_str()); }
-        if (ImGui::SmallButton("Not found? Allow through firewall")) allowFirewall();
+        if (ImGui::SmallButton("Allow through firewall")) allowFirewall();
         ImGui::Spacing();
         ImGui::TextColored(col::blue, "USB / Bluetooth");
         label("USB: turn on USB debugging, plug in, tap USB. Bluetooth: pair the phone in Windows first.");
@@ -383,87 +525,118 @@ void getStarted(StudioContext& c, float W, float h) {
 }
 
 void pageOverview(StudioContext& c, const Live& L) {
-    pageHeader("Overview", "Everything about the current session at a glance");
+    label("VIRTUAL STEERING STUDIO");
+    if (g_big) ImGui::PushFont(g_big);
+    ImGui::TextUnformatted("Home");
+    if (g_big) ImGui::PopFont();
+    ImGui::Dummy(ImVec2(0, 6));
     float W = ImGui::GetContentRegionAvail().x;
-    float tw = (W - 4 * 10) / 5;
+    const float gap = 14, rowH = 250;
+    float heroW = std::floor(W * 0.36f), rest = W - heroW - gap, cw = (rest - gap) / 2, ch = (rowH - gap) / 2;
+    bool live = L.s.live;
+    std::string game = c.detector.detectedExe().empty() ? "" : L.act.name;
 
-    auto statTile = [&](const char* id, const char* cap, const std::string& v, const ImVec4& color) {
-        beginPanel(id, ImVec2(tw, 86));
-        tile(cap, v.c_str(), color, tw);
-        endPanel();
-    };
-    auto up = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - g_connectedAt).count();
-    char upb[32]; snprintf(upb, sizeof upb, "%02lld:%02lld:%02lld", up / 3600, (up / 60) % 60, up % 60);
-    statTile("t1", "DEVICE STATUS", L.s.live ? "Connected" : "Waiting", L.s.live ? col::green : col::dim);
-    ImGui::SameLine(); statTile("t2", "TRANSPORT", L.s.live ? sourceName(L.s.source) : "-", col::text);
-    char rate[32]; snprintf(rate, sizeof rate, "%.0f Hz", L.s.packetsPerSec);
-    ImGui::SameLine(); statTile("t3", "INPUT RATE", L.s.live ? rate : "-", col::text);
-    ImGui::SameLine(); statTile("t4", "LATENCY", L.s.live && L.phone.pingMs >= 0 ? std::to_string(L.phone.pingMs) + " ms" : "-",
-                                L.phone.pingMs > 80 ? col::orange : col::text);
-    ImGui::SameLine(); statTile("t5", "UPTIME", L.s.live ? upb : "-", col::text);
+    // hero
+    ImVec2 heroPos = ImGui::GetCursorScreenPos();
+    beginPanel("hero", ImVec2(heroW, rowH));
+    wireArt(ImVec2(heroPos.x + heroW * 0.80f, heroPos.y + rowH * 0.46f), rowH * 0.42f, (float)ImGui::GetTime());
+    label(live ? "You're connected" : "Welcome back");
+    if (g_big) ImGui::PushFont(g_big);
+    ImGui::TextUnformatted(live ? "Ready to drive" : "Let's connect");
+    if (g_big) ImGui::PopFont();
+    ImGui::Dummy(ImVec2(0, 6));
+    statusLine(c.padOk ? col::green : col::red, "Controller driver", c.padOk ? "Xbox 360 pad active" : "ViGEmBus missing");
+    statusLine(live ? col::green : col::orange, "Phone", live ? sourceName(L.s.source) : "Not connected yet");
+    statusLine(game.empty() ? col::dim : col::green, "Game", game.empty() ? "None detected" : game.c_str());
+    ImGui::SetCursorPos(ImVec2(heroW - 150, rowH - 54));
+    if (pillButton(live ? "Diagnostics" : "Setup help", 0)) g_page = live ? PDiagnostics : PSettings;
+    endPanel();
+    ImGui::SameLine(0, gap);
 
-    // session strip
-    beginPanel("session", ImVec2(W, 70));
-    ImGui::Columns(4, nullptr, false);
-    label("ACTIVE GAME"); ImGui::Text("%s", c.detector.detectedExe().empty() ? "No game detected" : L.act.name.c_str());
-    ImGui::NextColumn(); label("PROFILE"); ImGui::Text("%s%s", L.act.name.c_str(), c.detector.pinned().empty() ? "  (auto)" : "  (manual)");
-    ImGui::NextColumn(); label("VIRTUAL CONTROLLER");
-    if (c.padOk) ImGui::TextColored(col::green, "Xbox 360 pad active");
-    else {
-        ImGui::TextColored(col::red, "Not available");
-        if (ImGui::SmallButton("Get the ViGEmBus driver"))
-            ShellExecuteW(nullptr, L"open", L"https://github.com/nefarius/ViGEmBus/releases", nullptr, nullptr, SW_SHOWNORMAL);
-    }
-    ImGui::NextColumn(); label("PROTOCOL"); ImGui::Text("%s", !L.s.live ? "-" : L.phone.v2 ? "v2 (app 2.0)" : "v1 (older app)");
-    ImGui::Columns(1);
+    ImGui::BeginGroup();
+    char buf[32];
+    // latency
+    ImVec2 q = ImGui::GetCursorScreenPos();
+    beginPanel("lat", ImVec2(cw, ch));
+    cardTitle("Latency", live ? sourceName(L.s.source) : "No phone");
+    ImGui::Dummy(ImVec2(0, 2));
+    bool pingOk = L.phone.pingMs >= 0 && L.phone.pingMs < 40;
+    statusLine(!live ? col::dim : pingOk ? col::green : col::orange, !live ? "Idle" : pingOk ? "Optimal" : "High");
+    snprintf(buf, sizeof buf, "%d", live && L.phone.pingMs >= 0 ? L.phone.pingMs : 0);
+    ringGauge(ImVec2(q.x + cw - 64, q.y + ch / 2 + 4), 40, live && L.phone.pingMs >= 0 ? L.phone.pingMs / 100.f : 0, pingOk ? col::cyan : col::orange, live ? buf : "-", "ms");
+    endPanel();
+    ImGui::SameLine(0, gap);
+    q = ImGui::GetCursorScreenPos();
+    beginPanel("rate", ImVec2(cw, ch));
+    cardTitle("Input rate", "Updates from the phone");
+    ImGui::Dummy(ImVec2(0, 2));
+    statusLine(!live ? col::dim : L.s.packetsPerSec > 60 ? col::green : col::orange, !live ? "Idle" : L.s.packetsPerSec > 60 ? "Smooth" : "Low");
+    snprintf(buf, sizeof buf, "%.0f", live ? L.s.packetsPerSec : 0.0);
+    ringGauge(ImVec2(q.x + cw - 64, q.y + ch / 2 + 4), 40, live ? (float)L.s.packetsPerSec / 240.f : 0, col::cyan, live ? buf : "-", "Hz");
     endPanel();
 
-    const Packet& p = L.s.packet;
-    float h = 250;
-    if (!L.s.live) { getStarted(c, W, 312); goto bottom; }
+    const Packet& pk = L.s.packet;
+    beginPanel("steer2", ImVec2(cw, ch));
+    cardTitle(pk.mode == 1 ? "Yoke" : "Steering");
+    ImGui::Dummy(ImVec2(0, 14));
     {
-    beginPanel("steer", ImVec2(230, h), p.mode == 1 ? "ROLL INPUT" : "STEERING INPUT");
-    steerGauge(p.steer / 32767.f, 80);
-    endPanel();
-    ImGui::SameLine();
-    beginPanel("pedals", ImVec2(200, h), "PEDALS");
-    vbar(p.mode == 1 ? "THROTTLE" : "GAS", p.throttle / 65535.f, col::green, 50, 150);
-    ImGui::SameLine(0, 30);
-    vbar("BRAKE", p.brake / 65535.f, col::red, 50, 150);
-    endPanel();
-    ImGui::SameLine();
-    beginPanel("buttons", ImVec2(W - 230 - 200 - 20, h), "BUTTONS");
-    buttonLamps(p.buttons);
-    ImGui::Spacing();
-    label("FORCE FEEDBACK OUTPUT");
-    hbar(c.ffb.mixedLevel(), col::cyan, ImGui::GetContentRegionAvail().x, 12);
-    endPanel();
+        float sv = live ? pk.steer / 32767.f : 0;
+        char sb[16]; snprintf(sb, sizeof sb, "%+d%%", int(std::round(sv * 100)));
+        float w = ImGui::GetContentRegionAvail().x;
+        label("Left"); ImGui::SameLine(w / 2 - ImGui::CalcTextSize(sb).x / 2); ImGui::TextColored(col::text, "%s", sb);
+        ImGui::SameLine(w - ImGui::CalcTextSize("Right").x); label("Right");
+        hbar(sv, col::cyan, w, 6, true);
     }
-bottom:
-    float bw = (W - 20) / 3;
-    beginPanel("activity", ImVec2(bw, std::max(150.f, ImGui::GetContentRegionAvail().y - 6)), "RECENT ACTIVITY");
+    endPanel();
+    ImGui::SameLine(0, gap);
+    beginPanel("ped2", ImVec2(cw, ch));
+    cardTitle("Pedals");
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(12, 5));
+    meterRow(pk.mode == 1 ? "Throttle" : "Gas", live ? pk.throttle / 65535.f : 0, col::green);
+    meterRow("Brake", live ? pk.brake / 65535.f : 0, col::red);
+    ImGui::PopStyleVar();
+    endPanel();
+    ImGui::EndGroup();
+    ImGui::Dummy(ImVec2(0, gap - 10));
+
+    float H = std::max(200.f, ImGui::GetContentRegionAvail().y - 4);
+    float leftW = std::floor(W * 0.64f), rightW = W - leftW - gap;
+    if (!live) getStarted(c, leftW, H);
+    else {
+        beginPanel("liveIn", ImVec2(leftW, H));
+        cardTitle("Live input", "What the game receives right now");
+        ImGui::Dummy(ImVec2(0, 6));
+        ImGui::BeginGroup(); steerGauge(pk.steer / 32767.f, 78); ImGui::EndGroup();
+        ImGui::SameLine(0, 30);
+        ImGui::BeginGroup(); buttonLamps(pk.buttons); ImGui::EndGroup();
+        endPanel();
+    }
+    ImGui::SameLine(0, gap);
+    beginPanel("session", ImVec2(rightW, H));
+    cardTitle("Session", nullptr);
+    ImGui::Dummy(ImVec2(0, 4));
+    sectionTitle("PROFILE");
+    ImGui::Text("%s", L.act.name.c_str()); ImGui::SameLine(); label(c.detector.pinned().empty() ? "auto" : "manual");
+    sectionTitle("PROTOCOL");
+    ImGui::Text("%s", !live ? "-" : L.phone.v2 ? "v2 (app 2.0)" : "v1 (older app)");
+    sectionTitle("TELEMETRY");
+    statusLine(L.ai.receiving ? col::green : (L.ai.type == "none" ? col::dim : col::orange), adapterDisplayName(L.ai.type), L.ai.state.c_str());
+    ImGui::Dummy(ImVec2(0, 6));
+    meterRow("Rumble to phone", c.ffb.mixedLevel(), ImVec4(0.55f, 0.45f, 1, 1));
+    sectionTitle("RECENT ACTIVITY");
+    int n = 0;
     for (auto& [text, when] : c.log.items()) {
+        if (++n > 3) break;
         std::time_t tt = std::chrono::system_clock::to_time_t(when);
         std::tm tm{}; localtime_s(&tm, &tt);
-        char tb[16]; strftime(tb, sizeof tb, "%H:%M:%S", &tm);
+        char tb[16]; strftime(tb, sizeof tb, "%H:%M", &tm);
         ImGui::TextColored(col::dim, "%s", tb); ImGui::SameLine(); ImGui::TextWrapped("%s", text.c_str());
     }
-    endPanel();
-    ImGui::SameLine();
-    beginPanel("tstat", ImVec2(bw, std::max(150.f, ImGui::GetContentRegionAvail().y - 6)), "TELEMETRY STATUS");
-    ImGui::Text("%s", adapterDisplayName(L.ai.type));
-    dot(L.ai.receiving ? col::green : (L.ai.type == "none" ? col::dim : col::orange));
-    ImGui::TextWrapped("%s", L.ai.state.c_str());
-    if (L.ai.receiving) ImGui::TextColored(col::dim, "%.0f updates/s", L.ai.rateHz);
-    endPanel();
-    ImGui::SameLine();
-    beginPanel("quick", ImVec2(bw, std::max(150.f, ImGui::GetContentRegionAvail().y - 6)), "QUICK ACTIONS");
-    float qw = ImGui::GetContentRegionAvail().x;
-    if (ImGui::Button("Test force feedback", ImVec2(qw, 0))) c.ffb.test(FxCollision);
-    if (ImGui::Button("Open diagnostics", ImVec2(qw, 0))) g_page = PDiagnostics;
-    if (ImGui::Button("Game integrations", ImVec2(qw, 0))) g_page = PGames;
-    if (ImGui::Button("Open profiles folder", ImVec2(qw, 0)))
-        ShellExecuteW(nullptr, L"open", c.profiles.folder().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    float bw2 = (ImGui::GetContentRegionAvail().x - 10) / 2;
+    ImGui::SetCursorPosY(std::max(ImGui::GetCursorPosY() + 6, H - 60));
+    if (pillButton("Test rumble", bw2)) c.ffb.test(FxCollision);
+    ImGui::SameLine(0, 10);
+    if (pillButton("Games", bw2)) g_page = PGames;
     endPanel();
 }
 
@@ -520,7 +693,7 @@ void pageProfiles(StudioContext& c, const Live& L) {
     bool changed = false;
     if (pr.id != "general") {
         sectionTitle("GAME DETECTION");
-        changed |= ImGui::Checkbox("Switch to this profile automatically", &pr.detect);
+        changed |= toggle("Switch to this profile automatically", &pr.detect);
         std::string exes;
         for (auto& e : pr.exes) exes += (exes.empty() ? "" : ", ") + e;
         char eb[256]; snprintf(eb, sizeof eb, "%s", exes.c_str());
@@ -543,8 +716,8 @@ void pageProfiles(StudioContext& c, const Live& L) {
     if (ImGui::Combo("Phone mode", &mode, "Car\0Plane\0Keep what the phone uses\0")) { pr.mode = mode == 2 ? 255 : mode; changed = true; }
     ImGui::SetNextItemWidth(200);
     changed |= ImGui::Combo("Output", &pr.outputMode, "Xbox controller\0Keyboard\0Both\0");
-    changed |= ImGui::Checkbox("Invert pitch", &pr.invertPitch);
-    ImGui::SameLine(); changed |= ImGui::Checkbox("Rudder on right stick (off = LB/RB)", &pr.rudderOnRightStick);
+    changed |= toggle("Invert pitch", &pr.invertPitch);
+    ImGui::SameLine(); changed |= toggle("Rudder on right stick (off = LB/RB)", &pr.rudderOnRightStick);
     sectionTitle("GAME TELEMETRY");
     int at = pr.adapterType == "ac_shm" ? 1 : pr.adapterType == "outgauge" ? 2 : pr.adapterType == "forza" ? 3 : pr.adapterType == "scs" ? 4 : 0;
     ImGui::SetNextItemWidth(260);
@@ -559,7 +732,7 @@ void pageProfiles(StudioContext& c, const Live& L) {
             changed = true;
         }
     }
-    changed |= ImGui::Checkbox("Telemetry enabled", &pr.adapterEnabled);
+    changed |= toggle("Telemetry enabled", &pr.adapterEnabled);
     if (pr.adapterType == "ac_shm")
         label("Assetto Corsa: shared memory is read automatically while the game is running.");
     else if (pr.adapterType == "outgauge")
@@ -829,7 +1002,7 @@ bool g_mph = false;
 void pageDashboard(StudioContext& c, const Live& L) {
     (void)c;
     pageHeader("Dashboard", "Live preview of what the phone dashboard shows (real game data only)");
-    ImGui::Checkbox("Show mph", &g_mph);
+    toggle("Show mph", &g_mph);
     float W = ImGui::GetContentRegionAvail().x, H = ImGui::GetContentRegionAvail().y;
     beginPanel("dash", ImVec2(W, H));
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -923,7 +1096,7 @@ void pageFeedback(StudioContext& c, const Live& L) {
     ImGui::SameLine(0, 40);
     label("LIVE MIX"); ImGui::SameLine();
     hbar(c.ffb.mixedLevel(), col::cyan, 260, 14);
-    changed |= ImGui::Checkbox("Game rumble (native)", &cfg.nativeOn);
+    changed |= toggle("Game rumble (native)", &cfg.nativeOn);
     ImGui::SameLine(); ImGui::SetNextItemWidth(220);
     changed |= ImGui::SliderFloat("##nat", &cfg.native, 0, 1.5f, "strength %.2f");
     ImGui::SameLine(0, 40); hbar(c.ffb.nativeLevel(), col::blue, 260, 10);
@@ -945,7 +1118,7 @@ void pageFeedback(StudioContext& c, const Live& L) {
             ImGui::TextUnformatted(effectName(i));
             bool avail = L.ai.type != "none" && (L.ai.validMask & effectNeeds(i)) == effectNeeds(i);
             label(avail ? "available in this game" : L.ai.type == "none" ? "needs game telemetry" : "not provided by this game");
-            ImGui::TableNextColumn(); changed |= ImGui::Checkbox("##on", &cfg.fx[i].enabled);
+            ImGui::TableNextColumn(); changed |= toggle("##on", &cfg.fx[i].enabled);
             ImGui::TableNextColumn(); ImGui::SetNextItemWidth(-1); changed |= ImGui::SliderFloat("##st", &cfg.fx[i].strength, 0, 1, "%.2f");
             ImGui::TableNextColumn(); ImGui::SetNextItemWidth(-1);
             if (i == FxRpm) changed |= ImGui::SliderFloat("##th", &cfg.fx[i].threshold, 0.5f, 0.99f, "from %.2f of max rpm");
@@ -1010,25 +1183,25 @@ void pageSettings(StudioContext& c, const Live& L) {
     float W = ImGui::GetContentRegionAvail().x;
     float half = (W - 10) / 2;
 
-    beginPanel("s1", ImVec2(half, 280), "OUTPUT TO GAMES (active profile)");
+    beginPanel("s1", ImVec2(half, 350), "OUTPUT TO GAMES (active profile)");
     int om = c.outputMode;
     bool omChanged = ImGui::RadioButton("Xbox controller", &om, 0);
     ImGui::SameLine(); omChanged |= ImGui::RadioButton("Keyboard", &om, 1);
     ImGui::SameLine(); omChanged |= ImGui::RadioButton("Both", &om, 2);
     if (omChanged) { c.outputMode = om; c.saveActive(); }
     bool inv = c.invertPitch, rs = c.rudderStick;
-    if (ImGui::Checkbox("Invert pitch", &inv)) { c.invertPitch = inv; c.saveActive(); }
-    if (ImGui::Checkbox("Rudder on right stick (off = LB/RB)", &rs)) { c.rudderStick = rs; c.saveActive(); }
+    if (toggle("Invert pitch", &inv)) { c.invertPitch = inv; c.saveActive(); }
+    if (toggle("Rudder on right stick (off = LB/RB)", &rs)) { c.rudderStick = rs; c.saveActive(); }
     label("Sticks: steer/roll = left X, pitch = left Y, rudder = right X. Gas = RT, brake = LT.");
     endPanel();
     ImGui::SameLine();
-    beginPanel("s2", ImVec2(half, 280), "APPLICATION");
+    beginPanel("s2", ImVec2(half, 350), "APPLICATION");
     // Start with Windows: HKCU Run key for this user only.
     HKEY k;
     bool autostart = false;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_READ | KEY_WRITE, &k) == ERROR_SUCCESS) {
         autostart = RegQueryValueExW(k, L"VirtualSteering", nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS;
-        if (ImGui::Checkbox("Start with Windows (in the tray)", &autostart)) {
+        if (toggle("Start with Windows (in the tray)", &autostart)) {
             if (autostart) {
                 wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
                 std::wstring v = L"\"" + std::wstring(exe) + L"\" --tray";
@@ -1104,7 +1277,7 @@ void pageSettings(StudioContext& c, const Live& L) {
 } // namespace
 
 void drawStudio(StudioContext& c) {
-    g_big = c.fontBig; g_huge = c.fontHuge; g_small = c.fontSmall;
+    g_big = c.fontBig; g_huge = c.fontHuge; g_small = c.fontSmall; g_title = c.fontTitle;
     Live L;
     L.s = c.state.snapshot();
     L.phone = c.hub.phone();

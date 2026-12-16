@@ -282,6 +282,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     ImFont* big = font("C:\\Windows\\Fonts\\seguisb.ttf", 30.0f);
     ImFont* huge = font("C:\\Windows\\Fonts\\seguisb.ttf", 76.0f);
     ImFont* smallFont = font(regular, 13.5f);
+    ImFont* titleFont = font("C:\\Windows\\Fonts\\seguisb.ttf", 21.0f);
     io.FontGlobalScale = 1.f / g_ui;
     vs::applyStudioTheme();
     ImGui_ImplWin32_Init(hwnd);
@@ -292,7 +293,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     vs::StudioContext studio{state, hub, profiles, detector, telemetry, ffb, pad, padOk,
         {{"Wi-Fi", &udp}, {"Discovery", &disc}, {"USB (adb)", &adb}, {"USB link", &tcp}, {"Bluetooth", &bt}},
         invertPitch, rudderStick, outputMode, keyMap, keyMapMu, ini, saveActive, reloadActive, vs::hostName(), &ips, activity,
-        big, huge, smallFont};
+        big, huge, smallFont, titleFont};
     activity.add("Virtual Steering Studio started");
 
     bool done = false;

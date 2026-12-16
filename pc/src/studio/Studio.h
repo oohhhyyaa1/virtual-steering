@@ -58,6 +58,7 @@ struct StudioContext {
     ImFont* fontBig = nullptr;            // 34 px numbers
     ImFont* fontHuge = nullptr;           // 72 px speed / gear
     ImFont* fontSmall = nullptr;          // 13 px labels
+    ImFont* fontTitle = nullptr;          // 21 px semibold card titles
 };
 
 void applyStudioTheme();

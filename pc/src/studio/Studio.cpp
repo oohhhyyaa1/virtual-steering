@@ -17,10 +17,10 @@ namespace vs {
 
 // ---------- palette (shared with the phone app) ----------
 namespace col {
-const ImVec4 bg(0.027f, 0.039f, 0.063f, 1);          // #070A10
-const ImVec4 bg2(0.051f, 0.071f, 0.110f, 1);         // #0D121C
-const ImVec4 panel(0.067f, 0.098f, 0.145f, 1);       // #111925
-const ImVec4 raised(0.090f, 0.133f, 0.192f, 1);      // #172231
+const ImVec4 bg(0.031f, 0.039f, 0.051f, 1);          // #080A0D
+const ImVec4 bg2(0.063f, 0.075f, 0.098f, 1);         // #101319
+const ImVec4 panel(0.078f, 0.094f, 0.122f, 1);       // #14181F
+const ImVec4 raised(0.114f, 0.133f, 0.169f, 1);      // #1D222B
 const ImVec4 blue(0.141f, 0.659f, 1.000f, 1);        // #24A8FF
 const ImVec4 cyan(0.000f, 0.835f, 1.000f, 1);        // #00D5FF
 const ImVec4 green(0.486f, 1.000f, 0.420f, 1);       // #7CFF6B
@@ -28,18 +28,18 @@ const ImVec4 orange(1.000f, 0.667f, 0.212f, 1);      // #FFAA36
 const ImVec4 red(1.000f, 0.255f, 0.294f, 1);         // #FF414B
 const ImVec4 text(0.949f, 0.965f, 0.988f, 1);        // #F2F6FC
 const ImVec4 dim(0.510f, 0.565f, 0.643f, 1);         // #8290A4
-const ImVec4 border(0.30f, 0.40f, 0.55f, 0.22f);
+const ImVec4 border(1.f, 1.f, 1.f, 0.09f);
 } // namespace col
 
 static ImU32 u32(const ImVec4& v, float a = 1.f) { return ImGui::GetColorU32(ImVec4(v.x, v.y, v.z, v.w * a)); }
 
 void applyStudioTheme() {
     ImGuiStyle& st = ImGui::GetStyle();
-    st.WindowRounding = 0; st.ChildRounding = 12; st.FrameRounding = 8; st.GrabRounding = 8; st.PopupRounding = 10;
+    st.WindowRounding = 0; st.ChildRounding = 16; st.FrameRounding = 10; st.GrabRounding = 8; st.PopupRounding = 10;
     st.ScrollbarRounding = 8; st.TabRounding = 8;
     st.WindowPadding = ImVec2(0, 0); st.FramePadding = ImVec2(14, 8); st.ItemSpacing = ImVec2(12, 10);
     st.ItemInnerSpacing = ImVec2(8, 6); st.CellPadding = ImVec2(10, 6);
-    st.ChildBorderSize = 1; st.FrameBorderSize = 0; st.ScrollbarSize = 8; st.GrabMinSize = 12;
+    st.ChildBorderSize = 1; st.FrameBorderSize = 1; st.ScrollbarSize = 8; st.GrabMinSize = 12;
     st.SelectableTextAlign = ImVec2(0, 0.5f);
     ImVec4* c = st.Colors;
     c[ImGuiCol_WindowBg] = col::bg;
@@ -52,15 +52,15 @@ void applyStudioTheme() {
     c[ImGuiCol_FrameBgHovered] = ImVec4(0.12f, 0.18f, 0.26f, 1);
     c[ImGuiCol_FrameBgActive] = ImVec4(0.14f, 0.22f, 0.32f, 1);
     c[ImGuiCol_Button] = col::raised;
-    c[ImGuiCol_ButtonHovered] = ImVec4(0.13f, 0.25f, 0.39f, 1);
-    c[ImGuiCol_ButtonActive] = ImVec4(0.11f, 0.45f, 0.70f, 1);
+    c[ImGuiCol_ButtonHovered] = ImVec4(0.08f, 0.30f, 0.25f, 1);
+    c[ImGuiCol_ButtonActive] = ImVec4(0.06f, 0.55f, 0.42f, 1);
     c[ImGuiCol_ScrollbarGrab] = ImVec4(1, 1, 1, 0.10f);
     c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(1, 1, 1, 0.18f);
     c[ImGuiCol_ScrollbarGrabActive] = ImVec4(1, 1, 1, 0.25f);
-    c[ImGuiCol_Header] = ImVec4(0.10f, 0.20f, 0.32f, 1);
-    c[ImGuiCol_HeaderHovered] = ImVec4(0.12f, 0.24f, 0.38f, 1);
-    c[ImGuiCol_HeaderActive] = ImVec4(0.14f, 0.30f, 0.46f, 1);
-    c[ImGuiCol_CheckMark] = col::cyan;
+    c[ImGuiCol_Header] = ImVec4(0.06f, 0.22f, 0.19f, 1);
+    c[ImGuiCol_HeaderHovered] = ImVec4(0.10f, 0.14f, 0.17f, 1);
+    c[ImGuiCol_HeaderActive] = ImVec4(0.07f, 0.28f, 0.23f, 1);
+    c[ImGuiCol_CheckMark] = ImVec4(0.06f, 0.73f, 0.54f, 1);
     c[ImGuiCol_SliderGrab] = col::blue;
     c[ImGuiCol_SliderGrabActive] = col::cyan;
     c[ImGuiCol_PlotHistogram] = col::blue;
@@ -118,9 +118,9 @@ void sectionTitle(const char* t) {
 bool beginPanel(const char* id, ImVec2 size, const char* title = nullptr) {
     ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + size.x, a.y + size.y);
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float r = 12;
+    const float r = 16;
     for (int i = 1; i <= 4; ++i)   // shadow
-        dl->AddRectFilled(ImVec2(a.x - i, a.y - i + 3), ImVec2(b.x + i, b.y + i + 3), IM_COL32(0, 0, 0, 22 - i * 4), r + i);
+        dl->AddRectFilled(ImVec2(a.x - i * 1.5f, a.y - i + 4), ImVec2(b.x + i * 1.5f, b.y + i * 2 + 4), IM_COL32(0, 0, 0, 34 - i * 7), r + i * 2);
     dl->AddRectFilled(a, b, u32(col::panel), r);
     dl->AddRect(a, b, u32(col::border), r, 0, 1.f);
     dl->AddLine(ImVec2(a.x + r, a.y + 0.5f), ImVec2(b.x - r, a.y + 0.5f), IM_COL32(150, 190, 240, 40), 1.f);
@@ -204,13 +204,13 @@ void steerGauge(float v, float radius) {
     ImGui::Dummy(ImVec2(radius * 2 + 12, radius * 2 + 12));
 }
 
-void buttonLamps(uint32_t buttons) {
+void buttonLamps(uint32_t buttons, int cols = 7) {
     static const struct { const char* n; uint32_t b; } lamps[] = {
         {"A", BtnA}, {"B", BtnB}, {"X", BtnX}, {"Y", BtnY}, {"LB", BtnLB}, {"RB", BtnRB}, {"BACK", BtnBack},
         {"START", BtnStart}, {"UP", BtnDUp}, {"DOWN", BtnDDown}, {"LEFT", BtnDLeft}, {"RIGHT", BtnDRight}, {"LS", BtnLThumb}, {"RS", BtnRThumb}};
     ImDrawList* dl = ImGui::GetWindowDrawList();
     for (int i = 0; i < 14; ++i) {
-        if (i % 7) ImGui::SameLine();
+        if (i % cols) ImGui::SameLine();
         ImVec2 p = ImGui::GetCursorScreenPos();
         bool on = buttons & lamps[i].b;
         ImVec2 q(p.x + 50, p.y + 30);
@@ -403,9 +403,9 @@ void sidebar(StudioContext& c, const Live& L, float h) {
         if (g_title) ImGui::PopFont();
         ImVec2 p = ImGui::GetCursorScreenPos();
         if (g_small) ImGui::PushFont(g_small);
-        ImVec2 ts = ImGui::CalcTextSize("STUDIO 2.0");
+        ImVec2 ts = ImGui::CalcTextSize("STUDIO 2.1");
         dl->AddRectFilled(p, ImVec2(p.x + ts.x + 14, p.y + ts.y + 6), IM_COL32(0, 213, 255, 30), 6);
-        dl->AddText(ImVec2(p.x + 7, p.y + 3), u32(col::cyan), "STUDIO 2.0");
+        dl->AddText(ImVec2(p.x + 7, p.y + 3), u32(col::cyan), "STUDIO 2.1");
         if (g_small) ImGui::PopFont();
         ImGui::Dummy(ImVec2(ts.x + 14, ts.y + 6));
     }
@@ -641,8 +641,17 @@ void pageOverview(StudioContext& c, const Live& L) {
         cardTitle("Live input", "What the game receives right now");
         ImGui::Dummy(ImVec2(0, 6));
         ImGui::BeginGroup(); steerGauge(pk.steer / 32767.f, 78); ImGui::EndGroup();
-        ImGui::SameLine(0, 30);
-        ImGui::BeginGroup(); buttonLamps(pk.buttons); ImGui::EndGroup();
+        ImGui::SameLine(0, 40);
+        vbar(pk.mode == 1 ? "THROTTLE" : "GAS", pk.throttle / 65535.f, col::green, 46, 150);
+        ImGui::SameLine(0, 24);
+        vbar("BRAKE", pk.brake / 65535.f, col::red, 46, 150);
+        ImGui::SameLine(0, 32);
+        ImGui::BeginGroup();
+        sectionTitle("BUTTONS");
+        buttonLamps(pk.buttons, 3);
+        ImGui::EndGroup();
+        ImGui::Dummy(ImVec2(0, 10));
+        meterRow("Rumble sent to phone", c.ffb.mixedLevel(), ImVec4(0.55f, 0.45f, 1, 1));
         endPanel();
     }
     ImGui::SameLine(0, gap);
@@ -655,19 +664,17 @@ void pageOverview(StudioContext& c, const Live& L) {
     ImGui::Text("%s", !live ? "-" : L.phone.v2 ? "v2 (app 2.0)" : "v1 (older app)");
     sectionTitle("TELEMETRY");
     statusLine(L.ai.receiving ? col::green : (L.ai.type == "none" ? col::dim : col::orange), adapterDisplayName(L.ai.type), L.ai.state.c_str());
-    ImGui::Dummy(ImVec2(0, 6));
-    meterRow("Rumble to phone", c.ffb.mixedLevel(), ImVec4(0.55f, 0.45f, 1, 1));
     sectionTitle("RECENT ACTIVITY");
     int n = 0;
     for (auto& [text, when] : c.log.items()) {
-        if (++n > 3) break;
+        if (++n > 3 || ImGui::GetCursorPosY() + ImGui::GetTextLineHeightWithSpacing() > H - 66) break;
         std::time_t tt = std::chrono::system_clock::to_time_t(when);
         std::tm tm{}; localtime_s(&tm, &tt);
         char tb[16]; strftime(tb, sizeof tb, "%H:%M", &tm);
-        ImGui::TextColored(col::dim, "%s", tb); ImGui::SameLine(); ImGui::TextWrapped("%s", text.c_str());
+        ImGui::TextColored(col::dim, "%s", tb); ImGui::SameLine(); ImGui::TextUnformatted(text.c_str());
     }
     float bw2 = (ImGui::GetContentRegionAvail().x - 10) / 2;
-    ImGui::SetCursorPosY(std::max(ImGui::GetCursorPosY() + 6, H - 60));
+    ImGui::SetCursorPosY(H - 58);
     if (pillButton("Test rumble", bw2)) c.ffb.test(FxCollision);
     ImGui::SameLine(0, 10);
     if (pillButton("Games", bw2)) g_page = PGames;
@@ -839,7 +846,7 @@ void pageProfiles(StudioContext& c, const Live& L) {
         }
     }
     ImGui::SameLine();
-    if (ImGui::Button("Restore defaults")) { c.profiles.restoreDefaults(pr.id); if (pr.id == L.act.id) c.reloadActive(); g_profileMsg = "Defaults restored"; }
+    if (ImGui::Button("Restore")) { c.profiles.restoreDefaults(pr.id); if (pr.id == L.act.id) c.reloadActive(); g_profileMsg = "Defaults restored"; }
     if (!c.profiles.isBuiltIn(pr.id)) {
         ImGui::SameLine();
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.45f, 0.10f, 0.12f, 1));
@@ -1188,7 +1195,7 @@ void saveReport(StudioContext& c, const Live& L) {
     FILE* f = _wfopen(path.c_str(), L"w");
     if (!f) return;
     char tb[32]; strftime(tb, sizeof tb, "%Y-%m-%d %H:%M:%S", &tm);
-    fprintf(f, "Virtual Steering Studio 2.0 diagnostic report\n%s\n\n", tb);
+    fprintf(f, "Virtual Steering Studio 2.1 diagnostic report\n%s\n\n", tb);
     fprintf(f, "[Virtual controller]\n%s\n\n", c.padOk ? "Xbox 360 pad active" : ("NOT available: " + c.pad.error()).c_str());
     fprintf(f, "[Connections]\n");
     for (auto& w : c.workers) fprintf(f, "%-10s %s  %s\n", w.name, w.worker->ok() ? "OK " : "ERR", w.worker->status().c_str());
@@ -1254,7 +1261,7 @@ void pageSettings(StudioContext& c, const Live& L) {
     if (ImGui::Button("Save diagnostic report")) saveReport(c, L);
     ImGui::Spacing();
     label("ABOUT");
-    ImGui::Text("Virtual Steering Studio 2.0  ·  protocol v2 (v1 compatible)");
+    ImGui::Text("Virtual Steering Studio 2.1  ·  protocol v2 (v1 compatible)");
     endPanel();
 
     if (c.outputMode != 0) {

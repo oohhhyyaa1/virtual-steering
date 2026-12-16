@@ -15,13 +15,18 @@ object V2 {
     const val PROFILE_ACK = 0x05
     const val SETTINGS = 0x06
     const val HEARTBEAT = 0x07
+    const val SHOT_REQUEST = 0x08
+    const val SHOT_INFO = 0x09
+    const val SHOT_DATA = 0x0A
+    const val SHOT_NEED = 0x0B
 
     const val CAP_FEEDBACK2 = 1 shl 0
     const val CAP_TELEMETRY = 1 shl 1
     const val CAP_PROFILE = 1 shl 2
     const val CAP_HEARTBEAT = 1 shl 4
-    const val PHONE_CAPS = CAP_FEEDBACK2 or CAP_TELEMETRY or CAP_PROFILE or CAP_HEARTBEAT
-    const val APP_VERSION = "2.0.0"
+    const val CAP_SCREENSHOT = 1 shl 5
+    const val PHONE_CAPS = CAP_FEEDBACK2 or CAP_TELEMETRY or CAP_PROFILE or CAP_HEARTBEAT or CAP_SCREENSHOT
+    const val APP_VERSION = "2.1.0"
     const val MAX_PAYLOAD = 1024
 
     fun crc16(d: ByteArray, off: Int, len: Int): Int {
@@ -64,6 +69,8 @@ object V2 {
         fun i8() = u8().toByte().toInt()
         fun f32() = Float.fromBits(u32())
         fun str(): String { val n = u8(); if (i + n > end) { ok = false; return "" }; return String(d, i, n).also { i += n } }
+        /** Copy of the unread bytes. */
+        fun rest(): ByteArray = d.copyOfRange(i, end).also { i = end }
     }
 }
 
@@ -110,6 +117,53 @@ class V2Session(private val state: ControlState, private val ping: () -> Float =
     @Volatile var pcHeartbeatAt = 0L; private set
     @Volatile var framesPerSec = 0; private set
 
+    /** Screenshot result: name and JPEG bytes, or null bytes when it failed or timed out. Runs on the sender thread. */
+    @Volatile var onShot: ((name: String, jpeg: ByteArray?) -> Unit)? = null
+    private var shotId = 0
+    @Volatile private var shotBuf: ByteArray? = null
+    @Volatile private var shotGot: java.util.BitSet? = null
+    @Volatile private var shotChunks = 0
+    @Volatile private var shotName = ""
+    @Volatile private var shotLastData = 0L
+    @Volatile private var shotStarted = 0L
+    @Volatile private var shotWaiting = false
+    @Volatile private var shotFailed = false
+
+    /** Asks the PC for a screenshot. False if this PC can't do it (older PC app or v1). */
+    fun requestShot(): Boolean {
+        if (!negotiated || caps and V2.CAP_SCREENSHOT == 0) return false
+        shotId = (shotId + 1) and 0xFF
+        shotBuf = null; shotGot = null; shotChunks = 0; shotFailed = false
+        shotStarted = System.nanoTime(); shotWaiting = true
+        outbox += V2.frame(V2.SHOT_REQUEST, V2.Writer().u8(shotId).bytes())
+        return true
+    }
+
+    /** Sender thread: finish, ask for missing chunks, or give up. */
+    private fun shotTick(now: Long) {
+        if (!shotWaiting) return
+        if (shotFailed) { shotWaiting = false; onShot?.invoke("", null); return }
+        if (now - shotStarted > 25_000_000_000L) { shotWaiting = false; onShot?.invoke("", null); return }
+        val buf = shotBuf ?: return
+        val got = shotGot ?: return
+        if (synchronized(got) { got.cardinality() } >= shotChunks) {
+            shotWaiting = false
+            outbox += V2.frame(V2.SHOT_NEED, V2.Writer().u8(shotId).u16(0).bytes())
+            onShot?.invoke(shotName, buf)
+            return
+        }
+        if (now - shotLastData > 400_000_000L) {   // quiet for 0.4 s: list what is missing (UDP may drop some)
+            shotLastData = now
+            val w = V2.Writer()
+            val missing = ArrayList<Int>()
+            var i = got.nextClearBit(0)
+            synchronized(got) { while (i < shotChunks && missing.size < 400) { missing += i; i = got.nextClearBit(i + 1) } }
+            w.u8(shotId).u16(missing.size)
+            for (m in missing) w.u16(m)
+            outbox += V2.frame(V2.SHOT_NEED, w.bytes())
+        }
+    }
+
     private var helloTries = 0
     private var nextHello = 0L
     private var nextHeartbeat = 0L
@@ -128,6 +182,7 @@ class V2Session(private val state: ControlState, private val ping: () -> Float =
                 .str(android.os.Build.MODEL ?: "Android").bytes())
         }
         if (!negotiated) return
+        shotTick(now)
         if (caps and V2.CAP_HEARTBEAT != 0 && now >= nextHeartbeat) {
             nextHeartbeat = now + 1_000_000_000L
             val p = ping()
@@ -166,6 +221,23 @@ class V2Session(private val state: ControlState, private val ping: () -> Float =
                 if (r.ok && id.isNotEmpty()) pending = Triple(id, name, mode)
             }
             V2.HEARTBEAT -> pcHeartbeatAt = System.nanoTime()
+            V2.SHOT_INFO -> {
+                val id = r.u8(); val ok = r.u8(); val size = r.u32(); val chunks = r.u16(); val name = r.str()
+                if (!r.ok || id != shotId || !shotWaiting) return
+                if (ok == 0 || size <= 0 || size > 20_000_000 || chunks <= 0) { shotFailed = true; return }
+                shotName = name; shotChunks = chunks
+                shotGot = java.util.BitSet(chunks); shotBuf = ByteArray(size)
+                shotLastData = System.nanoTime()
+            }
+            V2.SHOT_DATA -> {
+                val id = r.u8(); val idx = r.u16()
+                val buf = shotBuf; val got = shotGot
+                if (!r.ok || id != shotId || buf == null || got == null || idx >= shotChunks) return
+                val bytes = r.rest()
+                val off = idx * 1000
+                if (off + bytes.size <= buf.size) { System.arraycopy(bytes, 0, buf, off, bytes.size); synchronized(got) { got.set(idx) } }
+                shotLastData = System.nanoTime()
+            }
             V2.TELEMETRY -> Telemetry.read(r)?.let { telemetry = it; telemetryAt = System.nanoTime() }
         }
     }

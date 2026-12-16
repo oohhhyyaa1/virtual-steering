@@ -62,9 +62,10 @@ add_executable(VirtualSteering WIN32
     src/telemetry/Telemetry.cpp
     src/feedback/ForceFeedback.cpp
     src/studio/Studio.cpp
+    src/Screenshot.cpp
     res/app.rc)
 target_include_directories(VirtualSteering PRIVATE src ${json_SOURCE_DIR}/include)
-target_link_libraries(VirtualSteering PRIVATE vigem imgui_lib ws2_32 iphlpapi winmm shell32 ole32)
+target_link_libraries(VirtualSteering PRIVATE vigem imgui_lib ws2_32 iphlpapi winmm shell32 ole32 gdiplus)
 if(MSVC)
 
     target_compile_options(VirtualSteering PRIVATE /utf-8 /W3 /wd4828)

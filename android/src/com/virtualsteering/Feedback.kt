@@ -31,7 +31,7 @@ class Feedback(context: Context, private val settings: Settings) {
 
     /** Reader loop for one link. Returns when the link closes or [running] goes false. */
     fun run(link: Link, running: () -> Boolean) {
-        val buf = ByteArray(256)
+        val buf = ByteArray(2048)   // a UDP datagram must fit whole (screenshot chunks are ~1 KB)
         val pending = java.io.ByteArrayOutputStream()
         try {
             while (running()) {

@@ -13,11 +13,14 @@ import android.widget.TextView
 object Ui {
     // Virtual Steering 2.0 palette (same as Studio): midnight surfaces, electric blue / cyan accents,
     // green = healthy / gas, orange = warnings / RPM, red = brake / critical.
-    val BG_TOP = Color.rgb(13, 18, 28)          // #0D121C
-    val BG_BOTTOM = Color.rgb(7, 10, 16)        // #070A10
-    val CARD = Color.rgb(17, 25, 37)            // #111925
-    val RAISED = Color.rgb(23, 34, 49)          // #172231
-    val CARD_STROKE = Color.argb(140, 60, 84, 115)
+    val BG_TOP = Color.rgb(16, 19, 25)          // #101319 near-black, faint blue
+    val BG_BOTTOM = Color.rgb(8, 10, 13)        // #080A0D
+    val CARD = Color.rgb(20, 24, 31)            // #14181F
+    val RAISED = Color.rgb(29, 34, 43)          // #1D222B
+    val CARD_STROKE = Color.argb(28, 255, 255, 255)
+    val TEAL = Color.rgb(16, 185, 138)          // #10B98A selection / primary action
+    val TEAL_DARK = Color.rgb(11, 150, 112)
+    val SELECTED_FILL = Color.argb(34, 16, 185, 138)
     val ACCENT = Color.rgb(0, 213, 255)         // #00D5FF cyan
     val ACCENT_DARK = Color.rgb(36, 168, 255)   // #24A8FF electric blue
     val GAS = Color.rgb(124, 255, 107)          // #7CFF6B
@@ -59,8 +62,8 @@ object Ui {
 
     fun card(c: Context) = LinearLayout(c).apply {
         orientation = LinearLayout.VERTICAL
-        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.rgb(21, 31, 46), CARD)).apply {
-            cornerRadius = dp(c, 10f); setStroke(dp(c, 1f).toInt(), CARD_STROKE)
+        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.rgb(25, 30, 38), CARD)).apply {
+            cornerRadius = dp(c, 18f); setStroke(dp(c, 1f).toInt(), CARD_STROKE)
         }
         val p = dp(c, 16f).toInt()
         setPadding(p, p, p, p)
@@ -82,10 +85,10 @@ object Ui {
         setTextColor(Color.WHITE)
         val h = dp(c, 12f).toInt()
         setPadding(h * 2, h, h * 2, h)
-        val normal = if (primary) GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(ACCENT_DARK, Color.rgb(0, 190, 240)))
-                         .apply { cornerRadius = dp(c, 6f) }
-                     else rounded(c, RAISED, CARD_STROKE, 6f, 1.2f)
-        val pressed = rounded(c, ACCENT, 0, 6f)
+        val normal = if (primary) GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(TEAL_DARK, TEAL))
+                         .apply { cornerRadius = dp(c, 14f) }
+                     else rounded(c, RAISED, CARD_STROKE, 14f, 1f)
+        val pressed = rounded(c, if (primary) TEAL else Color.rgb(40, 47, 59), 0, 14f)
         background = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), pressed)
             addState(intArrayOf(), normal)

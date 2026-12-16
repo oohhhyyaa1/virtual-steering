@@ -7,6 +7,8 @@
 #include "telemetry/Telemetry.h"
 
 #include <atomic>
+#include <deque>
+#include <memory>
 #include <chrono>
 #include <cstdint>
 #include <mutex>
@@ -50,6 +52,13 @@ public:
     void onHeartbeat(Source src, uint16_t rx, uint16_t loss, int pingMs);
     void onLinkClosed(Source src);
 
+    // Screenshots: a session asks, the UI thread captures, sessions stream the result.
+    struct Shot { uint32_t gen = 0; bool ok = false; std::string name; std::shared_ptr<const std::vector<uint8_t>> data; };
+    void requestShot() { shotRequests_++; }
+    bool takeShotRequest() { return shotRequests_.exchange(0) > 0; }
+    void setShot(bool ok, const std::string& name, std::shared_ptr<const std::vector<uint8_t>> data);
+    Shot shot();
+
 private:
     using Clock = std::chrono::steady_clock;
     std::mutex mu_;
@@ -57,6 +66,8 @@ private:
     std::atomic<uint32_t> gen_{1};
     PhoneInfo phone_;
     Clock::time_point lastHb_{};
+    std::atomic<int> shotRequests_{0};
+    Shot shot_;
 };
 
 class Session {
@@ -79,6 +90,13 @@ private:
     uint32_t ackedGen_ = 0;
     uint16_t seq_ = 0;
     Clock::time_point start_ = Clock::now(), nextFeedback_{}, nextHeartbeat_{}, nextProfile_{}, nextTelemetry_{};
+    // screenshot transfer
+    bool shotWanted_ = false;
+    uint8_t shotId_ = 0;
+    uint32_t shotAfterGen_ = 0;
+    std::shared_ptr<const std::vector<uint8_t>> shotData_;
+    std::deque<uint16_t> shotQueue_;
+    Clock::time_point shotDeadline_{};
 };
 
 // Shared by both stream servers: splits bytes into v1 INPUT packets and v2 messages, resyncing on magic bytes.

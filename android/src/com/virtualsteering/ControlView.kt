@@ -31,9 +31,10 @@ class ControlView(
     private val onSettings: () -> Unit,
     private val onExit: () -> Unit,
     private val onDash: () -> Unit = {},
+    private val onShot: () -> Unit = {},
 ) : View(context) {
 
-    enum class Kind { GAS, BRAKE, THROTTLE, RUDDER, BUTTON, CENTER, SETTINGS, DASH, EXIT, WHEEL }
+    enum class Kind { GAS, BRAKE, THROTTLE, RUDDER, BUTTON, CENTER, SETTINGS, DASH, SHOT, EXIT, WHEEL }
 
     class Ctl(val kind: Kind, val label: String, val bit: Int = 0, val id: String = kind.name.lowercase()) {
         val rect = RectF()
@@ -76,7 +77,7 @@ class ControlView(
     private fun dotTile(): android.graphics.Bitmap {
         val s = (10 * dp).toInt().coerceAtLeast(4)
         val b = android.graphics.Bitmap.createBitmap(s, s, android.graphics.Bitmap.Config.ARGB_8888)
-        Canvas(b).drawCircle(s / 2f, s / 2f, 0.9f * dp, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(26, 140, 170, 210) })
+        Canvas(b).drawCircle(s / 2f, s / 2f, 0.9f * dp, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(14, 255, 255, 255) })
         return b
     }
 
@@ -107,7 +108,8 @@ class ControlView(
         list += Ctl(Kind.CENTER, "CENTER").apply { rect.set(ux, uy, ux + uw, uy + uh) }
         list += Ctl(Kind.SETTINGS, "SETTINGS").apply { rect.set(ux + (uw + gap), uy, ux + (uw + gap) + uw, uy + uh) }
         list += Ctl(Kind.DASH, "DASHBOARD").apply { rect.set(ux + (uw + gap) * 2, uy, ux + (uw + gap) * 2 + uw, uy + uh) }
-        list += Ctl(Kind.EXIT, "EXIT").apply { rect.set(ux + (uw + gap) * 3, uy, ux + (uw + gap) * 3 + uw, uy + uh) }
+        list += Ctl(Kind.SHOT, "SHOT").apply { rect.set(ux + (uw + gap) * 3, uy, ux + (uw + gap) * 3 + uw, uy + uh) }
+        list += Ctl(Kind.EXIT, "EXIT").apply { rect.set(ux + (uw + gap) * 4, uy, ux + (uw + gap) * 4 + uw, uy + uh) }
         statusY = uy + uh / 2f + 5 * dp
 
         // Side controls
@@ -145,14 +147,14 @@ class ControlView(
 
         // Editor overrides (normalized) replace the computed positions.
         applyLayout(list, w, h)
-        if (settings.cockpitMode) for (c in list) if (c.kind == Kind.CENTER || c.kind == Kind.SETTINGS || c.kind == Kind.DASH || c.kind == Kind.EXIT)
+        if (settings.cockpitMode) for (c in list) if (c.kind == Kind.CENTER || c.kind == Kind.SETTINGS || c.kind == Kind.DASH || c.kind == Kind.SHOT || c.kind == Kind.EXIT)
             c.opacity = minOf(c.opacity, 0.3f)
 
         for (c in list) {
             val isBtn = c.kind == Kind.BUTTON
             c.bg = LinearGradient(0f, c.rect.top, 0f, c.rect.bottom,
-                if (isBtn) Color.rgb(25, 36, 52) else Color.rgb(20, 30, 44),
-                if (isBtn) Color.rgb(15, 22, 33) else Color.rgb(11, 16, 25), Shader.TileMode.CLAMP)
+                if (isBtn) Color.rgb(30, 35, 44) else Color.rgb(24, 28, 36),
+                if (isBtn) Color.rgb(19, 22, 28) else Color.rgb(13, 15, 20), Shader.TileMode.CLAMP)
             c.fill = when (c.kind) {
                 // gauge glow: bright at the level line, fading toward the bottom
                 Kind.GAS -> LinearGradient(0f, c.rect.top, 0f, c.rect.bottom,
@@ -164,7 +166,7 @@ class ControlView(
         }
         // dusk sky -> deep navy, like a night-drive dashboard
         background = LinearGradient(0f, 0f, 0f, h.toFloat(),
-            intArrayOf(Ui.BG_TOP, Color.rgb(10, 14, 22), Ui.BG_BOTTOM), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+            intArrayOf(Ui.BG_TOP, Color.rgb(12, 14, 18), Ui.BG_BOTTOM), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
         val r = wheelRadius()
         centerGlow = RadialGradient(center.centerX(), center.centerY(), r * 1.6f,
             Color.argb(70, 36, 168, 255), Color.argb(0, 36, 168, 255), Shader.TileMode.CLAMP)
@@ -497,6 +499,7 @@ class ControlView(
             Kind.SETTINGS -> if (fire) onSettings()
             Kind.EXIT -> if (fire) onExit()
             Kind.DASH -> if (fire) onDash()
+            Kind.SHOT -> if (fire) onShot()
             else -> {}
         }
     }
@@ -568,7 +571,7 @@ class ControlView(
         fill.shader = dots
         cv.drawRoundRect(c.rect, corner, corner, fill)
         fill.shader = null
-        stroke.color = Color.argb(110, 60, 84, 115); stroke.strokeWidth = 1.2f * dp
+        stroke.color = Color.argb(30, 255, 255, 255); stroke.strokeWidth = 1.2f * dp
         cv.drawRoundRect(c.rect, corner, corner, stroke)
     }
 
@@ -581,7 +584,7 @@ class ControlView(
         stroke.color = Color.argb(40, 130, 150, 180)
         cv.drawLine(vx - 6 * dp, vy, vx - spread, bottom, stroke)
         cv.drawLine(vx + 6 * dp, vy, vx + spread, bottom, stroke)
-        stroke.color = Color.argb(60, 0, 213, 255)
+        stroke.color = Color.argb(36, 255, 255, 255)
         var t = 0.08f
         while (t < 1f) {   // dashed centre line, dashes growing as they come closer
             val y1 = vy + (bottom - vy) * t
@@ -650,9 +653,9 @@ class ControlView(
     private fun drawUtility(cv: Canvas, c: Ctl) {
         val r = c.rect
         val rr = r.height() / 2
-        fill.color = if (c.pressed) Ui.ACCENT_DARK else Color.argb(200, 17, 25, 37)
+        fill.color = if (c.pressed) Ui.TEAL_DARK else Color.argb(210, 24, 28, 36)
         cv.drawRoundRect(r, rr, rr, fill)
-        stroke.color = if (c.pressed) Ui.ACCENT else Color.argb(160, 60, 84, 115); stroke.strokeWidth = 1.5f * dp
+        stroke.color = if (c.pressed) Ui.TEAL else Color.argb(36, 255, 255, 255); stroke.strokeWidth = 1.2f * dp
         cv.drawRoundRect(r, rr, rr, stroke)
         label(cv, c.label, r.centerX(), r.centerY() + 4.5f * dp, r.width() - 10 * dp, 12f)
     }

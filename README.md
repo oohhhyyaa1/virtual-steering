@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/logo.png" width="120" alt="Virtual Steering logo"></p>
 
-<h1 align="center">Virtual Steering 2.0</h1>
+<h1 align="center">Virtual Steering 2.1</h1>
 
 <p align="center"><i>Your phone. Your wheel. Your simulator.</i></p>
 
@@ -16,6 +16,13 @@ The PC sees a normal <b>Xbox 360 controller</b> (or keyboard keys), so it works 
 Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.exe (C++) ──► virtual Xbox 360 pad / keyboard ──► game
                    ◄── force feedback · game telemetry · profile ──
 ```
+
+## New in 2.1
+- **New look** on PC and phone: dark dashboard design with cards, ring gauges, switches and slim sliders. The Studio is now sharp on high-DPI screens (125%, 150%).
+- **SHOT button**: takes a screenshot of the PC screen from the phone and saves it on **both** devices (`Pictures\Virtual Steering`). Works over USB, Wi-Fi and Bluetooth; it never sends a controller button to the game.
+- **Beginner-friendly setup**: a "Get started" guide in the Studio and a welcome screen on the phone. "Find my PC" connects in one tap when there is one PC on the network. The app now opens on its menu.
+- **More precise tilt**: drift correction no longer pulls a held gentle turn back to center, quicker response on fast turns, highest sensor rate.
+- Fixes: presets in the last row were invisible (Microsoft Flight Simulator, your own presets); New preset no longer leaves an empty preset when cancelled; live connection dot (green / orange).
 
 ## New in 2.0
 - **Game profiles**: General plus Assetto Corsa, BeamNG.drive, ETS2, ATS, Forza Horizon, MSFS and Slow Roads. The PC detects the running game and switches profile automatically (or pick one by hand). Phone steering, layout and force feedback follow the profile.
@@ -35,9 +42,9 @@ Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.ex
 </p>
 <p align="center">
   <img src="assets/screenshots/phone-dashboard.png" width="49%" alt="Phone dashboard">
-  <img src="assets/screenshots/phone-editor.png" width="49%" alt="Layout editor">
+  <img src="assets/screenshots/phone-presets.png" width="49%" alt="Presets">
 </p>
-<p align="center"><sub>Studio and dashboard screenshots were taken with simulated OutGauge test data.</sub></p>
+<p align="center"><sub>Studio and dashboard screenshots were taken with simulated BeamNG.drive (OutGauge) test data.</sub></p>
 
 ## Features
 - **Car mode**: tilt the phone like a wheel, or use the **touch wheel** (up to 540° each way for fine control). Brake and gas sit together under one thumb in touch mode.

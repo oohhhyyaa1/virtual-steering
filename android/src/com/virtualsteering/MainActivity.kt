@@ -20,6 +20,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 
 class MainActivity : Activity() {
     private lateinit var settings: Settings
@@ -96,8 +97,9 @@ class MainActivity : Activity() {
         root.addView(ScrollView(this).apply { addView(right); isVerticalScrollBarEnabled = false }, LinearLayout.LayoutParams(0, -1, 1.05f))
 
         // ----- left: title, mode, steering, reconnect -----
-        left.addView(Ui.text(this, "VIRTUAL STEERING 2.0", 24f, bold = true).apply { letterSpacing = 0.06f })
-        left.addView(Ui.text(this, "Your phone. Your wheel. Your simulator.", 13f, Ui.ACCENT))
+        left.addView(Ui.text(this, "Welcome back", 13f, Ui.TEXT_DIM))
+        left.addView(Ui.text(this, "Let's drive", 30f, bold = true))
+        left.addView(Ui.text(this, "VIRTUAL STEERING 2.1", 11f, Ui.TEAL, bold = true).apply { letterSpacing = 0.18f; setPadding(0, dp(2f).toInt(), 0, 0) })
 
         left.addView(section("MODE"))
         val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -201,8 +203,8 @@ class MainActivity : Activity() {
     }
 
     private fun styleChoice(v: LinearLayout, selected: Boolean) {
-        v.background = if (selected) Ui.rounded(this, Color.argb(60, 36, 168, 255), Ui.ACCENT, 8f, 2f)
-                       else Ui.rounded(this, Ui.CARD, Ui.CARD_STROKE, 8f)
+        v.background = if (selected) Ui.rounded(this, Ui.SELECTED_FILL, Ui.TEAL, 18f, 1.5f)
+                       else Ui.rounded(this, Ui.CARD, Ui.CARD_STROKE, 18f)
     }
 
     private fun setMode(m: Int) {
@@ -342,7 +344,8 @@ class MainActivity : Activity() {
         val v = ControlView(this, state, tilt, settings,
             onSettings = { Dialogs.settings(this, settings, tilt) { hideSystemBars(); tilt.smoothing = settings.smoothing; control?.relayout() } },
             onExit = { disconnect("", retry = false) },
-            onDash = { openDashboard() })
+            onDash = { openDashboard() },
+            onShot = { takeShot() })
         v.status = status@{
             val ping = feedback.pingMs
             val pingText = if (ping >= 0) "  ·  ping ${ping.toInt()} ms" else ""
@@ -366,6 +369,39 @@ class MainActivity : Activity() {
     }
 
     /** Presets menu; after applying, reload everything a preset can change. */
+    /** SHOT: the PC saves a screenshot and streams it here; it lands in the phone's Pictures too. */
+    private fun takeShot() {
+        val s = v2
+        if (s == null || !s.requestShot()) {
+            Toast.makeText(this, "Update the PC app to 2.1 to take screenshots", Toast.LENGTH_SHORT).show()
+            return
+        }
+        s.onShot = { name, jpeg ->
+            val saved = jpeg != null && saveToGallery(name.ifEmpty { "Screenshot.jpg" }, jpeg)
+            ui.post {
+                Toast.makeText(this, if (saved) "Screenshot saved on PC and phone (Pictures/Virtual Steering)"
+                                     else "Screenshot failed. Is the PC app running?", Toast.LENGTH_SHORT).show()
+            }
+        }
+        Toast.makeText(this, "Taking PC screenshot", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun saveToGallery(name: String, jpeg: ByteArray): Boolean = try {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val v = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Virtual Steering")
+            }
+            val uri = contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v)!!
+            contentResolver.openOutputStream(uri)!!.use { it.write(jpeg) }
+        } else {   // Android 8-9: app's own Pictures folder, no permission needed
+            val dir = java.io.File(getExternalFilesDir(android.os.Environment.DIRECTORY_PICTURES), "Virtual Steering").apply { mkdirs() }
+            java.io.File(dir, name).writeBytes(jpeg)
+        }
+        true
+    } catch (_: Exception) { false }
+
     private fun openPresets() = PresetsMenu.open(this, settings) {
         state.mode = settings.mode
         tilt.smoothing = settings.smoothing

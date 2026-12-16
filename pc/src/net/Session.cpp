@@ -1,5 +1,7 @@
 #include "net/Session.h"
 
+#include <algorithm>
+
 namespace vs {
 
 // ---------- Hub ----------
@@ -53,6 +55,16 @@ void Hub::onLinkClosed(Source src) {
     if (phone_.source == src) phone_ = PhoneInfo{};
 }
 
+void Hub::setShot(bool ok, const std::string& name, std::shared_ptr<const std::vector<uint8_t>> data) {
+    std::lock_guard lock(mu_);
+    shot_.gen++;
+    shot_.ok = ok; shot_.name = name; shot_.data = std::move(data);
+}
+Hub::Shot Hub::shot() {
+    std::lock_guard lock(mu_);
+    return shot_;
+}
+
 // ---------- Session ----------
 void Session::reset() {
     if (v2_) hub_.onLinkClosed(src_);
@@ -97,6 +109,32 @@ void Session::onMessage(const v2::Message& m) {
         hub_.onHeartbeat(src_, rx, loss, r.ok() && ping != 0xFFFF ? ping : -1);
         break;
     }
+    case v2::ShotRequest: {
+        uint8_t id = r.u8();
+        if (!r.ok() || !v2_) return;
+        shotId_ = id;
+        shotWanted_ = true;
+        shotAfterGen_ = hub_.shot().gen;
+        shotData_.reset();
+        shotQueue_.clear();
+        shotDeadline_ = Clock::now() + std::chrono::seconds(20);
+        hub_.requestShot();
+        break;
+    }
+    case v2::ShotNeed: {
+        uint8_t id = r.u8();
+        uint16_t n = r.u16();
+        if (!r.ok() || id != shotId_ || !shotData_) return;
+        if (n == 0) { shotData_.reset(); shotQueue_.clear(); return; }   // phone has it all
+        size_t chunks = (shotData_->size() + v2::kShotChunk - 1) / v2::kShotChunk;
+        for (uint16_t k = 0; k < n && k < 400; ++k) {
+            uint16_t idx = r.u16();
+            if (!r.ok()) break;
+            if (idx < chunks) shotQueue_.push_back(idx);
+        }
+        shotDeadline_ = Clock::now() + std::chrono::seconds(20);
+        break;
+    }
     default: break;   // unknown types are ignored (forward compatibility)
     }
 }
@@ -106,7 +144,7 @@ void Session::outgoing(std::vector<std::vector<uint8_t>>& out) {
     if (helloPending_) {
         helloPending_ = false;
         v2::Writer w;
-        w.u8(v2::kProtoVersion).u8(1).u32(v2::kPcCaps).str("2.0.0").str("PC");
+        w.u8(v2::kProtoVersion).u8(1).u32(v2::kPcCaps).str("2.1.0").str("PC");
         out.push_back(v2::frame(v2::Hello, seq_++, w.bytes()));
     }
 
@@ -166,6 +204,37 @@ void Session::outgoing(std::vector<std::vector<uint8_t>>& out) {
             v2::Writer w;
             w.str(a.id).str(a.name).u8(a.mode).u8(a.reason);
             out.push_back(v2::frame(v2::Profile, seq_++, w.bytes(), 1));
+        }
+    }
+
+    // Screenshot: announce once captured, then a few chunks per input packet so steering is never starved.
+    if (shotWanted_) {
+        Hub::Shot sh = hub_.shot();
+        if (sh.gen != shotAfterGen_) {
+            shotWanted_ = false;
+            v2::Writer w;
+            size_t chunks = sh.ok && sh.data ? (sh.data->size() + v2::kShotChunk - 1) / v2::kShotChunk : 0;
+            w.u8(shotId_).u8(sh.ok ? 1 : 0).u32(static_cast<uint32_t>(sh.ok && sh.data ? sh.data->size() : 0))
+             .u16(static_cast<uint16_t>(chunks)).str(sh.name);
+            out.push_back(v2::frame(v2::ShotInfo, seq_++, w.bytes()));
+            if (chunks && chunks < 65000) {
+                shotData_ = sh.data;
+                for (size_t i = 0; i < chunks; ++i) shotQueue_.push_back(static_cast<uint16_t>(i));
+            }
+        } else if (now > shotDeadline_) shotWanted_ = false;
+    }
+    if (shotData_) {
+        if (now > shotDeadline_) { shotData_.reset(); shotQueue_.clear(); }
+        for (int k = 0; k < 4 && !shotQueue_.empty(); ++k) {
+            uint16_t idx = shotQueue_.front();
+            shotQueue_.pop_front();
+            size_t off = size_t(idx) * v2::kShotChunk;
+            size_t n = std::min(v2::kShotChunk, shotData_->size() - off);
+            v2::Writer w;
+            w.u8(shotId_).u16(idx);
+            std::vector<uint8_t> payload = w.bytes();
+            payload.insert(payload.end(), shotData_->begin() + off, shotData_->begin() + off + n);
+            out.push_back(v2::frame(v2::ShotData, seq_++, payload));
         }
     }
 }

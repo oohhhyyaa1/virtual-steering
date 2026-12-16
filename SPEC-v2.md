@@ -39,13 +39,17 @@ Nothing here changes the code yet. v1 (see `PROTOCOL.md`) stays valid and unchan
 | 0x05 | PROFILE_ACK | phone → PC | reply | §2.4 |
 | 0x06 | SETTINGS | both | on change | §2.5 |
 | 0x07 | HEARTBEAT | both | 1 Hz | §2.6 |
+| 0x08 | SHOT_REQUEST | phone → PC | on tap | §2.7 |
+| 0x09 | SHOT_INFO | PC → phone | once | §2.7 |
+| 0x0A | SHOT_DATA | PC → phone | 4 per INPUT | §2.7 |
+| 0x0B | SHOT_NEED | phone → PC | as needed | §2.7 |
 
 ### 2.1 HELLO
 | Type | Field |
 |---|---|
 | u8 | protoVersion = 2 |
 | u8 | role: 0 phone, 1 PC |
-| u32 | capabilities bitmask: bit0 FEEDBACK2, bit1 TELEMETRY, bit2 PROFILE, bit3 SETTINGS, bit4 HEARTBEAT |
+| u32 | capabilities bitmask: bit0 FEEDBACK2, bit1 TELEMETRY, bit2 PROFILE, bit3 SETTINGS, bit4 HEARTBEAT, bit5 SCREENSHOT (2.1) |
 | str | appVersion, e.g. `"2.0.0"` |
 | str | deviceName |
 
@@ -102,6 +106,9 @@ The phone never applies a profile mid-steer: it waits until throttle and brake a
 
 ### 2.6 HEARTBEAT
 `u32 uptimeMs`, `u16 rxRate` (packets/s the sender currently receives), `u16 lossPermille`, and from phones `u16 pingMs` (0xFFFF = unknown; receivers must accept heartbeats without it). Feeds the diagnostics screens. Connection health: **connected** if loss < 2 % and ping < 80 ms; **unstable** if either is exceeded or a heartbeat is missed; **disconnected** after 3 missed heartbeats or the input failsafe firing.
+
+### 2.7 Screenshots (2.1, capability bit5)
+The phone sends SHOT_REQUEST `u8 id`. The PC captures the primary monitor (scaled to at most 1920 px wide), saves a JPEG in `Pictures\Virtual Steering`, and answers SHOT_INFO `u8 id, u8 ok, u32 size, u16 chunks, str fileName`, then SHOT_DATA `u8 id, u16 index, bytes` (1000-byte chunks, 4 per received INPUT packet so input and feedback keep flowing). When no chunk arrived for 0.4 s the phone sends SHOT_NEED `u8 id, u16 count, u16 index × count` with the missing chunks (UDP may drop some); `count = 0` means complete. The phone saves the same file name in `Pictures/Virtual Steering`. Either side gives up after about 20 s. Peers without bit5 never send or receive these messages.
 
 ## 3. Threading rules (PC)
 - Network threads decode and hand INPUT to `InputState` exactly as today.

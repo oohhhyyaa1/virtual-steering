@@ -6,6 +6,7 @@
 #include "net/Session.h"
 #include "profiles/Profiles.h"
 #include "studio/Studio.h"
+#include "Screenshot.h"
 
 #include <winsock2.h>
 #include <windows.h>
@@ -309,6 +310,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
         uint32_t gen;
         vs::ActiveProfile act = hub.active(&gen);
         if (gen != appliedGen) { appliedGen = gen; applyProfile(profiles.get(act.id)); }
+        if (hub.takeShotRequest()) {   // phone pressed SHOT: capture off the UI thread
+            std::thread([&hub, &activity] {
+                auto data = std::make_shared<std::vector<uint8_t>>();
+                std::string name; std::wstring path;
+                bool ok = vs::captureScreenshot(*data, name, path);
+                activity.add(ok ? "Screenshot saved: " + name : std::string("Screenshot failed"));
+                hub.setShot(ok, name, data);
+            }).detach();
+        }
         if (!IsWindowVisible(hwnd)) {   // hidden in the tray: no drawing, just keep handling messages
             MsgWaitForMultipleObjects(0, nullptr, FALSE, 200, QS_ALLINPUT);
             continue;

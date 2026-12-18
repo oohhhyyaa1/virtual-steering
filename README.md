@@ -128,6 +128,11 @@ If you like it, a star on this repo helps other people find it.
    - **Bluetooth**: pair the phone with the PC once in Windows settings, then pick the PC in the list.
 3. Hold the phone in your neutral position and tap **CENTER**.
 
+**Phone app through F-Droid**: in the F-Droid app open Settings > Repositories, tap +, and enter the address below (or open [this link](https://fdroid.link/#https://raw.githubusercontent.com/oohhhyyaa1/virtual-steering/fdroid/repo?fingerprint=5B15DB1853CE84C8F4590ED4959ACB58AA3D0BE66191CB8289DD8B1336BC3A53) on the phone). Updates then arrive there too.
+```
+https://raw.githubusercontent.com/oohhhyyaa1/virtual-steering/fdroid/repo?fingerprint=5B15DB1853CE84C8F4590ED4959ACB58AA3D0BE66191CB8289DD8B1336BC3A53
+```
+
 ### Controls
 | | Car | Plane |
 |---|---|---|

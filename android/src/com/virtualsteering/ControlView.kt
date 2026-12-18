@@ -139,6 +139,7 @@ class ControlView(
     private fun stickR() = 56 * dp
     @Volatile private var controls = listOf<Ctl>()
     private val byPointer = HashMap<Int, Ctl>()
+    private val pedalFilters = HashMap<Ctl, PedalFilter>()
     private val dragStart = HashMap<Int, Pair<Float, Float>>()  // pointer -> (start y, start value) for the throttle lever
     /** Status line, re-read every frame (connection, ping, rumble). */
     var status: () -> String = { "" }
@@ -686,7 +687,9 @@ class ControlView(
             Kind.GAS, Kind.BRAKE -> {
                 val target = if (settings.pedalPressure && settings.pressureCalibrated) pressureAmount(e, i)
                              else slideAmount(r, e.getY(i))
-                c.value = if (first) target else c.value + 0.45f * (target - c.value)  // smooth jitter
+                val f = pedalFilters.getOrPut(c) { PedalFilter() }
+                if (first) f.reset()
+                c.value = f.update(target, e.eventTime)   // median + time-based smoothing + hysteresis (PedalMath.kt)
             }
             Kind.THROTTLE -> {
                 // Drag the lever relative to where you grabbed it, so touching it never makes the throttle jump.
@@ -772,7 +775,7 @@ class ControlView(
         byPointer.keys.toList().forEach { release(it, fire = false) }
         byPointer.clear()
         closeWheel()
-        dragStart.clear(); wheelLast.clear(); aimLast.clear(); aimTime.clear(); lookFrom.clear()
+        dragStart.clear(); wheelLast.clear(); aimLast.clear(); aimTime.clear(); lookFrom.clear(); pedalFilters.values.forEach { it.reset() }
         aimOwner = -1
         lookX = 0f; lookY = 0f
         synchronized(aimLock) { fingerVX = 0f; fingerVY = 0f; clearBank = true }
@@ -803,7 +806,7 @@ class ControlView(
         if (byPointer.values.any { it === c }) return  // another finger still on it
         c.pressed = false
         when (c.kind) {
-            Kind.GAS, Kind.BRAKE, Kind.RUDDER -> c.value = 0f   // springs back
+            Kind.GAS, Kind.BRAKE, Kind.RUDDER -> { c.value = 0f; pedalFilters[c]?.reset() }   // springs back
             Kind.MOVE -> if (runLock) { moveX = 0f; moveY = 1f } else { moveX = 0f; moveY = 0f; moveOrigin[0] = moveHome[0]; moveOrigin[1] = moveHome[1] }
             Kind.ADS -> if (!settings.adsToggle) adsOn = false
             Kind.SETTINGS -> if (fire) onSettings()

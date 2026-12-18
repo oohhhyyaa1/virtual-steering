@@ -38,6 +38,10 @@ jobs:
         run: |
           kotlinc android/src/com/virtualsteering/AimMath.kt android/test/AimMathTest.kt -include-runtime -nowarn -d aim.jar
           java -jar aim.jar
+      - name: Pedal filter
+        run: |
+          kotlinc android/src/com/virtualsteering/PedalMath.kt android/test/PedalMathTest.kt -include-runtime -nowarn -d pedal.jar
+          java -jar pedal.jar
       - uses: actions/upload-artifact@v4
         with:
           name: virtual-steering-apk-unsigned

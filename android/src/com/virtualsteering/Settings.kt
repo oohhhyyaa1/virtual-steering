@@ -295,17 +295,24 @@ class Settings(context: Context) {
         Layouts.buttons(mode).filter { buttonShown(it) }.map { it to buttonLabel(it) }
 
     /** Deadzone + expo curve on a -1..1 value. */
-    fun shape(x: Float): Float {
-        val c = x.coerceIn(-1f, 1f)
-        val dz = deadzone
-        if (abs(c) <= dz) return 0f
-        val v = (abs(c) - dz) / (1f - dz)
-        val e = expo
-        val y = when (curveType) {
-            1 -> v
-            2 -> 1f - Math.pow((1f - v).toDouble(), 1.6 + 1.4 * e).toFloat()   // fast off center, expo = how fast
-            else -> (1f - e) * v + e * v * v * v
-        }
-        return sign(c) * y.coerceIn(0f, 1f)
-    }
+    fun shape(x: Float): Float = FlightMath.shape(x, deadzone, expo, curveType)
+
+    // ----- Flight (plane mode): each axis can be tuned on its own. Defaults keep the old behaviour. -----
+    /** Pitch dead zone; negative = same as the roll / wheel dead zone (the old shared setting). */
+    var pitchDeadzone: Float
+        get() = p.getFloat(k("pitchDeadzone"), p.getFloat(gk("pitchDeadzone"), -1f))
+        set(v) = p.edit().putFloat(k("pitchDeadzone"), v).apply()
+    var invertRoll: Boolean
+        get() = p.getBoolean(k("invertRoll"), p.getBoolean(gk("invertRoll"), false))
+        set(v) = p.edit().putBoolean(k("invertRoll"), v).apply()
+    var rudderSens: Float
+        get() = p.getFloat(k("rudderSens"), p.getFloat(gk("rudderSens"), 1f))
+        set(v) = p.edit().putFloat(k("rudderSens"), v).apply()
+    var rudderDeadzone: Float
+        get() = p.getFloat(k("rudderDeadzone"), p.getFloat(gk("rudderDeadzone"), 0f))
+        set(v) = p.edit().putFloat(k("rudderDeadzone"), v).apply()
+    var throttleCurve: Float
+        get() = p.getFloat(k("throttleCurve"), p.getFloat(gk("throttleCurve"), 1f))
+        set(v) = p.edit().putFloat(k("throttleCurve"), v).apply()
+    fun shapePitch(x: Float): Float = FlightMath.shape(x, if (pitchDeadzone >= 0f) pitchDeadzone else deadzone, expo, curveType)
 }

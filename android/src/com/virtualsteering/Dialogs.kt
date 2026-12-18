@@ -110,6 +110,17 @@ object Dialogs {
             text = "Invert pitch"; isChecked = s.invertPitch
             setOnCheckedChangeListener { _, c -> s.invertPitch = c }
         })
+        if (plane) {
+            col.addView(CheckBox(a).apply {
+                text = "Invert roll (bank)"; isChecked = s.invertRoll
+                setOnCheckedChangeListener { _, c -> s.invertRoll = c }
+            })
+            col.addView(TextView(a).apply { text = "FLIGHT AXES"; textSize = 13f; alpha = 0.7f; letterSpacing = 0.15f; setPadding(0, 24, 0, 4) })
+            slider("Pitch dead zone (0 = use the roll dead zone)", 0, 30, (max(0f, s.pitchDeadzone) * 100).roundToInt(), "%") { s.pitchDeadzone = if (it == 0) -1f else it / 100f }
+            slider("Rudder sensitivity", 30, 200, (s.rudderSens * 100).roundToInt(), "%") { s.rudderSens = it / 100f }
+            slider("Rudder dead zone", 0, 30, (s.rudderDeadzone * 100).roundToInt(), "%") { s.rudderDeadzone = it / 100f }
+            slider("Throttle response (100 = linear, higher = finer at low power)", 50, 250, (s.throttleCurve * 100).roundToInt(), "") { s.throttleCurve = it / 100f }
+        }
         col.addView(TextView(a).apply { text = "PEDALS"; textSize = 13f; alpha = 0.7f; letterSpacing = 0.15f; setPadding(0, 24, 0, 4) })
         val gasName = if (plane) "Brakes" else "Gas"
         if (!plane) {

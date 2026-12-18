@@ -519,10 +519,11 @@ class ControlView(
         if (bits and Protocol.RT != 0) { gas = 1f; throttle = 1f }
         if (bits and Protocol.LT != 0) brake = 1f
         if (plane) {
-            val p = settings.shape(pitchDeg() / settings.pitchRange)
+            val p = settings.shapePitch(pitchDeg() / settings.pitchRange)
             state.pitch = if (settings.invertPitch) -p else p
-            state.throttle = throttle
-            state.rudder = rudder
+            if (settings.invertRoll) state.steer = -state.steer
+            state.throttle = FlightMath.throttle(throttle, settings.throttleCurve)
+            state.rudder = FlightMath.rudder(rudder, settings.rudderSens, settings.rudderDeadzone)
         } else {
             state.pitch = 0f
             state.throttle = settings.pedal(gas, settings.gasDeadzone, settings.gasCurve)

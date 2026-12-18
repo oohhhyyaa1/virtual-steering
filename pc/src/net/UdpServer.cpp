@@ -32,17 +32,32 @@ void UdpServer::run() {
         int n = recvfrom(s, reinterpret_cast<char*>(buf), sizeof buf, 0, reinterpret_cast<sockaddr*>(&from), &fromLen);
         if (n <= 0) continue;
         bool samePeer = from.sin_addr.s_addr == peer.sin_addr.s_addr && from.sin_port == peer.sin_port;
+        const bool strict = hub_->trust && hub_->trust->requirePairing();   // Wi-Fi input must be signed by a paired phone
+        // While a paired phone is driving, a stranger cannot take its place (neither by HELLO nor by raw packets).
+        const bool occupied = strict && !samePeer && session.authenticated() && state_->snapshot().live;
+        Packet p;
+        bool haveInput = false;
         if (n >= 2 && buf[0] == 0x56 && buf[1] == 0x4D) {   // v2 message: exactly one per datagram
             v2::Message m;
             size_t used = 0;
             if (v2::parse(buf, n, m, used) != v2::Parse::Ok || used != static_cast<size_t>(n)) continue;
+            if (occupied) continue;
+            if (m.type == v2::SignedInput) {
+                if (!samePeer) continue;                 // the session (and its key) belongs to the peer that said HELLO
+                if (!session.onSignedInput(m, p)) continue;
+                haveInput = true;
+            } else {
+                if (!samePeer) { session.reset(); peer = from; }
+                session.onMessage(m);
+                continue;
+            }
+        } else {
+            if (strict || occupied) continue;            // unsigned (older phone) input is refused when pairing is required
+            if (!decode(buf, n, p)) continue;
             if (!samePeer) { session.reset(); peer = from; }
-            session.onMessage(m);
-            continue;
+            haveInput = true;
         }
-        Packet p;
-        if (!decode(buf, n, p)) continue;
-        if (!samePeer) { session.reset(); peer = from; }
+        if (!haveInput) continue;
         char ip[INET_ADDRSTRLEN] = {};
         inet_ntop(AF_INET, &from.sin_addr, ip, sizeof ip);
         state_->submit(p, Source::WiFi, ip);

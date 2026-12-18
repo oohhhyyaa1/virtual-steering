@@ -7,6 +7,8 @@
 #include "net/Session.h"
 
 #include <cstdio>
+#include <cstring>
+#include <filesystem>
 #include <cstdlib>
 #include <random>
 #include <vector>
@@ -145,6 +147,92 @@ int main() {
         hello(0);                                                 // phone restarted: counter starts over
         beat(1, 50);     CHECK(hub.phone().phoneRxRate == 50);
         std::printf("session: stale/duplicate/wraparound handled\n");
+    }
+
+    // Pairing: known-answer tests for the crypto, then a full signed session.
+    {
+        using namespace vs;
+        auto hexOf = [](const crypto::Digest& d) { std::string h; char b[3]; for (auto x : d) { std::snprintf(b, 3, "%02x", x); h += b; } return h; };
+        CHECK(hexOf(crypto::sha256(reinterpret_cast<const uint8_t*>("abc"), 3)) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        CHECK(hexOf(crypto::sha256(nullptr, 0)) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        std::string two = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";   // 2 blocks of padding
+        CHECK(hexOf(crypto::sha256(reinterpret_cast<const uint8_t*>(two.data()), two.size())) == "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+        // RFC 4231 test cases 1 and 2 (and 6: key longer than the block size)
+        std::vector<uint8_t> k1(20, 0x0b);
+        CHECK(hexOf(crypto::hmacSha256(k1.data(), k1.size(), reinterpret_cast<const uint8_t*>("Hi There"), 8)) == "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7");
+        CHECK(hexOf(crypto::hmacSha256(reinterpret_cast<const uint8_t*>("Jefe"), 4, reinterpret_cast<const uint8_t*>("what do ya want for nothing?"), 28)) == "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+        std::vector<uint8_t> k6(131, 0xaa);
+        std::string m6 = "Test Using Larger Than Block-Size Key - Hash Key First";
+        CHECK(hexOf(crypto::hmacSha256(k6.data(), k6.size(), reinterpret_cast<const uint8_t*>(m6.data()), m6.size())) == "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54");
+        {   // Golden vector shared with the phone: computed with Java's javax.crypto, the provider Android uses (see SPEC-v2.md 2.10).
+            uint8_t sec[16], pn[16], cn[16], pk[24];
+            for (int i = 0; i < 16; ++i) { sec[i] = uint8_t(i + 1); pn[i] = uint8_t(0xA0 + i); cn[i] = uint8_t(0xB0 + i); }
+            for (int i = 0; i < 24; ++i) pk[i] = uint8_t(i);
+            auto key = sessionKey(sec, pn, cn);
+            CHECK(hexOf(key) == "ce129a9fcb90a944aacea5878c46f0c468c613a7fa0505e20a492fc4ab3ffbb9");
+            uint8_t mac[8]; inputMac(key, pk, 24, mac);
+            crypto::Digest md{}; std::memcpy(md.data(), mac, 8);
+            CHECK(hexOf(md).substr(0, 16) == "c4221bf7e3078464");
+        }
+        std::vector<uint8_t> raw{1, 2, 3, 4, 5, 250, 251, 252}, back;
+        CHECK(crypto::base32Decode(crypto::base32Encode(raw.data(), raw.size()), back) && back == raw);
+        CHECK(!crypto::base32Decode("AB!C", back));
+
+        auto file = std::filesystem::temp_directory_path() / "vs_trust_test.txt";
+        std::filesystem::remove(file);
+        {
+            TrustStore ts(file);
+            CHECK(!ts.requirePairing() && ts.devices().empty());
+            std::string code = ts.beginPairing();
+            CHECK(code.size() == 32 + 7);   // 32 letters in 8 groups
+            Hub hub; hub.trust = &ts; InputState st; Session ses(hub, st, Source::WiFi);
+            // the phone types the code
+            std::vector<uint8_t> dec; CHECK(crypto::base32Decode(code, dec) && dec.size() == kKeyIdLen + kSecretLen);
+            uint8_t id[kKeyIdLen], secret[kSecretLen], phoneNonce[kNonceLen];
+            std::memcpy(id, dec.data(), kKeyIdLen); std::memcpy(secret, dec.data() + kKeyIdLen, kSecretLen);
+            crypto::randomBytes(phoneNonce, kNonceLen);
+            v2::Writer h; h.u8(2).u8(0).u32(0x3FF).str("2.1.0").str("Test phone").u8(1);
+            for (auto b : id) h.u8(b);
+            for (auto b : phoneNonce) h.u8(b);
+            auto fr = v2::frame(v2::Hello, 1, h.bytes()); v2::Message hm; size_t u = 0; v2::parse(fr.data(), fr.size(), hm, u);
+            ses.onMessage(hm);
+            std::vector<std::vector<uint8_t>> out; ses.outgoing(out);
+            // find the PC hello and read its trailer
+            uint8_t pcNonce[kNonceLen] = {}; bool known = false;
+            for (auto& f : out) { v2::Message m; size_t used = 0; if (v2::parse(f.data(), f.size(), m, used) == v2::Parse::Ok && m.type == v2::Hello) {
+                v2::Reader r(m.payload, m.length); r.u8(); r.u8(); r.u32(); r.str(); r.str(); known = r.u8() & 1; for (auto& b : pcNonce) b = r.u8(); CHECK(r.ok()); } }
+            CHECK(known);
+            auto key = sessionKey(secret, phoneNonce, pcNonce);
+            auto sign = [&](uint16_t seq, const crypto::Digest& k) {
+                Packet p = neutralPacket(); p.seq = seq; p.steer = 1234;
+                std::vector<uint8_t> pay(reinterpret_cast<uint8_t*>(&p), reinterpret_cast<uint8_t*>(&p) + kPacketSize);
+                uint8_t mac[kMacLen]; inputMac(k, pay.data(), pay.size(), mac); pay.insert(pay.end(), mac, mac + kMacLen);
+                auto f = v2::frame(v2::SignedInput, seq, pay); v2::Message m; size_t used = 0; v2::parse(f.data(), f.size(), m, used);
+                return std::make_pair(f, m);
+            };
+            Packet got;
+            auto good = sign(10, key);
+            CHECK(ses.onSignedInput(good.second, got) && got.steer == 1234 && got.seq == 10);
+            CHECK(ses.authenticated());
+            CHECK(ts.devices().size() == 1 && ts.devices()[0].name == "Test phone");   // pending code became trusted
+            CHECK(!ses.onSignedInput(good.second, got));                                  // replay of the same packet
+            auto older = sign(9, key); CHECK(!ses.onSignedInput(older.second, got));       // older packet
+            auto bad = sign(11, crypto::sha256(secret, 4)); CHECK(!ses.onSignedInput(bad.second, got));   // wrong key
+            auto tampered = sign(12, key); auto copy = tampered.first; copy[8 + 5] ^= 1;   // flip a bit in the payload
+            { v2::Message m; size_t used = 0; CHECK(v2::parse(copy.data(), copy.size(), m, used) != v2::Parse::Ok); }   // CRC catches it
+            // a different session (new nonces) cannot reuse the old key
+            ses.reset();
+            CHECK(!ses.onSignedInput(sign(20, key).second, got));
+            // persistence and revocation
+            TrustStore again(file);
+            CHECK(again.devices().size() == 1);
+            uint8_t sec2[kSecretLen]; CHECK(again.lookup(id, sec2) && std::memcmp(sec2, secret, kSecretLen) == 0);
+            again.setRequirePairing(true);
+            TrustStore third(file); CHECK(third.requirePairing());
+            third.remove(id); CHECK(third.devices().empty() && !third.lookup(id, sec2));
+        }
+        std::filesystem::remove(file);
+        std::printf("pairing: crypto vectors, signed session, replay and wrong key rejected\n");
     }
 
     // Failsafe: buttons and gas go first, the wheel is held then eased to center, everything is neutral at the end.

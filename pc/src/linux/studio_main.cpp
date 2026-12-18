@@ -118,6 +118,8 @@ int main(int argc, char** argv) {
     vs::ActivityLog activity;
     hub.telemetry = &telemetry;
     hub.ffb = &ffb;
+    vs::TrustStore trust(vs::platform::configDir() / "trusted_phones.txt");
+    hub.trust = &trust;
     telemetry.start();
 
     vs::Profile general = profiles.get("general");

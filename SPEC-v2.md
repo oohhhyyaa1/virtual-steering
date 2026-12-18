@@ -45,13 +45,14 @@ Nothing here changes the code yet. v1 (see `PROTOCOL.md`) stays valid and unchan
 | 0x0B | SHOT_NEED | phone → PC | as needed | §2.7 |
 | 0x0C | KEYS | PC → phone | on change, repeated every 3 s | §2.8 |
 | 0x0D | PRESS_COUNTS | phone → PC | 150 ms after a press (every 25 ms), else 1 s | §2.9 |
+| 0x0E | SIGNED_INPUT | phone → PC | every input packet, Wi-Fi, paired phones | §2.10 |
 
 ### 2.1 HELLO
 | Type | Field |
 |---|---|
 | u8 | protoVersion = 2 |
 | u8 | role: 0 phone, 1 PC |
-| u32 | capabilities bitmask: bit0 FEEDBACK2, bit1 TELEMETRY, bit2 PROFILE, bit3 SETTINGS, bit4 HEARTBEAT, bit5 SCREENSHOT, bit6 SHOOTER, bit7 KEYS, bit8 PRESS_COUNTS |
+| u32 | capabilities bitmask: bit0 FEEDBACK2, bit1 TELEMETRY, bit2 PROFILE, bit3 SETTINGS, bit4 HEARTBEAT, bit5 SCREENSHOT, bit6 SHOOTER, bit7 KEYS, bit8 PRESS_COUNTS, bit9 AUTH |
 | str | appVersion, e.g. `"2.0.0"` |
 | str | deviceName |
 
@@ -231,3 +232,39 @@ PC rules: the first message after HELLO (or after a stall) is only a starting po
 down, 35 ms up, at most 8 queued). A message for a packet we have not received yet waits for it; one for a packet
 already passed is ignored (counters are cumulative, the next repeat covers it). A delta of 128 or more is treated as stale.
 Once a phone has sent counters, parity replay is off for that phone.
+
+### 2.10 Pairing and SIGNED_INPUT (capability bit9)
+Goal: stop other devices on the network from driving the PC or asking for screenshots. Not a goal: hiding the data
+(nothing is encrypted) or stopping a network attacker from disturbing a connection (denial of service).
+
+**Pairing code.** Studio shows 20 random bytes as 32 Base32 letters (RFC 4648, groups of four): key id (4 bytes) +
+secret (16 bytes). It is valid for 10 minutes and for one phone. The user types it on the phone; it never crosses the
+network. Both ends keep the secret. The PC saves paired phones in `trusted_phones.txt` in its config folder (plain text,
+protect it like a password file); the phone keeps it in the app's private storage. One code per phone: a phone remembers
+a single PC.
+
+**HELLO trailers (optional; older peers ignore them).**
+- Phone → PC, after the device name: `u8 1`, keyId[4], phoneNonce[16] (random per connection).
+- PC → phone, after the device name: `u8 flags` (bit0 = the PC knows the key, bit1 = pairing required), pcNonce[16].
+
+**Session key** = HMAC-SHA256(secret, "vs-session-1" ‖ phoneNonce ‖ pcNonce). Fresh nonces on every HELLO mean a recorded
+session cannot be replayed into a new one.
+
+**SIGNED_INPUT** payload: the 24-byte v1 input packet ‖ 8-byte MAC, MAC = first 8 bytes of
+HMAC-SHA256(sessionKey, "vs-input-1" ‖ packet). The PC accepts it only if the MAC verifies (constant-time compare) and the
+packet's `seq` is newer than the last accepted one in this session (so a recorded packet cannot be played back). The first
+verified packet of a pending code turns it into a trusted phone. Over Wi-Fi/UDP only; USB is localhost and Bluetooth is
+paired by the OS.
+
+**Policy.** Default: unsigned v1 packets are still accepted, so older phones keep working. With "Require pairing" on, the
+PC drops unsigned Wi-Fi input, ignores screenshot requests from unauthenticated sessions, and while a paired phone is
+driving it ignores other addresses. A phone that is paired but whose PC went quiet for 1 s falls back to unsigned packets
+(unless the PC requires pairing) so control resumes after a PC restart.
+
+Golden vector (secret 01..10, phoneNonce A0..AF, pcNonce B0..BF, packet 00..17):
+sessionKey `ce129a9fcb90a944aacea5878c46f0c468c613a7fa0505e20a492fc4ab3ffbb9`, MAC `c4221bf7e3078464`. Checked by
+`protocol_test` against a value computed with Java's `javax.crypto`.
+
+Known limits: the 128-bit secret is shown as text, no QR; a phone pairs with one PC at a time; the Linux terminal app has no
+code entry UI (`--pair`, `--require-pairing`, `--allow-unpaired`); HMAC-SHA256 is our own portable implementation of the
+standard, tested against NIST and RFC 4231 vectors, not an audited library.

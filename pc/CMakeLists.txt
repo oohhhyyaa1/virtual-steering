@@ -21,6 +21,8 @@ if(NOT WIN32)
         src/net/TcpServer.cpp
         src/net/Discovery.cpp
         src/net/Session.cpp
+        src/net/Crypto.cpp
+        src/net/Trust.cpp
         src/telemetry/Telemetry.cpp
         src/feedback/ForceFeedback.cpp)
     target_include_directories(virtual-steering PRIVATE src)
@@ -40,7 +42,7 @@ if(NOT WIN32)
         message(STATUS "Bluetooth: off (install libsystemd-dev and pkg-config to enable it)")
     endif()
 
-    add_executable(protocol_test tools/protocol_test.cpp src/InputState.cpp src/net/Session.cpp src/telemetry/Telemetry.cpp src/feedback/ForceFeedback.cpp)
+    add_executable(protocol_test tools/protocol_test.cpp src/InputState.cpp src/net/Session.cpp src/net/Crypto.cpp src/net/Trust.cpp src/telemetry/Telemetry.cpp src/feedback/ForceFeedback.cpp)
     target_include_directories(protocol_test PRIVATE src)
     target_link_libraries(protocol_test PRIVATE Threads::Threads)
 
@@ -149,6 +151,8 @@ add_executable(VirtualSteering WIN32
     src/net/Discovery.cpp
     src/net/Adb.cpp
     src/net/Session.cpp
+    src/net/Crypto.cpp
+    src/net/Trust.cpp
     src/profiles/Profiles.cpp
     src/telemetry/Telemetry.cpp
     src/feedback/ForceFeedback.cpp
@@ -156,7 +160,7 @@ add_executable(VirtualSteering WIN32
     src/Screenshot.cpp
     res/app.rc)
 target_include_directories(VirtualSteering PRIVATE src ${json_SOURCE_DIR}/include)
-target_link_libraries(VirtualSteering PRIVATE vigem imgui_lib ws2_32 iphlpapi winmm shell32 ole32 gdiplus winhttp)
+target_link_libraries(VirtualSteering PRIVATE vigem imgui_lib ws2_32 iphlpapi winmm shell32 ole32 gdiplus winhttp bcrypt)
 if(MSVC)
 
     target_compile_options(VirtualSteering PRIVATE /utf-8 /W3 /wd4828)
@@ -170,9 +174,9 @@ if(MSVC)
 endif()
 
 # Protocol v2 robustness tests (no ViGEm or UI needed).
-add_executable(protocol_test tools/protocol_test.cpp src/InputState.cpp src/net/Session.cpp src/telemetry/Telemetry.cpp src/feedback/ForceFeedback.cpp)
+add_executable(protocol_test tools/protocol_test.cpp src/InputState.cpp src/net/Session.cpp src/net/Crypto.cpp src/net/Trust.cpp src/telemetry/Telemetry.cpp src/feedback/ForceFeedback.cpp)
 target_include_directories(protocol_test PRIVATE src)
-target_link_libraries(protocol_test PRIVATE ws2_32)
+target_link_libraries(protocol_test PRIVATE ws2_32 bcrypt)
 if(MSVC)
     target_compile_options(protocol_test PRIVATE /utf-8)
 endif()

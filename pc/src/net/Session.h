@@ -3,6 +3,7 @@
 // None of this is touched by the 250 Hz output loop.
 #include "InputState.h"
 #include "net/ProtocolV2.h"
+#include "net/Trust.h"
 #include "feedback/ForceFeedback.h"
 #include "telemetry/Telemetry.h"
 
@@ -41,6 +42,10 @@ class Hub {
 public:
     TelemetryManager* telemetry = nullptr;   // set once at startup
     ForceFeedback* ffb = nullptr;
+    TrustStore* trust = nullptr;             // phone pairing; null = feature off
+    // A phone just finished pairing (shown once in the activity log).
+    void notePaired(const std::string& name) { std::lock_guard lock(mu_); paired_.push_back(name); }
+    bool takePaired(std::string& name) { std::lock_guard lock(mu_); if (paired_.empty()) return false; name = paired_.front(); paired_.erase(paired_.begin()); return true; }
     void setActive(const ActiveProfile& p);
     ActiveProfile active(uint32_t* generation = nullptr);
     uint32_t generation() const { return gen_; }
@@ -74,6 +79,7 @@ private:
     Shot shot_;
     std::vector<uint8_t> keys_;
     uint32_t keysGen_ = 0;
+    std::vector<std::string> paired_;
 };
 
 class Session {
@@ -84,6 +90,9 @@ public:
     void outgoing(std::vector<std::vector<uint8_t>>& out);
     void reset();   // link dropped / new phone
     bool v2() const { return v2_; }
+    // A SIGNED_INPUT message: true and `out` filled only if the MAC and sequence check out.
+    bool onSignedInput(const v2::Message& m, Packet& out);
+    bool authenticated() const { return authed_; }
 
 private:
     using Clock = std::chrono::steady_clock;
@@ -108,6 +117,15 @@ private:
     // Newest sequence number seen from the phone: older or repeated messages are dropped (UDP can duplicate/reorder).
     uint16_t rxSeq_ = 0;
     bool haveRxSeq_ = false;
+    // Pairing (SPEC-v2.md §2.10)
+    bool authKnown_ = false;        // the phone named a key we know; signed input can be checked
+    bool authed_ = false;           // a signed packet has verified on this session
+    uint8_t keyId_[kKeyIdLen] = {};
+    uint8_t pcNonce_[kNonceLen] = {};
+    crypto::Digest key_{};
+    std::string phoneName_;
+    uint16_t lastSignedSeq_ = 0;
+    bool haveSigned_ = false;
 };
 
 // Shared by both stream servers: splits bytes into v1 INPUT packets and v2 messages, resyncing on magic bytes.

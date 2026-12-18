@@ -15,6 +15,7 @@
 #include <unistd.h>
 #include <cctype>
 #include <csignal>
+#include <filesystem>
 #include <cstdlib>
 #include <cmath>
 #include <cstdio>
@@ -90,6 +91,20 @@ int main(int argc, char** argv) {
     vs::Hub hub;
     hub.telemetry = &telemetry;
     hub.ffb = &ffb;
+    // Same folder as the Studio ($XDG_CONFIG_HOME or ~/.config)/VirtualSteering, so both apps share the paired phones.
+    std::filesystem::path cfg = std::getenv("XDG_CONFIG_HOME") && *std::getenv("XDG_CONFIG_HOME")
+        ? std::filesystem::path(std::getenv("XDG_CONFIG_HOME")) : std::filesystem::path(std::getenv("HOME") ? std::getenv("HOME") : ".") / ".config";
+    cfg /= "VirtualSteering";
+    std::error_code cfgEc;
+    std::filesystem::create_directories(cfg, cfgEc);
+    vs::TrustStore trust(cfg / "trusted_phones.txt");
+    hub.trust = &trust;
+    for (int i = 1; i < argc; ++i) {
+        // --pair: print a one-time code to type on the phone. --require-pairing / --allow-unpaired: switch the Wi-Fi policy.
+        if (!std::strcmp(argv[i], "--pair")) std::printf("Pairing code (valid 10 minutes): %s\n", trust.beginPairing().c_str());
+        else if (!std::strcmp(argv[i], "--require-pairing")) trust.setRequirePairing(true);
+        else if (!std::strcmp(argv[i], "--allow-unpaired")) trust.setRequirePairing(false);
+    }
     telemetry.select(0, telemetryType, telemetryPort);
     telemetry.start();
 

@@ -20,6 +20,12 @@ class Settings(context: Context) {
         get() = p.getInt("mode", Protocol.MODE_CAR)
         set(v) = p.edit().putInt("mode", v).apply()
 
+    /** Pairing code typed by the user (see Pairing.kt); empty = not paired. Kept in the app's private storage. */
+    var pairCode: String
+        get() = p.getString("pairCode", "") ?: ""
+        set(v) = p.edit().putString("pairCode", v).apply()
+    fun pairKey(): Pairing.Key? = pairCode.takeIf { it.isNotEmpty() }?.let { Pairing.parse(it) }
+
     var lastLink: String  // "usb", "wifi:<ip>", "bt:<address>"
         get() = p.getString("lastLink", "") ?: ""
         set(v) = p.edit().putString("lastLink", v).apply()

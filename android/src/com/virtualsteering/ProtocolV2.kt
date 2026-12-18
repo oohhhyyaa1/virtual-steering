@@ -30,7 +30,9 @@ object V2 {
     const val CAP_SHOOTER = 1 shl 6
     const val CAP_KEYS = 1 shl 7
     const val CAP_PRESS_COUNTS = 1 shl 8
-    const val PHONE_CAPS = CAP_FEEDBACK2 or CAP_TELEMETRY or CAP_PROFILE or CAP_HEARTBEAT or CAP_SCREENSHOT or CAP_SHOOTER or CAP_KEYS or CAP_PRESS_COUNTS
+    const val CAP_AUTH = 1 shl 9
+    const val SIGNED_INPUT = 0x0E
+    const val PHONE_CAPS = CAP_FEEDBACK2 or CAP_TELEMETRY or CAP_PROFILE or CAP_HEARTBEAT or CAP_SCREENSHOT or CAP_SHOOTER or CAP_KEYS or CAP_PRESS_COUNTS or CAP_AUTH
     const val APP_VERSION = "1.3.4"
     const val MAX_PAYLOAD = 1024
 
@@ -109,6 +111,7 @@ class Telemetry(
 }
 
 class V2Session(private val state: ControlState, private val ping: () -> Float = { -1f },
+                private val pair: Pairing.Key? = null,
                 private val onProfile: (id: String, name: String, mode: Int) -> Unit) {
     @Volatile var telemetry: Telemetry? = null; private set
     @Volatile var telemetryAt = 0L; private set
@@ -122,6 +125,22 @@ class V2Session(private val state: ControlState, private val ping: () -> Float =
     @Volatile private var keyNames: List<Array<String>>? = null
     fun keysFor(mode: Int): Array<String>? = keyNames?.getOrNull(if (mode == Protocol.MODE_PLANE) 1 else 0)
     @Volatile var pcVersion = ""; private set
+    // Pairing: the nonce we sent in HELLO, the session key once the PC's HELLO arrived, and what the PC told us.
+    private val phoneNonce = Pairing.newNonce()
+    @Volatile private var sessionKey: ByteArray? = null
+    @Volatile private var pcRequiresPairing = false
+    @Volatile private var lastRxAt = 0L
+
+    /**
+     * The datagram to send for this input packet. Signed when paired and the PC knows our key. If the PC has gone quiet
+     * for a second (restarted, lost its session) and does not demand pairing, the plain packet is sent so control
+     * resumes at once instead of waiting for a new HELLO.
+     */
+    fun wrapInput(packet: ByteArray): ByteArray {
+        val key = sessionKey ?: return packet
+        if (!pcRequiresPairing && System.nanoTime() - lastRxAt > 1_000_000_000L) return packet
+        return V2.frame(V2.SIGNED_INPUT, packet + Pairing.inputMac(key, packet))
+    }
     @Volatile var caps = 0; private set
     /** The PC takes PRESS_COUNTS (exact tap recovery); otherwise the 1-bit parity in the input packet is all it has. */
     fun pressCounts() = negotiated && caps and V2.CAP_PRESS_COUNTS != 0
@@ -196,8 +215,9 @@ class V2Session(private val state: ControlState, private val ping: () -> Float =
         if (!negotiated && now >= nextHello) {
             helloTries++
             nextHello = now + if (helloTries < 6) 700_000_000L else 5_000_000_000L
-            outbox += V2.frame(V2.HELLO, V2.Writer().u8(2).u8(0).u32(V2.PHONE_CAPS).str(V2.APP_VERSION)
-                .str(android.os.Build.MODEL ?: "Android").bytes())
+            val hello = V2.Writer().u8(2).u8(0).u32(V2.PHONE_CAPS).str(V2.APP_VERSION).str(android.os.Build.MODEL ?: "Android")
+            if (pair != null) { hello.u8(1); for (b in pair.id) hello.u8(b.toInt()); for (b in phoneNonce) hello.u8(b.toInt()) }
+            outbox += V2.frame(V2.HELLO, hello.bytes())
         }
         if (!negotiated) return
         shotTick(now)
@@ -228,6 +248,19 @@ class V2Session(private val state: ControlState, private val ping: () -> Float =
                 val ver = r.u8(); val role = r.u8(); val c = r.u32(); val app = r.str(); r.str()
                 if (!r.ok || ver < 2 || role != 1) return
                 caps = c and V2.PHONE_CAPS
+                // Optional trailer from pairing-capable PCs: u8 flags (bit0 key known, bit1 pairing required), pcNonce[16]
+                val flags = r.u8()
+                val pcNonce = ByteArray(16) { r.u8().toByte() }
+                if (r.ok && caps and V2.CAP_AUTH != 0) {
+                    pcRequiresPairing = flags and 2 != 0
+                    sessionKey = if (pair != null && flags and 1 != 0) Pairing.sessionKey(pair.secret, phoneNonce, pcNonce) else null
+                    Pairing.status = when {
+                        sessionKey != null -> "Paired: input is signed"
+                        pair == null && pcRequiresPairing -> "This PC needs pairing: enter its code"
+                        pair != null -> "This PC does not know the saved code: make a new one on the PC"
+                        else -> "Not paired"
+                    }
+                } else { sessionKey = null; pcRequiresPairing = false; Pairing.status = if (pair != null) "This PC has no pairing support" else "" }
                 pcVersion = app
                 pcHeartbeatAt = System.nanoTime()
                 negotiated = true
@@ -269,6 +302,7 @@ class V2Session(private val state: ControlState, private val ping: () -> Float =
 
     /** v1 feedback frames count toward the received-rate too. */
     fun countFrame() {
+        lastRxAt = System.nanoTime()
         frames++
         val now = System.nanoTime()
         if (now - frameWindow >= 1_000_000_000L) { framesPerSec = frames; frames = 0; frameWindow = now }

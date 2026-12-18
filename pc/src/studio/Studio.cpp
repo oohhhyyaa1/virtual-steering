@@ -1272,6 +1272,33 @@ void pageSettings(StudioContext& c, const Live& L) {
     if (std::string st = c.update.status(); !st.empty()) label(st.c_str());
     endPanel();
 
+    if (c.hub.trust) {
+        TrustStore& ts = *c.hub.trust;
+        beginPanel("pair", ImVec2(W, 190), "PHONE PAIRING (Wi-Fi)");
+        bool req = ts.requirePairing();
+        if (toggle("Require pairing for Wi-Fi (phones that are not paired, and older app versions, are refused)", &req)) ts.setRequirePairing(req);
+        label(req ? "Only paired phones can drive over Wi-Fi or ask for screenshots. USB and Bluetooth are not affected."
+                  : "Off: any phone on your network can connect. Pairing still signs a paired phone's input.");
+        std::string code = ts.pairingCode();
+        if (!code.empty()) {
+            ImGui::PushFont(c.fontTitle ? c.fontTitle : ImGui::GetFont());
+            ImGui::TextColored(col::blue, "%s", code.c_str());
+            ImGui::PopFont();
+            label("Type this in the phone app: Settings > Pair with PC. Valid 10 minutes, works once.");
+            if (ImGui::SmallButton("Cancel pairing")) ts.cancelPairing();
+        } else if (ImGui::Button("Pair a new phone")) ts.beginPairing();
+        auto devs = ts.devices();
+        if (devs.empty()) label("No paired phones yet.");
+        for (size_t i = 0; i < devs.size(); ++i) {
+            ImGui::PushID(static_cast<int>(i));
+            ImGui::Text("Paired: %s", devs[i].name.c_str());
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Remove")) ts.remove(devs[i].id);
+            ImGui::PopID();
+        }
+        endPanel();
+    }
+
     if (c.outputMode != 0) {
         beginPanel("s3", ImVec2(W, ImGui::GetContentRegionAvail().y), "KEYBOARD KEYS");
         static int editMode = 0, binding = -1;
@@ -1331,6 +1358,7 @@ void drawStudio(StudioContext& c) {
     g_big = c.fontBig; g_huge = c.fontHuge; g_small = c.fontSmall; g_title = c.fontTitle;
     Live L;
     L.s = c.state.snapshot();
+    { std::string who; while (c.hub.takePaired(who)) c.log.add("Phone paired: " + who); }
     L.phone = c.hub.phone();
     L.act = c.hub.active();
     L.haveT = c.telemetry.latest(L.t, 1000);

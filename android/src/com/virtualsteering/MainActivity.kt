@@ -517,7 +517,7 @@ class MainActivity : Activity() {
     private fun startFeedbackReader() {
         val l = link ?: return
         // Fresh v2 session per link: HELLO, then profile + heartbeat if the PC speaks v2 (1.x PCs simply never answer).
-        val session = V2Session(state, { feedback.pingMs }) { id, _, mode ->
+        val session = V2Session(state, { feedback.pingMs }, settings.pairKey()) { id, _, mode ->
             ui.post {
                 settings.profileId = id
                 if (mode == Protocol.MODE_CAR || mode == Protocol.MODE_PLANE || mode == Protocol.MODE_SHOOTER) { settings.mode = mode; state.mode = mode }
@@ -594,7 +594,7 @@ class MainActivity : Activity() {
                         feedback.onSent(enc.lastSeq)
                         val counts = enc.pressFrame(now, v2?.pressCounts() == true)
                         if (stream) { batch.write(bytes); counts?.let { batch.write(it) }; l.send(batch.toByteArray()) }
-                        else { l.send(bytes); counts?.let { l.send(it) } }
+                        else { l.send(if (wifi) (v2?.wrapInput(bytes) ?: bytes) else bytes); counts?.let { l.send(it) } }
                     }
                     next += period
                     val wait = next - System.nanoTime()

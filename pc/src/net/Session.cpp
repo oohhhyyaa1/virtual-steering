@@ -85,6 +85,7 @@ void Session::reset() {
     caps_ = 0;
     ackedGen_ = 0;
     haveRxSeq_ = false;
+    authKnown_ = authed_ = haveSigned_ = false;
     nextFeedback_ = nextHeartbeat_ = nextProfile_ = nextKeys_ = {};
     sentKeysGen_ = 0;
 }
@@ -106,8 +107,22 @@ void Session::onMessage(const v2::Message& m) {
         uint32_t caps = r.u32();
         std::string app = r.str(), dev = r.str();
         if (!r.ok() || ver < 2 || role != 0) return;
+        v2::Reader tail = r;   // optional trailer from pairing-capable phones: u8 hasAuth, keyId[4], nonce[16]
         v2_ = true;
         caps_ = caps & v2::kPcCaps;
+        if (!hub_.trust) caps_ &= ~v2::CapAuth;
+        authKnown_ = authed_ = haveSigned_ = false;
+        phoneName_ = dev;
+        if ((caps_ & v2::CapAuth) && tail.u8() == 1) {
+            uint8_t nonce[kNonceLen];
+            for (auto& b : keyId_) b = tail.u8();
+            for (auto& b : nonce) b = tail.u8();
+            uint8_t secret[kSecretLen];
+            if (tail.ok() && hub_.trust->lookup(keyId_, secret) && crypto::randomBytes(pcNonce_, kNonceLen)) {
+                key_ = sessionKey(secret, nonce, pcNonce_);
+                authKnown_ = true;
+            }
+        }
         helloPending_ = true;
         ackedGen_ = 0;               // (re)send the active profile
         state_.resetPressCounts(src_);
@@ -146,6 +161,7 @@ void Session::onMessage(const v2::Message& m) {
     case v2::ShotRequest: {
         uint8_t id = r.u8();
         if (!r.ok() || !v2_) return;
+        if (hub_.trust && hub_.trust->requirePairing() && !authed_) return;   // screenshots of the PC need a paired phone
         shotId_ = id;
         shotWanted_ = true;
         shotAfterGen_ = hub_.shot().gen;
@@ -175,12 +191,32 @@ void Session::onMessage(const v2::Message& m) {
     }
 }
 
+bool Session::onSignedInput(const v2::Message& m, Packet& out) {
+    if (!v2_ || !authKnown_ || m.length != kPacketSize + kMacLen || !decode(m.payload, kPacketSize, out)) return false;
+    uint8_t mac[kMacLen];
+    inputMac(key_, m.payload, kPacketSize, mac);
+    if (!crypto::equalConstantTime(mac, m.payload + kPacketSize, kMacLen)) return false;
+    // The phone's packet counter only moves forward within a session: a recorded packet cannot be played again.
+    if (haveSigned_ && static_cast<int16_t>(out.seq - lastSignedSeq_) <= 0) return false;
+    lastSignedSeq_ = out.seq;
+    haveSigned_ = true;
+    if (!authed_) {
+        authed_ = true;
+        if (hub_.trust->confirm(keyId_, phoneName_)) hub_.notePaired(phoneName_);   // first proof of a pending code
+    }
+    return true;
+}
+
 void Session::outgoing(std::vector<std::vector<uint8_t>>& out) {
     auto now = Clock::now();
     if (helloPending_) {
         helloPending_ = false;
         v2::Writer w;
-        w.u8(v2::kProtoVersion).u8(1).u32(v2::kPcCaps).str(VS_VERSION).str("PC");
+        w.u8(v2::kProtoVersion).u8(1).u32(hub_.trust ? v2::kPcCaps : (v2::kPcCaps & ~v2::CapAuth)).str(VS_VERSION).str("PC");
+        if (hub_.trust) {   // trailer for pairing-capable phones: u8 flags (bit0 key known, bit1 pairing required), pcNonce[16]
+            w.u8((authKnown_ ? 1 : 0) | (hub_.trust->requirePairing() ? 2 : 0));
+            for (auto b : pcNonce_) w.u8(b);
+        }
         out.push_back(v2::frame(v2::Hello, seq_++, w.bytes()));
     }
 

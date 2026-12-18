@@ -45,6 +45,7 @@ object Dialogs {
             text = "Customize layout (buttons, sides, sizes)"
             setOnClickListener { customizeLayout(a, s, onClose) }
         })
+        addPairButton(a, col, s)
         // ----- Steering Lab -----
         col.addView(TextView(a).apply { text = "STEERING LAB"; textSize = 13f; alpha = 0.7f; letterSpacing = 0.15f; setPadding(0, 24, 0, 4) })
         if (!s.touchSteering) col.addView(LabView(a, s, tilt), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (a.resources.displayMetrics.density * 170).toInt()))
@@ -206,12 +207,45 @@ object Dialogs {
     }
 
     /** Shooter mode: aim feel, AIM button behavior, extra FIRE button. */
+    private fun addPairButton(a: Activity, col: LinearLayout, s: Settings) {
+        col.addView(Button(a).apply {
+            text = if (s.pairCode.isEmpty()) "Pair with PC (secure Wi-Fi)" else "Paired with a PC: change or forget"
+            setOnClickListener { pairDialog(a, s) }
+        })
+    }
+
+    /** Type the code shown in Studio > Settings > Phone pairing. Takes effect on the next connection. */
+    private fun pairDialog(a: Activity, s: Settings) {
+        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 24, 48, 0) }
+        col.addView(TextView(a).apply {
+            text = "On the PC open Studio > Settings > Phone pairing > Pair a new phone, then type the code here. " +
+                "Your phone then signs its Wi-Fi input, so nobody else on the network can drive your PC."
+            textSize = 13f
+        })
+        val input = EditText(a).apply { hint = "XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"; setSingleLine(); setText("") }
+        col.addView(input)
+        val status = TextView(a).apply {
+            textSize = 13f; alpha = 0.8f; setPadding(0, 12, 0, 0)
+            text = if (s.pairCode.isEmpty()) "Not paired." else (Pairing.status.ifEmpty { "A code is saved. Connect to the PC to use it." })
+        }
+        col.addView(status)
+        AlertDialog.Builder(a).setTitle("Pair with PC").setView(col)
+            .setPositiveButton("Save code") { _, _ ->
+                val code = input.text.toString()
+                if (Pairing.parse(code) == null) android.widget.Toast.makeText(a, "That code is not valid. Check it on the PC.", android.widget.Toast.LENGTH_LONG).show()
+                else { s.pairCode = code.uppercase().filter { it != ' ' && it != '-' }; android.widget.Toast.makeText(a, "Saved. Reconnect to use it.", android.widget.Toast.LENGTH_LONG).show() }
+            }
+            .setNeutralButton("Forget") { _, _ -> s.pairCode = ""; Pairing.status = "" }
+            .setNegativeButton("Cancel", null).show()
+    }
+
     private fun shooterSettings(a: Activity, s: Settings, onClose: () -> Unit) {
         val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 24, 48, 24) }
         fun slider(label: String, min: Int, max: Int, value: Int, unit: String, set: (Int) -> Unit) = addSlider(a, col, label, min, max, value, unit, set)
         var dialog: AlertDialog? = null
         col.addView(Button(a).apply { text = "Presets: GTA 5, Red Dead 2, Call of Duty and more"; setOnClickListener { dialog?.dismiss(); onOpenPresets?.invoke() } })
         col.addView(Button(a).apply { text = "Customize layout (buttons, names, positions)"; setOnClickListener { customizeLayout(a, s, onClose) } })
+        addPairButton(a, col, s)
         col.addView(TextView(a).apply { text = "AIM"; textSize = 13f; alpha = 0.7f; letterSpacing = 0.15f; setPadding(0, 24, 0, 4) })
         col.addView(TextView(a).apply { text = "Swipe the right side of the screen (or drag the FIRE button) to look around. Faster swipe = faster turn."; textSize = 13f; alpha = 0.7f })
         slider("Aim speed (how far the camera turns for a swipe)", 30, 400, (s.aimSens * 100).roundToInt(), "%") { s.aimSens = it / 100f }

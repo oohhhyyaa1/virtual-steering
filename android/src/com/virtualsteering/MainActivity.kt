@@ -169,7 +169,7 @@ class MainActivity : Activity() {
             addView(Ui.pill(this@MainActivity, "Connect", primary = true) { connect(UsbLink(), "usb", "USB cable") }, Ui.lp(topDp = 10f, c = this@MainActivity))
         }, Ui.lp(topDp = 12f, c = this))
 
-        right.addView(connCard("bluetooth", "Bluetooth", "Pair the phone with the PC once in Windows settings.").apply {
+        right.addView(connCard("bluetooth", "Bluetooth", "Pair the phone with the PC once in its Bluetooth settings.").apply {
             addView(Ui.pill(this@MainActivity, "Show paired PCs", primary = true) { showBluetooth() }, Ui.lp(topDp = 10f, c = this@MainActivity))
             btResults = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
             addView(btResults)

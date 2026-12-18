@@ -105,10 +105,10 @@ Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.ex
 If a game's default layout doesn't match, remap it in the game's controls menu.
 
 ## Linux (PC side)
-The Linux version is a terminal app with a live status panel. It creates a virtual **Xbox 360 controller through uinput**, so no driver is needed, and Steam, Proton and SDL games see a normal pad. Game rumble goes back to the phone. Phones connect over **Wi-Fi** (*Find my PC*) or **USB** (needs `adb`, from the `android-tools` / `adb` package). Bluetooth, keyboard output, the Studio window and game profiles are Windows-only for now. Telemetry works for BeamNG.drive / Live for Speed (`--telemetry outgauge`) and Forza (`--telemetry forza`).
+The Linux version is a terminal app with a live status panel. It creates a virtual **Xbox 360 controller through uinput**, so no driver is needed, and Steam, Proton and SDL games see a normal pad. Game rumble goes back to the phone. Phones connect over **Wi-Fi** (*Find my PC*), **USB** (needs `adb`, from the `android-tools` / `adb` package) or **Bluetooth** (pair the phone in the PC's Bluetooth settings first; building with Bluetooth needs `libsystemd-dev` and `pkg-config`). Keyboard output, the Studio window and game profiles are Windows-only for now. Telemetry works for BeamNG.drive / Live for Speed (`--telemetry outgauge`) and Forza (`--telemetry forza`).
 
 ```bash
-sudo apt install cmake g++            # or your distro's equivalent
+sudo apt install cmake g++ libsystemd-dev pkg-config   # or your distro's equivalent
 cmake -S pc -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
 # once: let your user create the virtual controller without sudo
 sudo cp pc/linux/99-virtual-steering.rules /etc/udev/rules.d/

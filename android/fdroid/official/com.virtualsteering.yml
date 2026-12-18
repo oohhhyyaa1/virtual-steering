@@ -16,7 +16,7 @@ Binaries: https://github.com/oohhhyyaa1/virtual-steering/releases/download/v%v/V
 Builds:
   - versionName: 1.3.4
     versionCode: 234
-    commit: 60d3276f591e221852653ac2234e5c3bdba8804c
+    commit: acc905394bdaf32db311a955dc59afb9a12daf10
     subdir: android
     gradle:
       - yes

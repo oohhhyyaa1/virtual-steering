@@ -7,10 +7,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.view.Surface
 import android.view.WindowManager
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.atan2
-import kotlin.math.sqrt
 
 /**
  * Reads how the phone is held.
@@ -43,6 +40,7 @@ class Tilt(private val context: Context) : SensorEventListener {
     private val m = DoubleArray(9)
     @Volatile private var planeCenter = false
     private var displayRot = Surface.ROTATION_90
+    private var rotationKnown = false
     private var restSince = 0L
     private var lastT = 0L
     private var lastWheel = 0f
@@ -61,6 +59,7 @@ class Tilt(private val context: Context) : SensorEventListener {
     val sensorName: String get() = when (sensor) { rotation -> "gyro fusion"; gravity -> "gravity"; else -> "accelerometer" }
 
     private val g = FloatArray(3)
+    private val accelFilter = Array(3) { TimeLowPass(0.08) }
     private val r = FloatArray(9)
     private var rawWheel = 0f
     private var rawPitch = 0f
@@ -79,6 +78,9 @@ class Tilt(private val context: Context) : SensorEventListener {
 
     fun start() {
         wheelFilter.reset(); pitchFilter.reset()
+        for (f in accelFilter) f.reset()
+        // After a pause the old timestamps and rest timer mean nothing; the first new sample must not look like a jump.
+        lastT = 0L; restSince = 0L; rateDps = 0f; count = 0
         refreshRotation()
         sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_FASTEST)   // as fast as the phone allows
     }
@@ -105,20 +107,15 @@ class Tilt(private val context: Context) : SensorEventListener {
                 g[0] = r[6]; g[1] = r[7]; g[2] = r[8]
             }
             Sensor.TYPE_GRAVITY -> System.arraycopy(e.values, 0, g, 0, 3)
-            else -> for (i in 0..2) g[i] += 0.2f * (e.values[i] - g[i])   // raw accelerometer: low-pass
+            // raw accelerometer: low-pass by elapsed time (about 80 ms), so 50 Hz and 200 Hz phones behave the same
+            else -> for (i in 0..2) g[i] = accelFilter[i].step(g[i], e.values[i], e.timestamp)
         }
         // Phone axes -> screen axes for the current landscape direction.
         val rot = displayRot
-        val (sx, sy) = when (rot) {
-            Surface.ROTATION_90 -> -g[1] to g[0]
-            Surface.ROTATION_180 -> -g[0] to -g[1]
-            Surface.ROTATION_270 -> g[1] to -g[0]
-            else -> g[0] to g[1]
-        }
-        val sz = g[2]
-        // "Up" moves toward screen-left (sx < 0) as you turn clockwise.
-        rawWheel = Math.toDegrees(atan2(-sx.toDouble(), sy.toDouble())).toFloat()
-        rawPitch = Math.toDegrees(atan2(sz.toDouble(), sqrt((sx * sx + sy * sy).toDouble()))).toFloat()
+        val sx = TiltMath.screenX(g[0], g[1], rot)
+        val sy = TiltMath.screenY(g[0], g[1], rot)
+        rawWheel = TiltMath.wheelDeg(sx, sy)
+        rawPitch = TiltMath.pitchDeg(sx, sy, g[2])
 
         rawWheelDeg = rawWheel
         rawPitchDeg = rawPitch
@@ -169,48 +166,13 @@ class Tilt(private val context: Context) : SensorEventListener {
     /** Landscape direction; re-read a few times a second so flipping the phone over is picked up. */
     private fun refreshRotation() {
         @Suppress("DEPRECATION")
-        displayRot = (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.rotation
+        val now = (context.getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.rotation
+        // Flipping the phone to the other landscape turns the measured angle by 180°: take the new hold as neutral
+        // instead of sending a full-lock steering jump.
+        if (now != displayRot && rotationKnown) center()
+        displayRot = now
+        rotationKnown = true
     }
 
-    private fun wrap(d: Float): Float {
-        var v = d
-        while (v > 180f) v -= 360f
-        while (v < -180f) v += 360f
-        return v
-    }
-}
-
-/** One-Euro filter (Casiez et al.): heavy smoothing when still, almost none when moving fast. */
-class OneEuro(var minCutoff: Double = 1.0, var beta: Double = 0.015, private val dCutoff: Double = 1.0) {
-    private var x = 0.0
-    private var dx = 0.0
-    private var t = 0L
-    private var ready = false
-
-    fun reset() { ready = false }
-
-    fun filter(value: Double, tNanos: Long): Double {
-        if (!ready) { x = value; dx = 0.0; t = tNanos; ready = true; return value }
-        val dt = ((tNanos - t) / 1e9).coerceIn(1e-4, 0.1)
-        t = tNanos
-        val rawDx = (value - x) / dt
-        dx += alpha(dCutoff, dt) * (rawDx - dx)
-        x += alpha(minCutoff + beta * abs(dx), dt) * (value - x)
-        return x
-    }
-
-    /** Same, for an angle in degrees: never smooths "the long way round" across ±180°. */
-    fun filterAngle(value: Double, tNanos: Long): Double {
-        var v = value
-        if (ready) { while (v - x > 180) v -= 360; while (v - x < -180) v += 360 }
-        var out = filter(v, tNanos)
-        while (out > 180) { out -= 360; x -= 360 }
-        while (out < -180) { out += 360; x += 360 }
-        return out
-    }
-
-    private fun alpha(cutoff: Double, dt: Double): Double {
-        val tau = 1.0 / (2 * PI * cutoff)
-        return 1.0 / (1.0 + tau / dt)
-    }
+    private fun wrap(d: Float) = TiltMath.wrap(d)
 }

@@ -30,6 +30,10 @@ jobs:
         run: |
           kotlinc android/src/com/virtualsteering/PlaneAttitude.kt android/test/PlaneAttitudeTest.kt -include-runtime -nowarn -d plane.jar
           java -jar plane.jar
+      - name: Tilt maths and filters
+        run: |
+          kotlinc android/src/com/virtualsteering/TiltMath.kt android/test/TiltMathTest.kt -include-runtime -nowarn -d tilt.jar
+          java -jar tilt.jar
       - uses: actions/upload-artifact@v4
         with:
           name: virtual-steering-apk-unsigned

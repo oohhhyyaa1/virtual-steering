@@ -277,3 +277,10 @@ standard, tested against NIST and RFC 4231 vectors, not an audited library.
   input. Its deadline is a stall timeout (10 s after the last chunk sent), with a 120 s hard cap and at most 30 SHOT_NEED rounds.
 - The phone gives up after 8 s without data (120 s total). It asks for missing chunks after 0.4 s of silence. SHOT_NEED with
   count 0 means "done or cancelled" and frees the PC's copy.
+
+### 2.12 Shared test vectors
+`protocol/vectors.txt` is the contract between the two implementations: CRC values, framed messages (encode and parse), malformed
+and truncated buffers (what `parse` must answer: OK, NEED_MORE or BAD), v1 input packets, and what the phone's encoder must
+produce for given inputs. `protocol/make_vectors.py` is a third, independent implementation that writes it. The C++ test
+(`pc/tools/protocol_test.cpp`) and the Kotlin test (`android/test/ProtocolVectorsTest.kt`) both read the file in CI; a
+protocol change means changing the generator, regenerating the file, and making both sides pass.

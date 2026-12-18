@@ -1,9 +1,9 @@
 name: Windows
 on:
   push:
-    paths: ['pc/**', '.github/workflows/windows.yml']
+    paths: ['pc/**', 'protocol/**', '.github/workflows/windows.yml']
   pull_request:
-    paths: ['pc/**', '.github/workflows/windows.yml']
+    paths: ['pc/**', 'protocol/**', '.github/workflows/windows.yml']
   workflow_dispatch:
 
 jobs:

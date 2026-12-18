@@ -51,15 +51,15 @@ class Feedback(context: Context, private val settings: Settings) {
                         onFrame(max(large, (small * 0.7f).toInt()), echo)
                         i += FRAME
                     } else if (data[i] == 0x56.toByte() && data[i + 1] == 0x4D.toByte()) {   // 'V','M' v2 message
-                        if (data.size - i < 8) break
-                        val len = (data[i + 4].toInt() and 0xFF) or ((data[i + 5].toInt() and 0xFF) shl 8)
-                        if (len > V2.MAX_PAYLOAD) { i++; continue }
-                        if (data.size - i < len + 10) break
-                        val crc = (data[i + 8 + len].toInt() and 0xFF) or ((data[i + 9 + len].toInt() and 0xFF) shl 8)
-                        if (V2.crc16(data, i, 8 + len) != crc) { i++; continue }
-                        val type = data[i + 2].toInt() and 0xFF
-                        session?.onMessage(type, V2.Reader(data, i + 8, i + 8 + len)) { mixed, echo, pattern -> onFrame(mixed, echo, pattern) }
-                        i += len + 10
+                        val m = V2.parse(data, i, data.size - i)
+                        when (m.status) {
+                            V2.ParseStatus.NEED_MORE -> break
+                            V2.ParseStatus.BAD -> { i++; continue }
+                            V2.ParseStatus.OK -> {
+                                session?.onMessage(m.type, V2.Reader(data, m.payloadOff, m.payloadOff + m.length)) { mixed, echo, pattern -> onFrame(mixed, echo, pattern) }
+                                i += m.used
+                            }
+                        }
                     } else i++   // misaligned: resync on the magic bytes
                 }
                 if (data.size - i > 4096) i = data.size   // garbage: never grow without bound

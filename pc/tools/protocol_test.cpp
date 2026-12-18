@@ -15,6 +15,8 @@
 #include <deque>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <cstdlib>
 #include <random>
 #include <vector>
@@ -311,6 +313,50 @@ int main() {
         { vs::v2::Writer w; w.u32(3000).u16(100).u16(5).u16(0xFFFF).u16(0xFFFF).u16(0xFFFF).u16(0xFFFF); msg(w, vs::v2::Heartbeat, 4); }   // unknown
         ph = hub.phone(); CHECK(ph.pingMs == -1 && ph.p50Ms == -1 && ph.p99Ms == -1);
         std::printf("diagnostics: jitter %.1f vs %.1f ms, heartbeat percentiles ok\n", steady.jitterMs, bumpy.jitterMs);
+    }
+
+    // Shared vectors (protocol/vectors.txt): the Kotlin app is checked against the same file, so both must agree with the
+    // independent Python generator. A missing or empty file is a failure, never a silent skip.
+    {
+        std::ifstream in(VS_VECTORS);
+        CHECK(in.good());
+        auto unhex = [](const std::string& h) { std::vector<uint8_t> v; if (h == "-") return v; for (size_t i = 0; i + 1 < h.size(); i += 2) v.push_back(uint8_t(std::stoi(h.substr(i, 2), nullptr, 16))); return v; };
+        std::string line; int n = 0, crcN = 0, frameN = 0, parseN = 0, v1N = 0, badN = 0;
+        while (std::getline(in, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (line.empty() || line[0] == '#') continue;
+            std::istringstream ls(line); std::string kind, name; ls >> kind >> name; ++n;
+            if (kind == "crc") {
+                std::string d, c; ls >> d >> c; auto v = unhex(d);
+                CHECK(vs::v2::crc16(v.data(), v.size()) == std::stoi(c, nullptr, 16)); ++crcN;
+            } else if (kind == "frame") {
+                std::string t, f, s, p, fr; ls >> t >> f >> s >> p >> fr; auto payload = unhex(p), want = unhex(fr);
+                auto got = vs::v2::frame(uint8_t(std::stoi(t, nullptr, 16)), uint16_t(std::stoi(s, nullptr, 16)), payload, uint8_t(std::stoi(f, nullptr, 16)));
+                CHECK(got == want);
+                vs::v2::Message m; size_t used = 0;
+                CHECK(vs::v2::parse(want.data(), want.size(), m, used) == vs::v2::Parse::Ok && used == want.size());
+                CHECK(m.type == std::stoi(t, nullptr, 16) && m.flags == std::stoi(f, nullptr, 16) && m.seq == std::stoi(s, nullptr, 16) && m.length == payload.size());
+                CHECK(payload.empty() || std::memcmp(m.payload, payload.data(), payload.size()) == 0);
+                ++frameN;
+            } else if (kind == "parse") {
+                std::string res, hx; size_t usedWant; ls >> res >> usedWant >> hx; auto v = unhex(hx);
+                vs::v2::Message m; size_t used = 0;
+                auto r = vs::v2::parse(v.data(), v.size(), m, used);
+                CHECK((res == "OK" && r == vs::v2::Parse::Ok && used == usedWant) || (res == "NEED_MORE" && r == vs::v2::Parse::NeedMore) || (res == "BAD" && r == vs::v2::Parse::Bad));
+                ++parseN;
+            } else if (kind == "v1") {
+                std::string hx; int mode, steer, pitch, rudder, thr, brk, aimY, presses; unsigned buttons, seq;
+                ls >> hx >> mode >> steer >> pitch >> rudder >> thr >> brk >> buttons >> aimY >> seq >> presses; auto v = unhex(hx);
+                vs::Packet p; CHECK(vs::decode(v.data(), v.size(), p));
+                CHECK(p.mode == mode && p.steer == steer && p.pitch == pitch && p.rudder == rudder && p.throttle == thr && p.brake == brk);
+                CHECK(p.buttons == buttons && p.aimY == aimY && p.seq == seq && p.presses == presses);
+                ++v1N;
+            } else if (kind == "v1bad") {
+                std::string hx; ls >> hx; auto v = unhex(hx); vs::Packet p; CHECK(!vs::decode(v.data(), v.size(), p)); ++badN;
+            } else if (kind != "enc") { std::printf("unknown vector kind %s\n", kind.c_str()); CHECK(false); }
+        }
+        CHECK(crcN >= 5 && frameN >= 7 && parseN >= 20 && v1N >= 5 && badN >= 3);   // the file must really contain them
+        std::printf("shared vectors: %d crc, %d frame, %d parse, %d v1 decode, %d refused\n", crcN, frameN, parseN, v1N, badN);
     }
 
     // Network simulator: deterministic, and every effect does what it says.

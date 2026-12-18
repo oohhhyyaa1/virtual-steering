@@ -1,9 +1,9 @@
 name: Linux
 on:
   push:
-    paths: ['pc/**', '.github/workflows/linux.yml']
+    paths: ['pc/**', 'protocol/**', '.github/workflows/linux.yml']
   pull_request:
-    paths: ['pc/**', '.github/workflows/linux.yml']
+    paths: ['pc/**', 'protocol/**', '.github/workflows/linux.yml']
   workflow_dispatch:
 
 jobs:

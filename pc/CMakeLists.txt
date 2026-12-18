@@ -44,6 +44,7 @@ if(NOT WIN32)
 
     add_executable(protocol_test tools/protocol_test.cpp src/InputState.cpp src/net/Session.cpp src/net/Crypto.cpp src/net/Trust.cpp src/telemetry/Telemetry.cpp src/feedback/ForceFeedback.cpp)
     target_include_directories(protocol_test PRIVATE src)
+    target_compile_definitions(protocol_test PRIVATE VS_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/../protocol/vectors.txt")
     target_link_libraries(protocol_test PRIVATE Threads::Threads)
 
     add_executable(perf_bench tools/perf_bench.cpp src/InputState.cpp src/net/Session.cpp src/net/Crypto.cpp src/net/Trust.cpp src/telemetry/Telemetry.cpp src/feedback/ForceFeedback.cpp)
@@ -180,6 +181,7 @@ endif()
 # Protocol v2 robustness tests (no ViGEm or UI needed).
 add_executable(protocol_test tools/protocol_test.cpp src/InputState.cpp src/net/Session.cpp src/net/Crypto.cpp src/net/Trust.cpp src/telemetry/Telemetry.cpp src/feedback/ForceFeedback.cpp)
 target_include_directories(protocol_test PRIVATE src)
+target_compile_definitions(protocol_test PRIVATE VS_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/../protocol/vectors.txt")
 target_link_libraries(protocol_test PRIVATE ws2_32 bcrypt)
 if(MSVC)
     target_compile_options(protocol_test PRIVATE /utf-8)

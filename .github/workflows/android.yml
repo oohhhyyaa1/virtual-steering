@@ -1,9 +1,9 @@
 name: Android
 on:
   push:
-    paths: ['android/**', '!android/fdroid/**', '.github/workflows/android.yml']
+    paths: ['android/**', '!android/fdroid/**', 'protocol/**', '.github/workflows/android.yml']
   pull_request:
-    paths: ['android/**', '!android/fdroid/**', '.github/workflows/android.yml']
+    paths: ['android/**', '!android/fdroid/**', 'protocol/**', '.github/workflows/android.yml']
   workflow_dispatch:
 
 jobs:
@@ -70,6 +70,10 @@ jobs:
         run: |
           kotlinc android/src/com/virtualsteering/LoopProbe.kt android/test/LoopProbeTest.kt -include-runtime -nowarn -d loop.jar
           java -jar loop.jar
+      - name: Shared protocol vectors
+        run: |
+          kotlinc android/src/com/virtualsteering/V2Wire.kt android/src/com/virtualsteering/Protocol.kt android/test/ProtocolVectorsTest.kt -include-runtime -nowarn -d vec.jar
+          java -jar vec.jar protocol/vectors.txt
       - uses: actions/upload-artifact@v4
         with:
           name: virtual-steering-apk-unsigned

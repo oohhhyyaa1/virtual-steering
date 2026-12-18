@@ -1,5 +1,6 @@
 #include "telemetry/Telemetry.h"
 #include "telemetry/ScsShared.h"
+#include "telemetry/Impact.h"
 
 #include "net/Sock.h"
 #ifdef _WIN32
@@ -15,6 +16,8 @@ static void Sleep(unsigned ms) { std::this_thread::sleep_for(std::chrono::millis
 namespace vs {
 
 namespace {
+
+double nowSec() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 template <class T> T at(const uint8_t* base, size_t off) { T v; std::memcpy(&v, base + off, sizeof v); return v; }
 
@@ -41,14 +44,13 @@ public:
         f.rpm = static_cast<float>(at<int>(phys_, 20));
         f.steer = at<float>(phys_, 24);
         f.speedMps = at<float>(phys_, 28) / 3.6f;
-        float ax = at<float>(phys_, 44), az = at<float>(phys_, 52);
-        float g = std::sqrt(ax * ax + az * az);
-        f.impactG = std::fabs(g - lastG_);
-        lastG_ = g;
+        f.impactG = impact_.update(nowSec(), at<float>(phys_, 44), at<float>(phys_, 52));   // accG is already in g
         for (int i = 0; i < 4; ++i) f.tyreTempC[i] = at<float>(phys_, 152 + i * 4);   // tyreCoreTemperature
         int tyresOut = at<int>(phys_, 244);
         int pitLimiter = at<int>(phys_, 248);
-        f.flags = static_cast<uint8_t>((tyresOut >= 2 ? TfOffTrack : 0) | (pitLimiter ? TfPitLimiter : 0));
+        // AC reports how hard the driver aids are working (0..1): the old code never set ABS / TC although it said flags were valid.
+        const bool absOn = at<float>(phys_, 252) > 0.05f, tcOn = at<float>(phys_, 204) > 0.05f;
+        f.flags = static_cast<uint8_t>((tyresOut >= 2 ? TfOffTrack : 0) | (pitLimiter ? TfPitLimiter : 0) | (absOn ? TfAbs : 0) | (tcOn ? TfTc : 0));
         f.surfaceRumble = tyresOut > 0 ? 0.25f * tyresOut : 0.f;
 
         f.lap = static_cast<uint16_t>(at<int>(gfx_, 132) + 1);
@@ -97,7 +99,7 @@ private:
     HANDLE hp_ = nullptr, hg_ = nullptr, hs_ = nullptr;
     const uint8_t *phys_ = nullptr, *gfx_ = nullptr, *stat_ = nullptr;
     int lastPacket_ = -1;
-    float lastG_ = 0;
+    ImpactDetector impact_;
     std::string state_ = "Waiting for Assetto Corsa";
 };
 
@@ -174,14 +176,14 @@ public:
         if (peakRpm_ > 2500) f.valid |= TvMaxRpm;
         if (f.engineTempC > 0) f.valid |= TvEngineTemp;
         if (f.oilTempC > 0) f.valid |= TvOilTemp;
-        // impact from speed drop
-        f.impactG = std::fabs(f.speedMps - lastSpeed_) / 9.81f * 60.f / 2.f;
-        lastSpeed_ = f.speedMps;
+        // Only speed is available: a hit is a sudden jump in the acceleration it implies (real elapsed time, not 60 Hz assumed).
+        f.impactG = impact_.updateSpeed(nowSec(), f.speedMps);
         f.valid |= TvImpact;
         return true;
     }
 private:
-    float peakRpm_ = 0, lastSpeed_ = 0;
+    float peakRpm_ = 0;
+    ImpactDetector impact_;
 };
 
 // ---------- Forza Data Out ("Dash" format; Horizon adds 12 bytes after the sled block) ----------
@@ -198,10 +200,7 @@ public:
         f.sessionState = racing ? SsDriving : SsMenu;
         f.maxRpm = at<float>(b, 8);
         f.rpm = at<float>(b, 16);
-        float ax = at<float>(b, 20), az = at<float>(b, 28);
-        float g = std::sqrt(ax * ax + az * az) / 9.81f;
-        f.impactG = std::fabs(g - lastG_);
-        lastG_ = g;
+        f.impactG = impact_.update(nowSec(), at<float>(b, 20) / 9.81f, at<float>(b, 28) / 9.81f);   // m/s^2 -> g
         // surface rumble per wheel (sled 148..163) and "wheel on rumble strip" flags (sled 116..131, int32)
         float rumble = 0;
         bool kerb = false;
@@ -222,14 +221,15 @@ public:
         uint8_t gear = b[d + 75];
         f.gear = gear == 0 ? -1 : gear > 10 ? 0 : static_cast<int8_t>(gear);
         f.steer = static_cast<int8_t>(b[d + 76]) / 127.f;
-        f.valid = TvSpeed | TvRpm | TvMaxRpm | TvGear | TvFuel | TvFuelCap | TvTyreTemp | TvLap | TvLapTime |
+        f.valid = TvSpeed | TvRpm | TvGear | TvFuel | TvFuelCap | TvTyreTemp | TvLap | TvLapTime |
                   TvPosition | TvInputs | TvImpact | TvSurface;
+        if (f.maxRpm > 0) f.valid |= TvMaxRpm;   // a menu frame has 0: never report an unknown limit as a value
         if (f.lastLapMs > 0) f.valid |= TvLastLap;
         if (f.bestLapMs > 0) f.valid |= TvBestLap;
         return racing;
     }
 private:
-    float lastG_ = 0;
+    ImpactDetector impact_;
 };
 
 } // namespace
@@ -270,9 +270,7 @@ public:
         f.engineTempC = c.waterTempC;
         f.oilTempC = c.oilTempC;
         f.throttle = c.throttle; f.brake = c.brake; f.steer = c.steer;
-        float g = std::sqrt(c.accel[0] * c.accel[0] + c.accel[2] * c.accel[2]) / 9.81f;
-        f.impactG = std::fabs(g - lastG_);
-        lastG_ = g;
+        f.impactG = impact_.update(nowSec(), c.accel[0] / 9.81f, c.accel[2] / 9.81f);
         f.valid = TvSpeed | TvRpm | TvGear | TvFuel | TvEngineTemp | TvOilTemp | TvInputs | TvImpact;
         if (f.maxRpm > 0) f.valid |= TvMaxRpm;
         if (f.fuelCapL > 0) f.valid |= TvFuelCap;
@@ -297,7 +295,7 @@ private:
     const scs::Shared* mem_ = nullptr;
     uint32_t lastSeq_ = 0;
     int idle_ = 0;
-    float lastG_ = 0;
+    ImpactDetector impact_;
     std::string state_ = "Waiting for ETS2 / ATS with the Virtual Steering plugin installed";
 };
 

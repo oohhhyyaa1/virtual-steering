@@ -5,7 +5,10 @@
 #include <thread>
 #include "net/ProtocolV2.h"
 #include "net/Session.h"
+#include "telemetry/Impact.h"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <deque>
 #include <cstring>
@@ -236,6 +239,45 @@ int main() {
         }
         std::filesystem::remove(file);
         std::printf("pairing: crypto vectors, signed session, replay and wrong key rejected\n");
+    }
+
+    // Collision detection: hits show up the same at any telemetry rate; braking and cornering never count.
+    {
+        using vs::ImpactDetector;
+        // Runs a scenario at a given sample rate and returns the largest impact reported.
+        auto run = [](int hz, auto accel /* (t) -> pair<ax,az> in g */, double seconds) {
+            ImpactDetector d; float peak = 0; const double dt = 1.0 / hz;
+            for (double t = 0; t < seconds; t += dt) { auto a = accel(t); peak = std::max(peak, d.update(t, a.first, a.second)); }
+            return peak;
+        };
+        auto brake = [](double t) { return std::make_pair(0.f, float(-std::min(1.5, t / 0.3 * 1.5))); };          // 0 to -1.5 g in 0.3 s
+        auto corner = [](double t) { return std::make_pair(float(std::min(2.0, t / 0.4 * 2.0)), 0.f); };          // 0 to 2 g in 0.4 s
+        auto crash = [](double t) { return std::make_pair(0.f, float(t < 1.0 ? 0.0 : t < 1.012 ? -4.0 * (t - 1.0) / 0.012 : -4.0)); };   // 4 g in 12 ms
+        for (int hz : {30, 60, 120, 250}) {
+            CHECK(run(hz, brake, 2.0) == 0.f);
+            CHECK(run(hz, corner, 2.0) == 0.f);
+            float c = run(hz, crash, 2.0);
+            CHECK(c > 2.5f && c < 4.3f);
+        }
+        float c60 = run(60, crash, 2.0), c250 = run(250, crash, 2.0);
+        CHECK(std::fabs(c60 - c250) < 1.2f);   // the old per-sample difference gave ~3x apart
+        // Road noise (0.2 g jolts) is ignored.
+        auto bumpy = [](double t) { return std::make_pair(0.f, float(std::fmod(t * 50, 1.0) < 0.5 ? 0.2 : -0.2)); };
+        CHECK(run(120, bumpy, 2.0) == 0.f);
+        // Duplicate datagram and a long pause do not make phantom hits.
+        { ImpactDetector d; d.update(0, 0, 0); CHECK(d.update(0.0005, 5, 5) == 0.f); CHECK(d.update(5.0, 3, 3) == 0.f); }
+        // Speed only (OutGauge): hard braking is no hit, hitting a wall at 30 m/s is.
+        auto speedRun = [](int hz, auto speed) {
+            ImpactDetector d; float peak = 0; const double dt = 1.0 / hz;
+            for (double t = 0; t < 3.0; t += dt) peak = std::max(peak, d.updateSpeed(t, speed(t)));
+            return peak;
+        };
+        for (int hz : {30, 60, 100}) {
+            CHECK(speedRun(hz, [](double t) { return float(std::max(0.0, 40 - 20 * t)); }) == 0.f);   // 2 g braking from 40 m/s
+            float w = speedRun(hz, [](double t) { return float(t < 1.0 ? 30.0 : t < 1.03 ? 30.0 * (1 - (t - 1.0) / 0.03) : 0.0); });   // 30 m/s to 0 in 30 ms
+            CHECK(w > 2.5f);
+        }
+        std::printf("impact: rate independent, braking/cornering ignored\n");
     }
 
     // Failsafe: buttons and gas go first, the wheel is held then eased to center, everything is neutral at the end.

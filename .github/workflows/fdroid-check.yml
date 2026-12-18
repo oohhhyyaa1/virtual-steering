@@ -1,0 +1,45 @@
+name: F-Droid check
+# Runs F-Droid's own tools on the file we submitted to their store, because GitLab won't run them for new accounts.
+on:
+  push:
+    paths: ['android/fdroid/official/**', '.github/workflows/fdroid-check.yml']
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - run: pip install -q fdroidserver
+      - name: Get F-Droid's settings
+        run: |
+          git clone -q --depth 1 --filter=blob:none --sparse https://gitlab.com/fdroid/fdroiddata.git data
+          cd data && git sparse-checkout set config templates
+          mkdir -p metadata && cp ../android/fdroid/official/com.virtualsteering.yml metadata/
+          printf 'sdk_path: %s\ngradle: %s\n' "$ANDROID_HOME" "$(which gradle)" >> config.yml && chmod 600 config.yml
+      - name: Readable, tidy and valid
+        working-directory: data
+        run: |
+          fdroid readmeta
+          cp metadata/com.virtualsteering.yml before.yml
+          fdroid rewritemeta com.virtualsteering
+          diff before.yml metadata/com.virtualsteering.yml
+          fdroid lint com.virtualsteering
+      - name: Finds the version
+        if: always()
+        working-directory: data
+        run: fdroid checkupdates --allow-dirty com.virtualsteering && cat metadata/com.virtualsteering.yml
+      - name: Builds
+        if: always()
+        working-directory: data
+        run: fdroid build --verbose --latest --no-tarball com.virtualsteering 2>&1 | tail -60 && ls -la unsigned

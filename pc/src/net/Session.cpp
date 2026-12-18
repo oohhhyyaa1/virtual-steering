@@ -144,7 +144,7 @@ void Session::outgoing(std::vector<std::vector<uint8_t>>& out) {
     if (helloPending_) {
         helloPending_ = false;
         v2::Writer w;
-        w.u8(v2::kProtoVersion).u8(1).u32(v2::kPcCaps).str("1.3.2").str("PC");
+        w.u8(v2::kProtoVersion).u8(1).u32(v2::kPcCaps).str("1.3.3").str("PC");
         out.push_back(v2::frame(v2::Hello, seq_++, w.bytes()));
     }
 

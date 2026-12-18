@@ -27,7 +27,7 @@ object V2 {
     const val CAP_SCREENSHOT = 1 shl 5
     const val CAP_SHOOTER = 1 shl 6
     const val PHONE_CAPS = CAP_FEEDBACK2 or CAP_TELEMETRY or CAP_PROFILE or CAP_HEARTBEAT or CAP_SCREENSHOT or CAP_SHOOTER
-    const val APP_VERSION = "1.3.2"
+    const val APP_VERSION = "1.3.3"
     const val MAX_PAYLOAD = 1024
 
     fun crc16(d: ByteArray, off: Int, len: Int): Int {

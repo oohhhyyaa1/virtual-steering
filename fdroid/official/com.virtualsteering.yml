@@ -1,0 +1,25 @@
+Categories:
+  - Games
+License: MIT
+AuthorName: oohhhyyaa1
+SourceCode: https://github.com/oohhhyyaa1/virtual-steering
+IssueTracker: https://github.com/oohhhyyaa1/virtual-steering/issues
+Changelog: https://github.com/oohhhyyaa1/virtual-steering/releases
+
+AutoName: Virtual Steering
+
+RepoType: git
+Repo: https://github.com/oohhhyyaa1/virtual-steering.git
+
+Builds:
+  - versionName: 1.3.4
+    versionCode: 234
+    commit: 72db01df91218f6af9e70b82d3f4e9801745e730
+    subdir: android
+    gradle:
+      - yes
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 1.3.4
+CurrentVersionCode: 234

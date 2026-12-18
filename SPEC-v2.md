@@ -44,13 +44,14 @@ Nothing here changes the code yet. v1 (see `PROTOCOL.md`) stays valid and unchan
 | 0x0A | SHOT_DATA | PC → phone | 4 per INPUT | §2.7 |
 | 0x0B | SHOT_NEED | phone → PC | as needed | §2.7 |
 | 0x0C | KEYS | PC → phone | on change, repeated every 3 s | §2.8 |
+| 0x0D | PRESS_COUNTS | phone → PC | 150 ms after a press (every 25 ms), else 1 s | §2.9 |
 
 ### 2.1 HELLO
 | Type | Field |
 |---|---|
 | u8 | protoVersion = 2 |
 | u8 | role: 0 phone, 1 PC |
-| u32 | capabilities bitmask: bit0 FEEDBACK2, bit1 TELEMETRY, bit2 PROFILE, bit3 SETTINGS, bit4 HEARTBEAT, bit5 SCREENSHOT, bit6 SHOOTER, bit7 KEYS |
+| u32 | capabilities bitmask: bit0 FEEDBACK2, bit1 TELEMETRY, bit2 PROFILE, bit3 SETTINGS, bit4 HEARTBEAT, bit5 SCREENSHOT, bit6 SHOOTER, bit7 KEYS, bit8 PRESS_COUNTS |
 | str | appVersion, e.g. `"2.0.0"` |
 | str | deviceName |
 
@@ -214,3 +215,19 @@ int16 of the old `reserved` field (offset 20, + = look up); RT = `throttle` (fir
 invert-pitch and rudder options in this mode. PCs without bit6 read the packet like car mode: move, triggers, buttons and aim X still
 work, aim Y is dropped, and the phone tells the user to update. Phones without bit6 never send mode 2 and always leave offset 20 zero.
 A PC profile may carry mode 2 ("shooter"); phones without bit6 ignore it.
+
+### 2.9 PRESS_COUNTS (capability bit8)
+Replaces the 1-bit-per-button parity in the input packet (`presses`, which stays for v1 phones and PCs). Parity cannot
+see two complete taps between two received packets; counters can.
+
+| Type | Field |
+|---|---|
+| u16 | seq of the input packet this snapshot follows |
+| u8 | n, must be 16 (a message with another n is ignored) |
+| u8 × n | running press count per signal (bit order of `presses`; 14 = LT, 15 = RT in shooter mode), mod 256 |
+
+PC rules: the first message after HELLO (or after a stall) is only a starting point. Later, per button,
+`missed = (count - base) mod 256 - rising edges seen in received packets`; each missed tap is replayed once (50 ms
+down, 35 ms up, at most 8 queued). A message for a packet we have not received yet waits for it; one for a packet
+already passed is ignored (counters are cumulative, the next repeat covers it). A delta of 128 or more is treated as stale.
+Once a phone has sent counters, parity replay is off for that phone.

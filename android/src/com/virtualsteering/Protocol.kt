@@ -55,6 +55,11 @@ class PacketEncoder {
      *  whose packets all got lost and plays them anyway. */
     private var pressBits = 0
     private var wasDown = 0
+    /** Running count of presses per button (mod 256), sent in PRESS_COUNTS to PCs that understand it. */
+    private val pressCount = IntArray(16)
+    private var countsChangedAt = 0L
+    private var countsSentAt = 0L
+    private var countsWasOn = false
     /** Seq of the packet encode() just built. */
     var lastSeq = 0
         private set
@@ -78,9 +83,31 @@ class PacketEncoder {
         buf.putShort(axis(s.aimY))     // was reserved: old PCs ignore it
         val down = (s.buttons and 0x3FFF) or
             (if (s.mode == Protocol.MODE_SHOOTER) (if (s.brake > 0.5f) 1 shl 14 else 0) or (if (s.throttle > 0.5f) 1 shl 15 else 0) else 0)
-        pressBits = pressBits xor (down and wasDown.inv())
+        val rising = down and wasDown.inv()
+        if (rising != 0) {
+            for (i in 0 until 16) if (rising and (1 shl i) != 0) pressCount[i] = (pressCount[i] + 1) and 0xFF
+            countsChangedAt = System.nanoTime()
+        }
+        pressBits = pressBits xor rising
         wasDown = down
         buf.putShort(pressBits.toShort())   // was reserved: old PCs ignore it
         return buf.array().copyOf()
+    }
+
+    /**
+     * PRESS_COUNTS frame to send after the packet encode() just built, or null. Sent for 150 ms after each change
+     * (UDP may drop one), when the PC first supports it, and once a second otherwise (so the PC can re-sync after a stall).
+     */
+    fun pressFrame(now: Long, enabled: Boolean): ByteArray? {
+        if (!enabled) { countsWasOn = false; return null }
+        val first = !countsWasOn
+        countsWasOn = true
+        val recent = now - countsChangedAt < 150_000_000L
+        val due = now - countsSentAt >= (if (recent) 25_000_000L else 1_000_000_000L)
+        if (!first && !due) return null
+        countsSentAt = now
+        val w = V2.Writer().u16(lastSeq).u8(16)
+        for (c in pressCount) w.u8(c)
+        return V2.frame(V2.PRESS_COUNTS, w.bytes())
     }
 }

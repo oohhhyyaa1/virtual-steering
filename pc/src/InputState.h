@@ -40,6 +40,12 @@ public:
     double rate() { std::lock_guard lock(mu_); return rate_; }
     uint16_t lossPermille() const { return lossPermille_; }
 
+    // Protocol v2 PRESS_COUNTS: the phone's running count of presses per button (mod 256), taken right after packet `seq`.
+    // Replaces the 1-bit parity guess for phones that send it: any number of lost taps is recovered exactly.
+    static constexpr int kSignals = 16;
+    void onPressCounts(Source src, uint16_t seq, const uint8_t (&counts)[kSignals]);
+    void resetPressCounts(Source src);   // new conversation with the phone: its counters start over
+
 private:
     using Clock = std::chrono::steady_clock;
     // Taps whose packets were all lost: noticed through Packet::presses and played back for the game.
@@ -48,6 +54,15 @@ private:
     void noticeLost(const Packet& prev, const Packet& next);
     void applyReplay(Packet& p, Clock::time_point now);
     Replay replay_[16];
+    // Press counters (see onPressCounts). obs_ = rising edges seen in received packets since the last reconcile.
+    struct Pending { bool has = false; uint16_t seq = 0; uint8_t c[kSignals] = {}; };
+    void reconcile(uint32_t prevSig, uint32_t nextSig, const uint8_t (&c)[kSignals], Clock::time_point now);
+    void clearCounts() { counted_ = haveBase_ = false; pend_ = Pending{}; for (auto& o : obs_) o = 0; }
+    bool counted_ = false;    // this phone sends counters: parity replay is off
+    bool haveBase_ = false;
+    uint8_t base_[kSignals] = {};
+    int obs_[kSignals] = {};
+    Pending pend_;
 
     auto failsafe() const { return source_ == Source::WiFi ? kFailsafeWifi : kFailsafe; }
     std::mutex mu_;

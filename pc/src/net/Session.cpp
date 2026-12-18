@@ -80,7 +80,7 @@ std::vector<uint8_t> Hub::keys(uint32_t& generation) {
 
 // ---------- Session ----------
 void Session::reset() {
-    if (v2_) hub_.onLinkClosed(src_);
+    if (v2_) { hub_.onLinkClosed(src_); state_.resetPressCounts(src_); }
     v2_ = helloPending_ = false;
     caps_ = 0;
     ackedGen_ = 0;
@@ -110,6 +110,7 @@ void Session::onMessage(const v2::Message& m) {
         caps_ = caps & v2::kPcCaps;
         helloPending_ = true;
         ackedGen_ = 0;               // (re)send the active profile
+        state_.resetPressCounts(src_);
         nextProfile_ = nextKeys_ = {};
         hub_.onHello(src_, app, dev, caps_);
         break;
@@ -130,6 +131,16 @@ void Session::onMessage(const v2::Message& m) {
         if (!r.ok()) return;
         uint16_t ping = r.u16();   // optional: phones from 2.0 add their measured ping
         hub_.onHeartbeat(src_, rx, loss, r.ok() && ping != 0xFFFF ? ping : -1);
+        break;
+    }
+    case v2::PressCounts: {   // u16 seq of the packet it follows, u8 n (=16), n counters
+        uint16_t seq = r.u16();
+        uint8_t n = r.u8();
+        uint8_t c[InputState::kSignals];
+        if (!r.ok() || !v2_ || !(caps_ & v2::CapPressCounts) || n != InputState::kSignals) return;
+        for (auto& v : c) v = r.u8();
+        if (!r.ok()) return;
+        state_.onPressCounts(src_, seq, c);
         break;
     }
     case v2::ShotRequest: {

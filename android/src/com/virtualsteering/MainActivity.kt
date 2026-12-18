@@ -592,7 +592,9 @@ class MainActivity : Activity() {
                         lastSentAt = now
                         val bytes = enc.encode(state)
                         feedback.onSent(enc.lastSeq)
-                        if (stream) { batch.write(bytes); l.send(batch.toByteArray()) } else l.send(bytes)
+                        val counts = enc.pressFrame(now, v2?.pressCounts() == true)
+                        if (stream) { batch.write(bytes); counts?.let { batch.write(it) }; l.send(batch.toByteArray()) }
+                        else { l.send(bytes); counts?.let { l.send(it) } }
                     }
                     next += period
                     val wait = next - System.nanoTime()

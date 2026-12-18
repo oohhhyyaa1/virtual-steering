@@ -147,6 +147,40 @@ int main() {
         std::printf("session: stale/duplicate/wraparound handled\n");
     }
 
+    // PRESS_COUNTS: every tap is recovered exactly, however many were lost, and nothing is played twice.
+    {
+        struct Rig {
+            vs::InputState st; vs::Packet p = vs::neutralPacket(); uint8_t c[16] = {}; int seen = 0; bool last = false;
+            void run(int ms) {
+                for (int t = 0; t < ms; t += 4) {
+                    bool d = st.snapshot().packet.buttons & vs::BtnA;
+                    if (d && !last) ++seen;
+                    last = d;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(4));
+                }
+            }
+            void send(bool down) { p.seq++; p.buttons = down ? vs::BtnA : 0; st.submit(p, vs::Source::WiFi, "t"); }
+            void counts(int a, int seqOffset = 0) { c[0] = static_cast<uint8_t>(a); st.onPressCounts(vs::Source::WiFi, static_cast<uint16_t>(p.seq + seqOffset), c); }
+        };
+        auto scenario = [](int which) {
+            Rig r;
+            r.send(false); r.counts(0); r.run(20);                 // baseline
+            if (which == 0) { r.send(true); r.counts(1); r.run(40); r.send(false); r.run(40); r.counts(1); }   // seen normally
+            if (which == 1) { r.p.seq += 6; r.send(false); r.counts(2); r.run(400); }                           // two taps, every packet lost
+            if (which == 2) { r.p.seq += 6; r.send(false); r.counts(1); r.counts(1); r.counts(1); r.run(250); }  // one lost tap, message repeated
+            if (which == 3) { r.send(true); r.run(40); r.p.seq += 6; r.send(true); r.counts(2); r.run(300); }    // held; release+press lost
+            if (which == 4) {                                                                                      // counter wraps 255 -> 1
+                r.c[0] = 255; r.st.resetPressCounts(vs::Source::WiFi); r.send(false); r.counts(255); r.run(20);
+                r.p.seq += 6; r.send(false); r.counts(1); r.run(400);
+            }
+            if (which == 5) { r.counts(1, 5); r.p.seq += 6; r.send(false); r.run(300); }   // message arrives ahead of its packet; that packet is lost
+            return r.seen;
+        };
+        int a = scenario(0), b = scenario(1), c = scenario(2), d = scenario(3), e = scenario(4), f = scenario(5);
+        std::printf("press counts: normal %d/1, 2 lost %d/2, repeated msg %d/1, held %d/2, wrap %d/2, early msg %d/1\n", a, b, c, d, e, f);
+        CHECK(a == 1); CHECK(b == 2); CHECK(c == 1); CHECK(d == 2); CHECK(e == 2); CHECK(f == 1);
+    }
+
     std::printf(g_fail ? "%d FAILED\n" : "ALL PASSED\n", g_fail);
     return g_fail ? 1 : 0;
 }

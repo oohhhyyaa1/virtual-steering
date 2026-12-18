@@ -20,6 +20,7 @@ object V2 {
     const val SHOT_DATA = 0x0A
     const val SHOT_NEED = 0x0B
     const val KEYS = 0x0C
+    const val PRESS_COUNTS = 0x0D
 
     const val CAP_FEEDBACK2 = 1 shl 0
     const val CAP_TELEMETRY = 1 shl 1
@@ -28,7 +29,8 @@ object V2 {
     const val CAP_SCREENSHOT = 1 shl 5
     const val CAP_SHOOTER = 1 shl 6
     const val CAP_KEYS = 1 shl 7
-    const val PHONE_CAPS = CAP_FEEDBACK2 or CAP_TELEMETRY or CAP_PROFILE or CAP_HEARTBEAT or CAP_SCREENSHOT or CAP_SHOOTER or CAP_KEYS
+    const val CAP_PRESS_COUNTS = 1 shl 8
+    const val PHONE_CAPS = CAP_FEEDBACK2 or CAP_TELEMETRY or CAP_PROFILE or CAP_HEARTBEAT or CAP_SCREENSHOT or CAP_SHOOTER or CAP_KEYS or CAP_PRESS_COUNTS
     const val APP_VERSION = "1.3.4"
     const val MAX_PAYLOAD = 1024
 
@@ -121,6 +123,8 @@ class V2Session(private val state: ControlState, private val ping: () -> Float =
     fun keysFor(mode: Int): Array<String>? = keyNames?.getOrNull(if (mode == Protocol.MODE_PLANE) 1 else 0)
     @Volatile var pcVersion = ""; private set
     @Volatile var caps = 0; private set
+    /** The PC takes PRESS_COUNTS (exact tap recovery); otherwise the 1-bit parity in the input packet is all it has. */
+    fun pressCounts() = negotiated && caps and V2.CAP_PRESS_COUNTS != 0
     @Volatile var profileName = "General"; private set
     @Volatile var pcHeartbeatAt = 0L; private set
     @Volatile var framesPerSec = 0; private set

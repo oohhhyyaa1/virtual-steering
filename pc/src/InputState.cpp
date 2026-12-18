@@ -1,5 +1,8 @@
 #include "InputState.h"
 
+#include <algorithm>
+#include <iterator>
+
 namespace vs {
 
 static constexpr auto kReplayPress = std::chrono::milliseconds(50);   // long enough for any game to see
@@ -31,12 +34,54 @@ void InputState::noticeLost(const Packet& prev, const Packet& next) {
         if (!(flipped & b)) continue;
         Replay& r = replay_[i];
         if (!(is & b)) {                       // up now, but it was pressed in between
-            if (r.presses < 3) ++r.presses;
+            if (r.presses < 8) ++r.presses;
             if (was & b) { r.on = false; r.until = now + kReplayGap; }   // the last press ended first
         } else if (was & b) {                  // still down, but released and pressed again in between
             r.on = false; r.until = now + kReplayGap;
         }                                      // up before, down now: a normal press
     }
+}
+
+// Counters are cumulative, so a lost or repeated message changes nothing. Taps the phone counted that never showed up
+// as a rising edge in a received packet are the missed ones; play each back once.
+void InputState::reconcile(uint32_t prevSig, uint32_t nextSig, const uint8_t (&c)[kSignals], Clock::time_point now) {
+    for (int i = 0; i < kSignals; ++i) {
+        const uint32_t b = 1u << i;
+        int delta = static_cast<uint8_t>(c[i] - base_[i]);
+        if (delta >= 128) delta = 0;   // counter went backwards: a stale message, not 200+ presses
+        int missed = delta - obs_[i];
+        base_[i] = c[i];
+        obs_[i] = 0;
+        if (missed <= 0) continue;
+        Replay& r = replay_[i];
+        // Held before and now: it must have been released in between, so the press that is down right now is one of the
+        // missed ones and the live packets already play it. Only a gap (release) is needed before it.
+        const int replays = ((prevSig & nextSig) & b) ? missed - 1 : missed;
+        r.presses = std::min(8, r.presses + replays);
+        if ((prevSig | nextSig) & b) { r.on = false; r.until = now + kReplayGap; }   // release first, so the game sees a new press
+    }
+}
+
+void InputState::onPressCounts(Source src, uint16_t seq, const uint8_t (&counts)[kSignals]) {
+    std::lock_guard lock(mu_);
+    if (!haveSeq_ || src != source_) return;
+    counted_ = true;
+    if (!haveBase_) {   // first message of this conversation: just the starting point
+        std::copy(std::begin(counts), std::end(counts), base_);
+        for (auto& o : obs_) o = 0;
+        haveBase_ = true;
+        return;
+    }
+    const int16_t ahead = static_cast<int16_t>(seq - last_.seq);
+    if (ahead < 0) return;   // describes a moment we have already passed; the next repeat covers it (counters are cumulative)
+    if (ahead == 0) { const uint32_t s = signals(last_); reconcile(s, s, counts, Clock::now()); return; }
+    pend_.has = true; pend_.seq = seq;   // its packet has not arrived yet: settle when it does
+    std::copy(std::begin(counts), std::end(counts), pend_.c);
+}
+
+void InputState::resetPressCounts(Source src) {
+    std::lock_guard lock(mu_);
+    if (src == source_) clearCounts();
 }
 
 void InputState::applyReplay(Packet& p, Clock::time_point now) {
@@ -63,8 +108,22 @@ void InputState::submit(const Packet& p, Source src, const std::string& peer) {
         int gap = static_cast<int16_t>(p.seq - last_.seq) - 1;
         if (gap > 0 && gap < 500) lostCount_ += gap;
     }
-    if (!fresh) noticeLost(last_, p);
-    else for (auto& r : replay_) r = Replay{};
+    if (fresh) {
+        for (auto& r : replay_) r = Replay{};
+        // Same phone after a stall: counters carry on, but taps from before the stall must not be replayed now,
+        // so take the next counter message as the new starting point. A different source starts from scratch.
+        const bool switched = src != source_ || !haveSeq_;
+        if (switched) counted_ = false;
+        haveBase_ = false; pend_ = Pending{}; for (auto& o : obs_) o = 0;
+    } else if (counted_) {
+        if (pend_.has && static_cast<int16_t>(p.seq - pend_.seq) > 0)   // its packet never came: settle with what we saw
+            { reconcile(signals(last_), signals(p), pend_.c, now); pend_.has = false; }
+        if (haveBase_) {
+            const uint32_t was = signals(last_), is = signals(p);
+            for (int i = 0; i < kSignals; ++i) if ((is & ~was) & (1u << i)) ++obs_[i];
+        }
+        if (pend_.has && p.seq == pend_.seq) { reconcile(signals(last_), signals(p), pend_.c, now); pend_.has = false; }
+    } else noticeLost(last_, p);
     ++lossRecv_;
     if (now - lossStart_ >= std::chrono::seconds(1)) {
         int total = lossRecv_ + lostCount_;

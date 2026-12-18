@@ -16,6 +16,7 @@ import kotlin.math.sqrt
  * Reads how the phone is held.
  *  - wheel angle: rotation around the screen's normal, like turning a steering wheel / yoke (+ = clockwise/right)
  *  - pitch angle: top edge tilted away from you (+) or toward you (-)
+ *  - in plane mode both come from [PlaneAttitude] instead, which suits a yoke held leaning back
  *
  * Source: Android's gyro + accelerometer fusion (game rotation vector) at 200 Hz, which reacts as fast as the gyro
  * and doesn't drift with the compass. Falls back to the gravity sensor, then the raw accelerometer.
@@ -35,6 +36,12 @@ class Tilt(private val context: Context) : SensorEventListener {
     @Volatile var rawPitchDeg = 0f; private set
     @Volatile var rateDps = 0f; private set      // how fast the wheel is turning, deg/s
     @Volatile var updatesPerSec = 0; private set
+    /** Plane mode: aircraft bank / pitch instead of the steering wheel angle. Needs the gyro fusion sensor. */
+    @Volatile var plane = false
+        set(v) { if (field != v) { field = v; attitude.center(); wheelFilter.reset(); pitchFilter.reset() } }
+    private val attitude = PlaneAttitude()
+    private val m = DoubleArray(9)
+    @Volatile private var planeCenter = false
     private var displayRot = Surface.ROTATION_90
     private var restSince = 0L
     private var lastT = 0L
@@ -82,6 +89,7 @@ class Tilt(private val context: Context) : SensorEventListener {
     fun center() {
         centerWheel = rawWheel
         centerPitch = rawPitch
+        planeCenter = true   // taken by the sensor thread with its next reading
         driftOffset = 0f
         restSince = 0L
         wheelFilter.reset(); pitchFilter.reset()
@@ -114,8 +122,25 @@ class Tilt(private val context: Context) : SensorEventListener {
 
         rawWheelDeg = rawWheel
         rawPitchDeg = rawPitch
-        val w = wheelFilter.filterAngle(wrap(rawWheel - centerWheel).toDouble(), e.timestamp).toFloat()
         val t = e.timestamp
+        if (plane && e.sensor.type == Sensor.TYPE_GAME_ROTATION_VECTOR) {
+            // Same axis swap as above, for the whole orientation.
+            for (i in 0..2) {
+                val a = r[i * 3].toDouble(); val b = r[i * 3 + 1].toDouble()
+                m[i * 3] = when (rot) { Surface.ROTATION_90 -> -b; Surface.ROTATION_180 -> -a; Surface.ROTATION_270 -> b; else -> a }
+                m[i * 3 + 1] = when (rot) { Surface.ROTATION_90 -> a; Surface.ROTATION_180 -> -b; Surface.ROTATION_270 -> -a; else -> b }
+                m[i * 3 + 2] = r[i * 3 + 2].toDouble()
+            }
+            if (planeCenter) { planeCenter = false; attitude.center() }
+            attitude.update(m, if (lastT == 0L) 0.005 else ((t - lastT) / 1e9).coerceIn(1e-4, 0.1))
+            lastT = t
+            wheelDeg = wheelFilter.filter(attitude.bankDeg.toDouble(), t).toFloat()
+            pitchDeg = pitchFilter.filter(attitude.pitchDeg.toDouble(), t).toFloat()
+            lastWheel = wheelDeg
+            countUpdate(t)
+            return
+        }
+        val w = wheelFilter.filterAngle(wrap(rawWheel - centerWheel).toDouble(), e.timestamp).toFloat()
         if (lastT != 0L) {
             val dt = ((t - lastT) / 1e9f).coerceIn(1e-4f, 0.1f)
             rateDps = rateDps * 0.9f + 0.1f * abs(wrap(w - lastWheel)) / dt
@@ -132,9 +157,13 @@ class Tilt(private val context: Context) : SensorEventListener {
         }
         lastT = t
         lastWheel = w
-        if (++count >= 50) { refreshRotation(); updatesPerSec = (count * 1e9 / (t - countStart).coerceAtLeast(1)).toInt(); count = 0; countStart = t }
+        countUpdate(t)
         wheelDeg = w
         pitchDeg = pitchFilter.filter((rawPitch - centerPitch).toDouble(), e.timestamp).toFloat()
+    }
+
+    private fun countUpdate(t: Long) {
+        if (++count >= 50) { refreshRotation(); updatesPerSec = (count * 1e9 / (t - countStart).coerceAtLeast(1)).toInt(); count = 0; countStart = t }
     }
 
     /** Landscape direction; re-read a few times a second so flipping the phone over is picked up. */

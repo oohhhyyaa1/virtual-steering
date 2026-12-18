@@ -171,6 +171,11 @@ class MainActivity : Activity() {
         else if (!settings.starNoteDone && !firstStart) right.addView(
             note("star", "Enjoying it? A star on GitHub would be great.", "Star", "No thanks", { openWeb(Updates.REPO) }) { settings.starNoteDone = true }, noteLp())
 
+        // Nobody has connected from this phone yet: they may not know there is a PC app at all.
+        if (settings.lastLink.isEmpty()) right.addView(connCard("phone", "Step 1: the PC app", "Your games run on the computer, so it needs a small free program too.").apply {
+            addView(Ui.pill(this@MainActivity, "Get the PC app", primary = true) { GetPcApp.open(this@MainActivity) }, Ui.lp(topDp = 10f, c = this@MainActivity))
+        }, Ui.lp().apply { bottomMargin = dp(12f).toInt() })
+
         right.addView(connCard("wifi", "Wi-Fi  ·  easiest", "Phone and PC on the same Wi-Fi. Finds your PC by itself.").apply {
             addView(Ui.pill(this@MainActivity, "Find my PC", primary = true) { searchWifi() }, Ui.lp(topDp = 10f, c = this@MainActivity))
             wifiResults = LinearLayout(this@MainActivity).apply { orientation = LinearLayout.VERTICAL }
@@ -202,7 +207,8 @@ class MainActivity : Activity() {
         right.addView(Ui.text(this,
             "Start VirtualSteering.exe on the PC first. In game, hold the phone in your neutral position and tap CENTER.",
             12f, Ui.TEXT_DIM).apply { setPadding(0, dp(12f).toInt(), 0, 0) })
-        right.addView(Ui.pill(this, "How to connect") { Welcome.open(this) }, Ui.lp(topDp = 10f, c = this))
+        right.addView(Ui.pill(this, "Get the PC app") { GetPcApp.open(this) }, Ui.lp(topDp = 10f, c = this))
+        right.addView(Ui.pill(this, "How to connect") { Welcome.open(this) }, Ui.lp(topDp = 8f, c = this))
         right.addView(Ui.text(this,
             "USB debugging: Settings > About phone > Software information, tap Build number 7 times, then Settings > Developer options > USB debugging.",
             12f, Ui.TEXT_DIM).apply { setPadding(0, dp(8f).toInt(), 0, 0) })
@@ -307,6 +313,7 @@ class MainActivity : Activity() {
                 if (control != null) return@post
                 if (found.isEmpty()) {
                     status.text = "No PC found. Is VirtualSteering running on the PC, on the same Wi-Fi? You can also type its IP."
+                    wifiResults.addView(resultButton("I don't have the PC app yet") { GetPcApp.open(this) })
                 } else {
                     if (found.size == 1) { val (ip, name) = found[0]; connect(UdpLink(ip), "wifi:$ip", "Wi-Fi ($name)"); return@post }
                     status.text = "Tap your PC:"

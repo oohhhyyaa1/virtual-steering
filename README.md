@@ -39,6 +39,8 @@ It is not a replacement for a real force feedback wheel: the phone vibrates, it 
 - **More buttons** in the GTA 5 and RDR2 presets: special ability, character wheel, phone, radio, whistle, satchel, journal, eagle eye.
 - **Key signs**: every control shows the Xbox button it sends (A, RB, D-pad...), or the keyboard key while the PC app is set to keyboard output. Can be turned off.
 - **Better on weak Wi-Fi**: the phone keeps its Wi-Fi awake while you play, short dropouts no longer let go of the controls, taps that got lost are replayed, and the phone finds the PC again if its address changes. In a test with about 30% of the packets lost, holding FIRE went from 5 interruptions in 12 seconds to none, and quick taps that arrived from 15 to 20 out of 25. Update both apps to get all of it.
+- **Precise plane mode**: bank and pitch now use real aircraft angles, so leaning the phone back no longer multiplies small movements, and banking no longer pulls the nose up or down. The touch stick has a longer throw for fine corrections.
+- **Get the PC app** screen on the phone, for anyone who only has the Android app: what to install, and a button to send the link to the computer.
 - **Update notes**: both apps tell you when a new version is out. Nothing is downloaded by itself.
 - **AMOLED mode**: pure black background that saves battery on AMOLED screens, with a tiny shift every minute against burn-in. Switch it on from the main menu or the settings.
 - **New square look** on the phone, Windows and Linux.

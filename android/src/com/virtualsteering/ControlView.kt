@@ -169,6 +169,7 @@ class ControlView(
 
     // ---------- layout ----------
     private fun buildControls(w: Int, h: Int) {
+        tilt.plane = plane
         val list = ArrayList<Ctl>()
         val m = 14 * dp
         val gap = 8 * dp
@@ -723,7 +724,8 @@ class ControlView(
                 val x = e.getX(i); val y = e.getY(i)
                 if (plane) {
                     // virtual stick: drag right = roll right, drag up = push forward (nose down)
-                    val travel = wheelRadius() * 0.8f
+                    // A long throw (about 3 cm at 100%) makes small corrections possible; the area used to set it, which was tiny.
+                    val travel = max(wheelRadius() * 0.8f, 150 * dp)
                     touchSteer = ((x - g[0]) / travel).coerceIn(-1f, 1f) * settings.range
                     touchPitch = ((g[1] - y) / travel).coerceIn(-1f, 1f) * settings.pitchRange
                 } else {

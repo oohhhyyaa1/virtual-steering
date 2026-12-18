@@ -29,7 +29,7 @@ object Welcome {
             setPadding(pad * 2, pad, pad * 2, pad)
         }
         root.addView(Ui.text(a, "Welcome to Virtual Steering", 24f, bold = true).apply { gravity = Gravity.CENTER })
-        root.addView(Ui.text(a, "Turn your phone into a steering wheel or flight yoke in three steps.", 14f, Ui.TEXT_DIM).apply {
+        root.addView(Ui.text(a, "Turn your phone into a steering wheel, flight yoke or shooter controller in three steps.", 14f, Ui.TEXT_DIM).apply {
             gravity = Gravity.CENTER; setPadding(0, Ui.dp(a, 4f).toInt(), 0, Ui.dp(a, 16f).toInt())
         })
         val steps = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL }
@@ -44,7 +44,9 @@ object Welcome {
         }
         val gap = Ui.dp(a, 12f).toInt()
         steps.addView(step(1, "usb", "Start the PC app",
-            "Download VirtualSteering for Windows from the same page as this app and run it. Leave it open."),
+            "Your computer needs a small free program too (Windows or Linux). Get it, run it and leave it open.").apply {
+                addView(Ui.pill(a, "Get the PC app") { GetPcApp.open(a) }.apply { textSize = 13f }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = Ui.dp(a, 10f).toInt() })
+            },
             LinearLayout.LayoutParams(0, -1, 1f))
         steps.addView(step(2, "wifi", "Connect",
             "Easiest: same Wi-Fi as the PC, tap \"Find my PC\". USB and Bluetooth work too."),

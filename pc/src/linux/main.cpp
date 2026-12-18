@@ -116,15 +116,16 @@ int main(int argc, char** argv) {
     if (plain) std::printf("Virtual Steering %s for Linux on %s: virtual Xbox 360 controller ready\n", kVersion, host.c_str());
     else std::printf("\033[?25l");   // hide the cursor while the panel redraws
     int tick = 0;
+    vs::ShotWorker shotWorker;   // after hub: joined first on exit
     while (!g_quit) {
-        if (hub.takeShotRequest()) {
-            std::thread([&hub] {
+        if (!shotWorker.busy() && hub.takeShotRequest()) {
+            shotWorker.start([&hub] {
                 auto data = std::make_shared<std::vector<uint8_t>>();
                 std::string name; std::wstring path;
                 bool ok = vs::captureScreenshot(*data, name, path);
                 hub.setShot(ok, name, data);
                 std::printf(ok ? "\nScreenshot saved: %s\n" : "\nScreenshot failed: install grim (Wayland), scrot or ImageMagick%s\n", name.c_str());
-            }).detach();
+            });
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
         if (++tick % 3) continue;

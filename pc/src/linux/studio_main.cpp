@@ -247,6 +247,7 @@ int main(int argc, char** argv) {
     if (minimized) glfwIconifyWindow(window);   // some window managers only honor it once the window is mapped
 
     Clock::time_point nextKeys{}, nextIps = Clock::now() + std::chrono::seconds(5);
+    vs::ShotWorker shotWorker;   // after hub and activity: joined before they are destroyed
     int frames = 0;
     while (!g_quit && !glfwWindowShouldClose(window)) {
         const bool hidden = glfwGetWindowAttrib(window, GLFW_ICONIFIED);
@@ -262,14 +263,14 @@ int main(int argc, char** argv) {
             hub.setKeys(vs::keysPayload(outputMode, keyMap));
         }
         if (now >= nextIps) { nextIps = now + std::chrono::seconds(5); ips = vs::localIPv4Addresses(); }
-        if (hub.takeShotRequest()) {
-            std::thread([&hub, &activity] {
+        if (!shotWorker.busy() && hub.takeShotRequest()) {
+            shotWorker.start([&hub, &activity] {
                 auto data = std::make_shared<std::vector<uint8_t>>();
                 std::string name; std::wstring path;
                 bool ok = vs::captureScreenshot(*data, name, path);
                 activity.add(ok ? "Screenshot saved: " + name : std::string("Screenshot failed: install scrot or grim"));
                 hub.setShot(ok, name, data);
-            }).detach();
+            });
         }
         if (hidden) continue;
         const auto frameStart = now;

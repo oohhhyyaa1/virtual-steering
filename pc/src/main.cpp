@@ -301,6 +301,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     activity.add("Virtual Steering Studio started");
     update.start(VS_VERSION);
 
+    vs::ShotWorker shotWorker;   // declared after hub and activity, so it is joined before they go away
     bool done = false;
     std::chrono::steady_clock::time_point nextKeys{};
     while (!done) {
@@ -320,14 +321,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
             std::lock_guard lock(keyMapMu);
             hub.setKeys(vs::keysPayload(outputMode, keyMap));
         }
-        if (hub.takeShotRequest()) {   // phone pressed SHOT: capture off the UI thread
-            std::thread([&hub, &activity] {
+        if (!shotWorker.busy() && hub.takeShotRequest()) {   // phone pressed SHOT: capture off the UI thread
+            shotWorker.start([&hub, &activity] {
                 auto data = std::make_shared<std::vector<uint8_t>>();
                 std::string name; std::wstring path;
                 bool ok = vs::captureScreenshot(*data, name, path);
                 activity.add(ok ? "Screenshot saved: " + name : std::string("Screenshot failed"));
                 hub.setShot(ok, name, data);
-            }).detach();
+            });
         }
         if (!IsWindowVisible(hwnd)) {   // hidden in the tray: no drawing, just keep handling messages
             MsgWaitForMultipleObjects(0, nullptr, FALSE, 200, QS_ALLINPUT);

@@ -911,6 +911,27 @@ void pageDiagnostics(StudioContext& c, const Live& L) {
     ImGui::Text("Packet rate    %.0f /s", L.s.packetsPerSec);
     ImGui::Text("Packet loss    %.1f %%", loss);
     ImGui::Text("Latency        %s", L.phone.pingMs >= 0 ? (std::to_string(L.phone.pingMs) + " ms round trip").c_str() : "n/a");
+    if (L.phone.p95Ms >= 0) ImGui::Text("  spread        median %d · 95%% %d · 99%% %d ms", L.phone.p50Ms, L.phone.p95Ms, L.phone.p99Ms);
+    else if (L.phone.v2) label("  spread: needs phone app 1.4 or newer");
+    InputState::Diag dg = c.state.diag();
+    ImGui::Text("Jitter         %.1f ms (gap between packets, steady link is near 0)", dg.jitterMs);
+    {   // feedback frames the PC sends per second, measured over the last second
+        static uint64_t lastFb = 0; static auto lastT = std::chrono::steady_clock::now(); static double fbRate = 0;
+        auto now = std::chrono::steady_clock::now();
+        double secs = std::chrono::duration<double>(now - lastT).count();
+        if (secs >= 1.0) { uint64_t n = c.hub.feedbackFrames; fbRate = (n - lastFb) / secs; lastFb = n; lastT = now; }
+        ImGui::Text("Feedback sent  %.0f /s", fbRate);
+    }
+    if (dg.lastPacketAgeMs >= 0) ImGui::Text("Last packet    %.0f ms ago%s", dg.lastPacketAgeMs, L.s.live ? "" : " (link stale)");
+    if (L.phone.heartbeatAgeMs >= 0) ImGui::Text("Last heartbeat %.1f s ago", L.phone.heartbeatAgeMs / 1000.0);
+    if (L.s.live) ImGui::Text("Connected for  %d:%02d", int(dg.uptimeSec) / 60, int(dg.uptimeSec) % 60);
+    if (L.phone.v2) {
+        std::string caps;
+        static const char* capNames[] = {"feedback2", "telemetry", "profile", "settings", "heartbeat", "screenshot", "shooter", "keys", "press-counts", "auth"};
+        for (int i = 0; i < 10; ++i) if (L.phone.caps & (1u << i)) caps += (caps.empty() ? "" : ", ") + std::string(capNames[i]);
+        ImGui::TextWrapped("Negotiated     %s", caps.empty() ? "none" : caps.c_str());
+        ImGui::Text("Phone          %s (%s)", L.phone.deviceName.c_str(), L.phone.appVersion.c_str());
+    }
     ImGui::Text("Protocol       %s", L.phone.v2 ? ("v2 · app " + L.phone.appVersion).c_str() : "v1");
     ImGui::Text("Heartbeat      %s", !L.phone.v2 ? "n/a (v1)" : L.phone.heartbeat ? "OK" : "missing");
     ImGui::Text("Phone receives %u feedback frames/s", L.phone.phoneRxRate);
@@ -926,6 +947,12 @@ void pageDiagnostics(StudioContext& c, const Live& L) {
     for (auto& w : c.workers) {
         dot(w.worker->ok() ? col::green : col::red, 3.5f);
         ImGui::Text("%-10s %s", w.name, w.worker->status().c_str());
+    }
+    label("RECENT EVENTS");
+    {
+        auto ev = c.log.items();
+        if (ev.empty()) label("Nothing yet.");
+        for (size_t i = 0; i < ev.size() && i < 5; ++i) ImGui::TextWrapped("%s", ev[i].first.c_str());   // newest first
     }
     endPanel();
     label("Gyroscope state and calibration are shown live on the phone: Settings > Steering Lab.");

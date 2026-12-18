@@ -112,6 +112,7 @@ class Telemetry(
 
 class V2Session(private val state: ControlState, private val ping: () -> Float = { -1f },
                 private val pair: Pairing.Key? = null,
+                private val percentiles: () -> IntArray? = { null },
                 private val onProfile: (id: String, name: String, mode: Int) -> Unit) {
     @Volatile var telemetry: Telemetry? = null; private set
     @Volatile var telemetryAt = 0L; private set
@@ -231,8 +232,11 @@ class V2Session(private val state: ControlState, private val ping: () -> Float =
         if (caps and V2.CAP_HEARTBEAT != 0 && now >= nextHeartbeat) {
             nextHeartbeat = now + 1_000_000_000L
             val p = ping()
+            // After the ping: median, 95th and 99th percentile of recent round trips (0xFFFF = not enough data yet).
+            val q = percentiles()
             outbox += V2.frame(V2.HEARTBEAT, V2.Writer().u32((now / 1_000_000).toInt()).u16(framesPerSec).u16(0)
-                .u16(if (p >= 0) p.toInt().coerceAtMost(60000) else 0xFFFF).bytes())
+                .u16(if (p >= 0) p.toInt().coerceAtMost(60000) else 0xFFFF)
+                .u16(q?.get(0) ?: 0xFFFF).u16(q?.get(1) ?: 0xFFFF).u16(q?.get(2) ?: 0xFFFF).bytes())
         }
         val p = pending ?: return
         if (pendingSince == 0L) pendingSince = now

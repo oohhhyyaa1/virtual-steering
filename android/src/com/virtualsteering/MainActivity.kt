@@ -420,7 +420,8 @@ class MainActivity : Activity() {
             pcKeys = { v2?.keysFor(settings.mode) })
         v.status = status@{
             val ping = feedback.pingMs
-            val pingText = if (ping >= 0) "  ·  ping ${ping.toInt()} ms" else ""
+            val quality = LinkQuality.label(ping, feedback.latency.percentiles()?.get(1))
+            val pingText = if (ping >= 0) "  ·  ping ${ping.toInt()} ms${if (quality.isNotEmpty()) " ($quality)" else ""}" else ""
             val rumbleText = if (feedback.rumble > 0) "  ·  rumble ${feedback.rumble * 100 / 255}%" else ""
             val s2 = v2
             // A stream link can look alive while the PC app hangs: warn if nothing came back for 2 s.
@@ -517,7 +518,7 @@ class MainActivity : Activity() {
     private fun startFeedbackReader() {
         val l = link ?: return
         // Fresh v2 session per link: HELLO, then profile + heartbeat if the PC speaks v2 (1.x PCs simply never answer).
-        val session = V2Session(state, { feedback.pingMs }, settings.pairKey()) { id, _, mode ->
+        val session = V2Session(state, { feedback.pingMs }, settings.pairKey(), { feedback.latency.percentiles() }) { id, _, mode ->
             ui.post {
                 settings.profileId = id
                 if (mode == Protocol.MODE_CAR || mode == Protocol.MODE_PLANE || mode == Protocol.MODE_SHOOTER) { settings.mode = mode; state.mode = mode }

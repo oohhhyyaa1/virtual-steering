@@ -281,6 +281,37 @@ int main() {
         std::printf("impact: rate independent, braking/cornering ignored\n");
     }
 
+    // Link diagnostics: jitter separates a steady stream from an uneven one; heartbeats carry the round-trip spread.
+    {
+        auto jitterOf = [](bool uneven) {
+            vs::InputState st; vs::Packet p = vs::neutralPacket();
+            for (int i = 0; i < 80; ++i) {
+                p.seq++; st.submit(p, vs::Source::WiFi, "t");
+                // Spin instead of sleeping: Windows sleeps in ~15 ms steps, which would add jitter of its own to the "steady" case.
+                const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(uneven ? (i % 2 ? 2 : 22) : 8);
+                while (std::chrono::steady_clock::now() < until) {}
+            }
+            return st.diag();
+        };
+        auto steady = jitterOf(false), bumpy = jitterOf(true);
+        CHECK(steady.jitterMs < 3.0 && bumpy.jitterMs > 6.0 && bumpy.jitterMs > steady.jitterMs * 2);
+        CHECK(steady.packets == 80 && steady.meanGapMs > 5 && steady.meanGapMs < 20);
+        CHECK(steady.lastPacketAgeMs >= 0 && steady.lastPacketAgeMs < 50 && steady.uptimeSec > 0.3);
+        vs::InputState none; CHECK(none.diag().lastPacketAgeMs < 0 && none.diag().packets == 0);
+
+        vs::Hub hub; vs::InputState st; vs::Session ses(hub, st, vs::Source::WiFi);
+        auto msg = [&](vs::v2::Writer w, uint8_t type, uint16_t seq) { auto f = vs::v2::frame(type, seq, w.bytes()); vs::v2::Message m; size_t u = 0; vs::v2::parse(f.data(), f.size(), m, u); ses.onMessage(m); };
+        { vs::v2::Writer h; h.u8(2).u8(0).u32(0x3FF).str("2.1.0").str("phone"); msg(h, vs::v2::Hello, 1); }
+        { vs::v2::Writer w; w.u32(1000).u16(100).u16(5).u16(23).u16(18).u16(61).u16(140); msg(w, vs::v2::Heartbeat, 2); }
+        auto ph = hub.phone();
+        CHECK(ph.pingMs == 23 && ph.p50Ms == 18 && ph.p95Ms == 61 && ph.p99Ms == 140 && ph.heartbeatAgeMs >= 0);
+        { vs::v2::Writer w; w.u32(2000).u16(100).u16(5).u16(25); msg(w, vs::v2::Heartbeat, 3); }   // an older phone: ping only
+        ph = hub.phone(); CHECK(ph.pingMs == 25 && ph.p95Ms == -1);
+        { vs::v2::Writer w; w.u32(3000).u16(100).u16(5).u16(0xFFFF).u16(0xFFFF).u16(0xFFFF).u16(0xFFFF); msg(w, vs::v2::Heartbeat, 4); }   // unknown
+        ph = hub.phone(); CHECK(ph.pingMs == -1 && ph.p50Ms == -1 && ph.p99Ms == -1);
+        std::printf("diagnostics: jitter %.1f vs %.1f ms, heartbeat percentiles ok\n", steady.jitterMs, bumpy.jitterMs);
+    }
+
     // Screenshot pacing: the long-run rate matches the transport, bursts stay small, an idle gap never builds a flood.
     {
         auto total = [](double rate, double hz, double secs, int* worstBurst) {

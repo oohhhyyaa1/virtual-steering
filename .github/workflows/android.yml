@@ -62,6 +62,10 @@ jobs:
         run: |
           kotlinc android/src/com/virtualsteering/Calibration.kt android/test/CalibrationTest.kt -include-runtime -nowarn -d cal.jar
           java -jar cal.jar
+      - name: Latency statistics
+        run: |
+          kotlinc android/src/com/virtualsteering/LatencyStats.kt android/test/LatencyStatsTest.kt -include-runtime -nowarn -d lat.jar
+          java -jar lat.jar
       - uses: actions/upload-artifact@v4
         with:
           name: virtual-steering-apk-unsigned

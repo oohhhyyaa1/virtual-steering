@@ -48,6 +48,10 @@ public:
     // Diagnostics: packets/s and packets lost (seq gaps) per thousand, both over the last second.
     double rate() { std::lock_guard lock(mu_); return rate_; }
     uint16_t lossPermille() const { return lossPermille_; }
+    // Link quality as the PC sees it. Jitter = how unevenly packets arrive (mean absolute deviation of the gap between
+    // packets, in ms; a steady 120 Hz stream is near 0, a weak Wi-Fi link is several ms). Age = time since the last packet.
+    struct Diag { double jitterMs = 0, meanGapMs = 0, lastPacketAgeMs = -1; double uptimeSec = 0; uint64_t packets = 0; };
+    Diag diag();
 
     // Protocol v2 PRESS_COUNTS: the phone's running count of presses per button (mod 256), taken right after packet `seq`.
     // Replaces the 1-bit parity guess for phones that send it: any number of lost taps is recovered exactly.
@@ -83,6 +87,9 @@ private:
     Clock::time_point rateStart_ = Clock::now();
     int rateCount_ = 0;
     double rate_ = 0;
+    double gapMean_ = 0, gapDev_ = 0;           // EWMA of the gap between packets and of its deviation (ms)
+    Clock::time_point liveSince_{};
+    uint64_t totalPackets_ = 0;
     int lostCount_ = 0, lossRecv_ = 0;
     Clock::time_point lossStart_ = Clock::now();
     std::atomic<uint16_t> lossPermille_{0};

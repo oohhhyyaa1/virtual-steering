@@ -37,6 +37,8 @@ struct PhoneInfo {
     uint16_t phoneRxRate = 0;     // feedback frames/s the phone receives
     uint16_t phoneLossPermille = 0;
     int pingMs = -1;              // round trip the phone measured, -1 unknown
+    int p50Ms = -1, p95Ms = -1, p99Ms = -1;   // spread of the phone's last ~500 round trips (-1 unknown / older phone)
+    double heartbeatAgeMs = -1;   // time since the last heartbeat, -1 none yet
 };
 
 class Hub {
@@ -59,7 +61,8 @@ public:
     // Called by sessions.
     void onHello(Source src, const std::string& app, const std::string& dev, uint32_t caps);
     void onAck(Source src, const std::string& id, uint8_t result);
-    void onHeartbeat(Source src, uint16_t rx, uint16_t loss, int pingMs);
+    void onHeartbeat(Source src, uint16_t rx, uint16_t loss, int pingMs, int p50 = -1, int p95 = -1, int p99 = -1);
+    std::atomic<uint64_t> feedbackFrames{0};   // feedback frames sent to the phone since start (Studio shows the rate)
     void onLinkClosed(Source src);
 
     // Screenshots: a session asks, the UI thread captures, sessions stream the result.

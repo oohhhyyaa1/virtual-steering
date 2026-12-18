@@ -130,6 +130,15 @@ void InputState::submit(const Packet& p, Source src, const std::string& peer) {
         if (gap > 0 && gap < 500) lostCount_ += gap;
     }
     if (fresh) {
+        liveSince_ = now; gapMean_ = gapDev_ = 0;
+    } else {
+        const double gap = std::chrono::duration<double, std::milli>(now - lastTime_).count();
+        if (gapMean_ == 0) gapMean_ = gap;
+        gapDev_ += (std::abs(gap - gapMean_) - gapDev_) / 16.0;   // same smoothing as RFC 3550's interarrival jitter
+        gapMean_ += (gap - gapMean_) / 16.0;
+    }
+    ++totalPackets_;
+    if (fresh) {
         for (auto& r : replay_) r = Replay{};
         // Same phone after a stall: counters carry on, but taps from before the stall must not be replayed now,
         // so take the next counter message as the new starting point. A different source starts from scratch.
@@ -168,6 +177,18 @@ bool InputState::feedback(Source src, Feedback& out) {
     out.smallMotor = rumbleSmall_;
     out.echoSeq = last_.seq;
     return true;
+}
+
+InputState::Diag InputState::diag() {
+    std::lock_guard lock(mu_);
+    Diag d;
+    d.jitterMs = gapDev_; d.meanGapMs = gapMean_; d.packets = totalPackets_;
+    if (haveSeq_) {
+        const auto now = Clock::now();
+        d.lastPacketAgeMs = std::chrono::duration<double, std::milli>(now - lastTime_).count();
+        if (now - lastTime_ <= failsafe()) d.uptimeSec = std::chrono::duration<double>(now - liveSince_).count();
+    }
+    return d;
 }
 
 Snapshot InputState::snapshot() {

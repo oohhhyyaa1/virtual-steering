@@ -22,6 +22,7 @@ PhoneInfo Hub::phone() {
     std::lock_guard lock(mu_);
     PhoneInfo p = phone_;
     p.heartbeat = p.v2 && (Clock::now() - lastHb_) < std::chrono::seconds(3);
+    if (lastHb_ != Clock::time_point{}) p.heartbeatAgeMs = std::chrono::duration<double, std::milli>(Clock::now() - lastHb_).count();
     return p;
 }
 
@@ -42,12 +43,13 @@ void Hub::onAck(Source src, const std::string& id, uint8_t result) {
     phone_.ackResult = result;
 }
 
-void Hub::onHeartbeat(Source src, uint16_t rx, uint16_t loss, int pingMs) {
+void Hub::onHeartbeat(Source src, uint16_t rx, uint16_t loss, int pingMs, int p50, int p95, int p99) {
     std::lock_guard lock(mu_);
     if (phone_.source != src) return;
     phone_.phoneRxRate = rx;
     phone_.phoneLossPermille = loss;
     phone_.pingMs = pingMs;
+    phone_.p50Ms = p50; phone_.p95Ms = p95; phone_.p99Ms = p99;
     lastHb_ = Clock::now();
 }
 
@@ -145,7 +147,11 @@ void Session::onMessage(const v2::Message& m) {
         uint16_t rx = r.u16(), loss = r.u16();
         if (!r.ok()) return;
         uint16_t ping = r.u16();   // optional: phones from 2.0 add their measured ping
-        hub_.onHeartbeat(src_, rx, loss, r.ok() && ping != 0xFFFF ? ping : -1);
+        const bool havePing = r.ok();
+        uint16_t q50 = r.u16(), q95 = r.u16(), q99 = r.u16();   // optional: newer phones add the round-trip spread
+        const bool haveQ = havePing && r.ok();
+        auto ms = [](uint16_t v) { return v == 0xFFFF ? -1 : static_cast<int>(v); };
+        hub_.onHeartbeat(src_, rx, loss, havePing && ping != 0xFFFF ? ping : -1, haveQ ? ms(q50) : -1, haveQ ? ms(q95) : -1, haveQ ? ms(q99) : -1);
         break;
     }
     case v2::PressCounts: {   // u16 seq of the packet it follows, u8 n (=16), n counters
@@ -241,9 +247,11 @@ void Session::outgoing(std::vector<std::vector<uint8_t>>& out) {
                 v2::Writer w;
                 w.u16(fb.echoSeq).u8(fb.largeMotor).u8(fb.smallMotor).u8(static_cast<uint8_t>(mixed)).u8(pattern).u16(160);
                 out.push_back(v2::frame(v2::Feedback2, seq_++, w.bytes()));
+                ++hub_.feedbackFrames;
             } else {
                 const auto* b = reinterpret_cast<const uint8_t*>(&fb);
                 out.emplace_back(b, b + sizeof fb);
+                ++hub_.feedbackFrames;
             }
         }
     }

@@ -16,6 +16,8 @@ class Feedback(context: Context, private val settings: Settings) {
     @Volatile var pingMs = -1f; private set
     @Volatile var rumble = 0; private set           // 0..255, what the phone is vibrating at
     @Volatile var lastFrameAt = 0L; private set      // nanoTime of the last frame from the PC
+    /** Spread of the last ~500 round trips (median / 95th / 99th), reported to the PC in the heartbeat. */
+    val latency = LatencyStats()
 
     private val sentAt = LongArray(65536)            // send time of each packet seq
     private val vibrator: Vibrator? =
@@ -69,6 +71,7 @@ class Feedback(context: Context, private val settings: Settings) {
         } finally {
             vibrate(0)
             pingMs = -1f
+            latency.clear()
         }
     }
 
@@ -82,7 +85,7 @@ class Feedback(context: Context, private val settings: Settings) {
         val sent = sentAt[echo]
         if (sent != 0L) {
             val rtt = (now - sent) / 1e6f
-            if (rtt in 0f..2000f) pingMs = if (pingMs < 0) rtt else pingMs * 0.85f + rtt * 0.15f
+            if (rtt in 0f..2000f) { pingMs = if (pingMs < 0) rtt else pingMs * 0.85f + rtt * 0.15f; latency.record(rtt) }
         }
         val amp = if (!settings.rumbleOn) 0 else (level * settings.rumbleStrength).toInt()
         vibrate(amp.coerceIn(0, 255), pattern)

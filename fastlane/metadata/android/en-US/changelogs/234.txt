@@ -1,0 +1,7 @@
+- Weapon wheel, and a horse setup for RDR2
+- Camera turns faster when you swipe
+- Plane mode: precise bank and pitch
+- Controls hold up better on weak Wi-Fi
+- AMOLED mode and a new square look
+- Buttons show the Xbox button or key they send
+- "Get the PC app" screen

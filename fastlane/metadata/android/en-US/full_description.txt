@@ -1,0 +1,22 @@
+Turn your phone into a controller for PC games. Games on the computer see a normal Xbox 360 controller, so anything that supports one works.
+
+<b>Three modes</b>
+<ul>
+<li>Car: tilt the phone like a wheel or turn a touch wheel, with gas and brake pedals that react to how hard you press</li>
+<li>Plane: tilt for bank and pitch, with throttle, rudder and brakes</li>
+<li>Shooter: move stick, swipe to aim, fire, and a weapon wheel</li>
+</ul>
+
+<b>Made for real games</b>
+<ul>
+<li>Presets for GTA 5, Red Dead Redemption 2, Forza Horizon, BeamNG.drive, Assetto Corsa, Call of Duty and more, all editable</li>
+<li>Every button shows which Xbox button it sends</li>
+<li>Rumble from the game, and a live dashboard with speed, RPM and gear for supported games</li>
+<li>Layout editor, AMOLED mode, adjustable curves and dead zones</li>
+</ul>
+
+<b>Connections</b>: USB, Wi-Fi or Bluetooth.
+
+<b>You also need the PC app.</b> It is free and open source, runs on Windows and Linux, and is on the same project page. On Windows it uses the ViGEmBus driver.
+
+No ads, no account, no tracking. The phone talks only to your PC. An optional check for new versions asks GitHub once a day; it is off when the app comes from F-Droid.

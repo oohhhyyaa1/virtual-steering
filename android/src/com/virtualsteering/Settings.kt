@@ -8,6 +8,14 @@ import kotlin.math.sign
 class Settings(context: Context) {
     private val p = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
+    /** Installed by F-Droid: it builds and signs its own copy, so updates from GitHub would not even install. */
+    private val fromStore: Boolean = try {
+        @Suppress("DEPRECATION")
+        val by = if (android.os.Build.VERSION.SDK_INT >= 30) context.packageManager.getInstallSourceInfo(context.packageName).installingPackageName
+                 else context.packageManager.getInstallerPackageName(context.packageName)
+        by?.startsWith("org.fdroid") == true
+    } catch (_: Exception) { false }
+
     var mode: Int
         get() = p.getInt("mode", Protocol.MODE_CAR)
         set(v) = p.edit().putInt("mode", v).apply()
@@ -203,7 +211,7 @@ class Settings(context: Context) {
 
     // Update check, see Updates.kt
     var checkUpdates: Boolean
-        get() = p.getBoolean("checkUpdates", true)
+        get() = p.getBoolean("checkUpdates", !fromStore)   // a store that installed the app also updates it
         set(v) = p.edit().putBoolean("checkUpdates", v).apply()
     var latestVersion: String
         get() = p.getString("latestVersion", "") ?: ""

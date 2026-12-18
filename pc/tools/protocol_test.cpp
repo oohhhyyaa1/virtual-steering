@@ -7,6 +7,7 @@
 #include "net/Session.h"
 
 #include <cstdio>
+#include <deque>
 #include <cstring>
 #include <filesystem>
 #include <cstdlib>
@@ -203,11 +204,13 @@ int main() {
                 v2::Reader r(m.payload, m.length); r.u8(); r.u8(); r.u32(); r.str(); r.str(); known = r.u8() & 1; for (auto& b : pcNonce) b = r.u8(); CHECK(r.ok()); } }
             CHECK(known);
             auto key = sessionKey(secret, phoneNonce, pcNonce);
+            std::deque<std::vector<uint8_t>> keep;   // stable addresses
             auto sign = [&](uint16_t seq, const crypto::Digest& k) {
                 Packet p = neutralPacket(); p.seq = seq; p.steer = 1234;
                 std::vector<uint8_t> pay(reinterpret_cast<uint8_t*>(&p), reinterpret_cast<uint8_t*>(&p) + kPacketSize);
                 uint8_t mac[kMacLen]; inputMac(k, pay.data(), pay.size(), mac); pay.insert(pay.end(), mac, mac + kMacLen);
-                auto f = v2::frame(v2::SignedInput, seq, pay); v2::Message m; size_t used = 0; v2::parse(f.data(), f.size(), m, used);
+                keep.push_back(v2::frame(v2::SignedInput, seq, pay));   // Message::payload points into the frame: keep it alive
+                auto& f = keep.back(); v2::Message m; size_t used = 0; v2::parse(f.data(), f.size(), m, used);
                 return std::make_pair(f, m);
             };
             Packet got;

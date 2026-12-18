@@ -151,49 +151,56 @@ class V2Session(private val state: ControlState, private val ping: () -> Float =
     /** Screenshot result: name and JPEG bytes, or null bytes when it failed or timed out. Runs on the sender thread. */
     @Volatile var onShot: ((name: String, jpeg: ByteArray?) -> Unit)? = null
     private var shotId = 0
-    @Volatile private var shotBuf: ByteArray? = null
-    @Volatile private var shotGot: java.util.BitSet? = null
-    @Volatile private var shotChunks = 0
+    @Volatile private var shot: ShotAssembler? = null
     @Volatile private var shotName = ""
     @Volatile private var shotLastData = 0L
     @Volatile private var shotStarted = 0L
     @Volatile private var shotWaiting = false
     @Volatile private var shotFailed = false
 
+    /** Screenshot download progress 0..1 while one is coming, else -1 (for a progress indicator). */
+    fun shotProgress(): Float = if (!shotWaiting) -1f else shot?.progress ?: 0f
+
     /** Asks the PC for a screenshot. False if this PC can't do it (older PC app or v1). */
     fun requestShot(): Boolean {
         if (!negotiated || caps and V2.CAP_SCREENSHOT == 0) return false
         shotId = (shotId + 1) and 0xFF
-        shotBuf = null; shotGot = null; shotChunks = 0; shotFailed = false
-        shotStarted = System.nanoTime(); shotWaiting = true
+        shot = null; shotFailed = false
+        shotStarted = System.nanoTime(); shotLastData = shotStarted; shotWaiting = true
         outbox += V2.frame(V2.SHOT_REQUEST, V2.Writer().u8(shotId).bytes())
         return true
+    }
+
+    /** Gives up on the transfer and tells the PC to drop it. */
+    fun cancelShot() {
+        if (!shotWaiting) return
+        shotWaiting = false
+        outbox += V2.frame(V2.SHOT_NEED, V2.Writer().u8(shotId).u16(0).bytes())   // "I have it" also frees the PC's copy
     }
 
     /** Sender thread: finish, ask for missing chunks, or give up. */
     private fun shotTick(now: Long) {
         if (!shotWaiting) return
         if (shotFailed) { shotWaiting = false; onShot?.invoke("", null); return }
-        if (now - shotStarted > 25_000_000_000L) { shotWaiting = false; onShot?.invoke("", null); return }
-        val buf = shotBuf ?: return
-        val got = shotGot ?: return
-        if (synchronized(got) { got.cardinality() } >= shotChunks) {
+        // A slow link may need a while, so the clock is "no data for 8 s", not the whole transfer; 2 minutes is the hard cap.
+        if (now - shotLastData > 8_000_000_000L || now - shotStarted > 120_000_000_000L) { shotWaiting = false; onShot?.invoke("", null); return }
+        val sh = shot ?: return
+        if (sh.complete) {
             shotWaiting = false
             outbox += V2.frame(V2.SHOT_NEED, V2.Writer().u8(shotId).u16(0).bytes())
-            onShot?.invoke(shotName, buf)
+            // Never put a broken image into the gallery.
+            onShot?.invoke(shotName, if (sh.looksLikeJpeg()) sh.bytes else null)
             return
         }
-        if (now - shotLastData > 400_000_000L) {   // quiet for 0.4 s: list what is missing (UDP may drop some)
-            shotLastData = now
-            val w = V2.Writer()
-            val missing = ArrayList<Int>()
-            var i = got.nextClearBit(0)
-            synchronized(got) { while (i < shotChunks && missing.size < 400) { missing += i; i = got.nextClearBit(i + 1) } }
-            w.u8(shotId).u16(missing.size)
+        if (now - shotLastData > 400_000_000L && now - shotAskedAt > 400_000_000L) {   // quiet for 0.4 s: list what is missing
+            shotAskedAt = now
+            val missing = sh.missing(400)
+            val w = V2.Writer().u8(shotId).u16(missing.size)
             for (m in missing) w.u16(m)
             outbox += V2.frame(V2.SHOT_NEED, w.bytes())
         }
     }
+    private var shotAskedAt = 0L
 
     private var helloTries = 0
     private var nextHello = 0L
@@ -281,20 +288,18 @@ class V2Session(private val state: ControlState, private val ping: () -> Float =
             V2.HEARTBEAT -> pcHeartbeatAt = System.nanoTime()
             V2.SHOT_INFO -> {
                 val id = r.u8(); val ok = r.u8(); val size = r.u32(); val chunks = r.u16(); val name = r.str()
-                if (!r.ok || id != shotId || !shotWaiting) return
-                if (ok == 0 || size <= 0 || size > 20_000_000 || chunks <= 0) { shotFailed = true; return }
-                shotName = name; shotChunks = chunks
-                shotGot = java.util.BitSet(chunks); shotBuf = ByteArray(size)
+                if (!r.ok || id != shotId || !shotWaiting || shot != null) return   // a repeated INFO must not wipe a running download
+                if (ok == 0) { shotFailed = true; return }
+                val sh = ShotAssembler.begin(size, chunks)
+                if (sh == null) { shotFailed = true; return }
+                shotName = name; shot = sh
                 shotLastData = System.nanoTime()
             }
             V2.SHOT_DATA -> {
                 val id = r.u8(); val idx = r.u16()
-                val buf = shotBuf; val got = shotGot
-                if (!r.ok || id != shotId || buf == null || got == null || idx >= shotChunks) return
-                val bytes = r.rest()
-                val off = idx * 1000
-                if (off + bytes.size <= buf.size) { System.arraycopy(bytes, 0, buf, off, bytes.size); synchronized(got) { got.set(idx) } }
-                shotLastData = System.nanoTime()
+                val sh = shot
+                if (!r.ok || id != shotId || sh == null) return
+                if (sh.onChunk(idx, r.rest())) shotLastData = System.nanoTime()
             }
             V2.TELEMETRY -> Telemetry.read(r)?.let { telemetry = it; telemetryAt = System.nanoTime() }
         }

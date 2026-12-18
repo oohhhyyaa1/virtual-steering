@@ -168,6 +168,9 @@ void Session::onMessage(const v2::Message& m) {
         shotData_.reset();
         shotQueue_.clear();
         shotRounds_ = 0;
+        shotStart_ = Clock::now();
+        shotPacer_.setRate(src_ == Source::Bluetooth ? ChunkPacer::kBluetooth : src_ == Source::Usb ? ChunkPacer::kUsb : ChunkPacer::kWifi);
+        shotPacer_.reset();
         shotDeadline_ = Clock::now() + std::chrono::seconds(20);
         hub_.requestShot();
         break;
@@ -309,8 +312,14 @@ void Session::outgoing(std::vector<std::vector<uint8_t>>& out) {
         } else if (now > shotDeadline_) shotWanted_ = false;
     }
     if (shotData_) {
-        if (now > shotDeadline_) { shotData_.reset(); shotQueue_.clear(); }
-        for (int k = 0; k < 4 && !shotQueue_.empty(); ++k) {
+        // The deadline is a stall timeout: it moves while chunks keep leaving, so a slow link (Bluetooth) can finish a
+        // big image. A hard cap on the whole transfer stops anything that never completes.
+        if (now > shotDeadline_ || now - shotStart_ > std::chrono::seconds(120)) { shotData_.reset(); shotQueue_.clear(); }
+    }
+    if (shotData_) {
+        const int budget = shotQueue_.empty() ? 0 : shotPacer_.allow(std::chrono::duration<double>(now.time_since_epoch()).count());
+        if (budget > 0) shotDeadline_ = std::max(shotDeadline_, now + std::chrono::seconds(10));
+        for (int k = 0; k < budget && !shotQueue_.empty(); ++k) {
             uint16_t idx = shotQueue_.front();
             shotQueue_.pop_front();
             size_t off = size_t(idx) * v2::kShotChunk;

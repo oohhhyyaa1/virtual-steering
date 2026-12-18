@@ -268,3 +268,12 @@ sessionKey `ce129a9fcb90a944aacea5878c46f0c468c613a7fa0505e20a492fc4ab3ffbb9`, M
 Known limits: the 128-bit secret is shown as text, no QR; a phone pairs with one PC at a time; the Linux terminal app has no
 code entry UI (`--pair`, `--require-pairing`, `--allow-unpaired`); HMAC-SHA256 is our own portable implementation of the
 standard, tested against NIST and RFC 4231 vectors, not an audited library.
+
+### 2.11 Screenshot transfer rules
+- Chunks are exactly 1000 bytes (the last one shorter); the chunk count must equal ceil(size / 1000), size at most 20 MB.
+  The phone rejects a wrong-length chunk, a repeated SHOT_INFO during a download, and a finished image that does not start
+  with FF D8 and end with FF D9.
+- The PC paces chunks per transport (Wi-Fi 350/s, USB 1500/s, Bluetooth 100/s) so a screenshot never crowds out controller
+  input. Its deadline is a stall timeout (10 s after the last chunk sent), with a 120 s hard cap and at most 30 SHOT_NEED rounds.
+- The phone gives up after 8 s without data (120 s total). It asks for missing chunks after 0.4 s of silence. SHOT_NEED with
+  count 0 means "done or cancelled" and frees the PC's copy.

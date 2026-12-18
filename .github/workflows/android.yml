@@ -50,6 +50,10 @@ jobs:
         run: |
           kotlinc android/src/com/virtualsteering/HapticPlan.kt android/test/HapticPlanTest.kt -include-runtime -nowarn -d haptic.jar
           java -jar haptic.jar
+      - name: Screenshot assembly
+        run: |
+          kotlinc android/src/com/virtualsteering/ShotAssembler.kt android/test/ShotAssemblerTest.kt -include-runtime -nowarn -d shot.jar
+          java -jar shot.jar
       - uses: actions/upload-artifact@v4
         with:
           name: virtual-steering-apk-unsigned

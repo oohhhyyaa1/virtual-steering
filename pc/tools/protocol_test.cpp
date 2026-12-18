@@ -6,6 +6,7 @@
 #include "net/ProtocolV2.h"
 #include "net/Session.h"
 #include "telemetry/Impact.h"
+#include "net/ChunkPacer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -278,6 +279,22 @@ int main() {
             CHECK(w > 2.5f);
         }
         std::printf("impact: rate independent, braking/cornering ignored\n");
+    }
+
+    // Screenshot pacing: the long-run rate matches the transport, bursts stay small, an idle gap never builds a flood.
+    {
+        auto total = [](double rate, double hz, double secs, int* worstBurst) {
+            vs::ChunkPacer p(rate); int sum = 0; *worstBurst = 0;
+            for (double t = 0; t < secs; t += 1.0 / hz) { int n = p.allow(t); sum += n; *worstBurst = std::max(*worstBurst, n); }
+            return sum;
+        };
+        int burst;
+        int bt = total(vs::ChunkPacer::kBluetooth, 120, 4, &burst);   CHECK(bt >= 380 && bt <= 410 && burst <= 4);
+        int wifi = total(vs::ChunkPacer::kWifi, 120, 4, &burst);      CHECK(wifi >= 1350 && wifi <= 1420 && burst <= 6);
+        int usb = total(vs::ChunkPacer::kUsb, 120, 4, &burst);        CHECK(usb >= 5800 && usb <= 6100);
+        vs::ChunkPacer p(vs::ChunkPacer::kBluetooth); p.allow(0); int idle = p.allow(30.0);   // 30 s of nothing
+        CHECK(idle <= 4);
+        std::printf("screenshot pacing: BT %d, Wi-Fi %d, USB %d chunks in 4 s\n", bt, wifi, usb);
     }
 
     // Force feedback: each situation picks one clear pattern, crash first.

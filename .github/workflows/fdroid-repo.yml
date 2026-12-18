@@ -1,0 +1,70 @@
+name: F-Droid repository
+# Our own F-Droid repository: people add its address in the F-Droid app and get the app and its updates there.
+# Rebuilt on every release from the APKs on the releases page; served from the "fdroid" branch.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: fdroid-repo
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q fdroidserver
+      - name: Build the repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEYSTORE: ${{ secrets.FDROID_KEYSTORE }}
+          FDROID_PASS: ${{ secrets.FDROID_KEYSTORE_PASSWORD }}
+        run: |
+          mkdir -p work/repo work/metadata && cd work
+          echo "$KEYSTORE" | base64 -d > keystore.p12
+          cat > config.yml <<EOF
+          repo_url: https://raw.githubusercontent.com/${{ github.repository }}/fdroid/repo
+          repo_name: Virtual Steering
+          repo_description: Releases of Virtual Steering, the phone controller for PC games. Run by its author.
+          archive_older: 0
+          repo_keyalias: repokey
+          keystore: keystore.p12
+          keystorepass: {env: FDROID_PASS}
+          keypass: {env: FDROID_PASS}
+          keydname: CN=oohhhyyaa1, OU=F-Droid
+          sdk_path: $ANDROID_HOME
+          EOF
+          sed -i '/archive_older/d' config.yml
+          chmod 600 config.yml keystore.p12
+          # the five newest releases, named by version
+          gh release list -R ${{ github.repository }} --exclude-drafts --exclude-pre-releases --limit 5 --json tagName -q '.[].tagName' | while read -r tag; do
+            gh release download "$tag" -R ${{ github.repository }} -p VirtualSteering.apk -O "repo/VirtualSteering-$tag.apk" || true
+          done
+          ls -la repo
+          cp ../fdroid/com.virtualsteering.yml metadata/
+          cp -r ../fastlane/metadata/android metadata/com.virtualsteering
+          cp ../assets/logo.png repo-icon.png && mkdir -p repo/icons && cp repo-icon.png repo/icons/icon.png
+          fdroid update --verbose 2>&1 | tail -40
+          test -s repo/entry.jar && test -s repo/index-v2.json
+      - name: Publish to the fdroid branch
+        run: |
+          mkdir out && cp -r work/repo out/
+          cp fdroid/README.md out/README.md
+          cd out
+          git init -q -b fdroid
+          git config user.name github-actions
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add -A && git commit -q -m "F-Droid repository"
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" fdroid

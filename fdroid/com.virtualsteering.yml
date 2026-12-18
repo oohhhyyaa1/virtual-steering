@@ -1,0 +1,9 @@
+# Listing for our own F-Droid repository (.github/workflows/fdroid-repo.yml).
+Categories:
+  - Games
+License: MIT
+AuthorName: oohhhyyaa1
+WebSite: https://github.com/oohhhyyaa1/virtual-steering
+SourceCode: https://github.com/oohhhyyaa1/virtual-steering
+IssueTracker: https://github.com/oohhhyyaa1/virtual-steering/issues
+Changelog: https://github.com/oohhhyyaa1/virtual-steering/releases

@@ -8,7 +8,9 @@ on:
 
 jobs:
   build-and-test:
-    runs-on: ubuntu-latest
+    # The release files come from here. An old image on purpose: newer ones build for recent CPUs (x86-64-v3) and
+    # need a recent glibc, so the download would not start on many PCs.
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - name: Build
@@ -18,6 +20,12 @@ jobs:
           grep -q "Bluetooth: on" cmake.log
           grep -q "Studio window: on" cmake.log
           cmake --build build -j
+      - name: Runs on any 64-bit PC
+        run: |
+          for f in virtual-steering virtual-steering-studio; do
+            readelf -n build/$f | grep "ISA needed" || true
+            ! readelf -n build/$f | grep -q "ISA needed.*x86-64-v[234]"
+          done
       - name: Protocol tests
         run: ./build/protocol_test
       - name: Virtual controller end-to-end test

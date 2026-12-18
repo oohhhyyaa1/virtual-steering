@@ -82,6 +82,10 @@ jobs:
         run: |
           kotlinc android/src/com/virtualsteering/WheelMath.kt android/src/com/virtualsteering/WeaponWheelState.kt android/test/WeaponWheelStateTest.kt -include-runtime -nowarn -d ww.jar
           java -jar ww.jar
+      - name: Shooter aim pipeline
+        run: |
+          kotlinc android/src/com/virtualsteering/AimMath.kt android/src/com/virtualsteering/ShooterAim.kt android/test/ShooterAimTest.kt -include-runtime -nowarn -d aim2.jar
+          java -jar aim2.jar
       - uses: actions/upload-artifact@v4
         with:
           name: virtual-steering-apk-unsigned

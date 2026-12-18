@@ -67,21 +67,10 @@ class ControlView(
     @Volatile private var moveY = 0f
     @Volatile private var runLock = false
     @Volatile private var adsOn = false
-    private val aimLast = HashMap<Int, FloatArray>()
-    private val aimTime = HashMap<Int, Long>()   // pointer -> last move event time (ms)
-    private val aimLock = Any()
-    // Finger speed (px/s), measured from touch event timestamps so it doesn't depend on when packets go out.
-    private var fingerVX = 0f; private var fingerVY = 0f
-    @Volatile private var lastAimMove = 0L
-    private var aimVX = 0f; private var aimVY = 0f
-    // A flick faster than full stick can't be sent at once: the rest is played out right after, so the camera
-    // turns as far as the finger moved. Seconds of full stick, capped.
-    private var bankX = 0f; private var bankY = 0f
+    // Camera aim (swipe speed or stick style -> right stick, flick bank, smoothing). Rules and tests: ShooterAim.kt.
+    private val aim = ShooterAim()
+    private val aimParams = ShooterAim.Params()
     private var lastAimTick = 0L
-    private var clearBank = false
-    private val lookFrom = HashMap<Int, FloatArray>()   // stick-style look: where the finger went down
-    @Volatile private var lookX = 0f
-    @Volatile private var lookY = 0f
 
     // Weapon wheel: open while its button is held (or latched); the right stick then points at a slot. State and rules: WeaponWheelState.kt.
     private val wheel = WeaponWheelState<Ctl>()
@@ -521,7 +510,7 @@ class ControlView(
         val dt = ((tickNow - lastAimTick) / 1e9f).coerceIn(0f, 0.05f)
         lastAimTick = tickNow
         wheel.control?.let { w ->   // weapon wheel: the stick points at the slot, the camera stays put
-            aimVX = 0f; aimVY = 0f; bankX = 0f; bankY = 0f
+            aim.neutral()
             w.tapped = false   // counted here; must not press again after the wheel closes
             val b = w.bit or wheel.bits
             state.rudder = wheel.x; state.aimY = wheel.y
@@ -530,51 +519,12 @@ class ControlView(
             state.buttons = b and Protocol.WIRE_BITS
             return
         }
-        val vx: Float; val vy: Float
-        synchronized(aimLock) {
-            if (clearBank) { bankX = 0f; bankY = 0f; clearBank = false }
-            // finger resting (no move event for 50 ms) = stop turning
-            if (System.nanoTime() - lastAimMove > 50_000_000L) { fingerVX = 0f; fingerVY = 0f }
-            vx = fingerVX; vy = fingerVY
-        }
-        // Swipe speed -> stick: a moving finger turns the camera, a still finger stops it (feels like mobile shooters).
-        val sens = settings.aimSens.coerceAtLeast(0.1f) * (if (adsOn) settings.adsSens else 1f)
-        val full = 450f / sens
-        // Curve the swipe as one vector, so slow diagonal aim keeps its direction.
-        var nx: Float; var ny: Float
-        var mag: Float
-        if (settings.lookStick) {
-            nx = lookX; ny = lookY
-            mag = kotlin.math.hypot(nx, ny)
-        } else {
-            nx = vx / dp / full; ny = -vy / dp / full * settings.aimSensY   // vertical speed relative to horizontal
-            mag = kotlin.math.hypot(nx, ny)
-            if (mag > 1f) {
-                bankX += (nx - nx / mag) * dt; bankY += (ny - ny / mag) * dt
-            } else if (bankX != 0f || bankY != 0f) {
-                val left = kotlin.math.hypot(bankX, bankY)
-                if (nx * bankX + ny * bankY < 0f || left < 0.002f) { bankX = 0f; bankY = 0f }   // turned back: drop it
-                else if (dt > 0f) {
-                    val use = min(left, (1f - mag) * dt)
-                    val ux = bankX / left; val uy = bankY / left
-                    nx += ux * use / dt; ny += uy * use / dt
-                    bankX -= ux * use; bankY -= uy * use
-                    mag = kotlin.math.hypot(nx, ny)
-                }
-            }
-            val b = kotlin.math.hypot(bankX, bankY)
-            if (b > 0.25f) { bankX *= 0.25f / b; bankY *= 0.25f / b }
-        }
-        var out = aimCurve(mag)
-        if (settings.lookStick) out *= sens.coerceAtMost(1f)
-        val tx = if (mag > 0f) nx / mag * out else 0f
-        val ty = if (mag > 0f) ny / mag * out else 0f
-        val smooth = AimMath.alpha(dt, AimMath.OUTPUT_TAU)   // by time, so a 60 Hz sender feels the same as 120 Hz
-        aimVX += smooth * (tx - aimVX); aimVY += smooth * (ty - aimVY)
-        if (kotlin.math.abs(aimVX) < 0.01f) aimVX = 0f
-        if (kotlin.math.abs(aimVY) < 0.01f) aimVY = 0f
-        state.rudder = aimVX
-        state.aimY = if (settings.invertPitch) -aimVY else aimVY
+        aimParams.sens = settings.aimSens.coerceAtLeast(0.1f) * (if (adsOn) settings.adsSens else 1f)
+        aimParams.sensY = settings.aimSensY; aimParams.lookStick = settings.lookStick
+        aimParams.expo = settings.expo; aimParams.boost = settings.aimBoost; aimParams.dp = dp
+        aim.step(dt, aimParams)
+        state.rudder = aim.outX
+        state.aimY = if (settings.invertPitch) -aim.outY else aim.outY
         var bits = 0; var fire = false
         for (c in controls) when (c.kind) {
             Kind.FIRE -> if (c.down()) fire = true
@@ -585,11 +535,8 @@ class ControlView(
         state.throttle = if (fire || bits and Protocol.RT != 0) 1f else 0f
         state.brake = if (adsOn || bits and Protocol.LT != 0) 1f else 0f
         state.buttons = bits and Protocol.WIRE_BITS
-        if (wheel.commitActive(System.nanoTime())) { state.rudder = wheel.commitStickX; state.aimY = wheel.commitStickY; aimVX = 0f; aimVY = 0f }
+        if (wheel.commitActive(System.nanoTime())) { state.rudder = wheel.commitStickX; state.aimY = wheel.commitStickY; aim.zeroOutput() }
     }
-
-    /** Gentle acceleration (expo) plus a floor so slow aim gets past the game's own dead zone. */
-    private fun aimCurve(v: Float) = AimMath.curve(v, settings.expo, settings.aimBoost)
 
     private fun trackMove(x: Float, y: Float) {
         val r = stickR()
@@ -625,13 +572,8 @@ class ControlView(
                 if (c.kind == Kind.CENTER) { tilt.center(); touchSteer = 0f; touchPitch = 0f }
                 if (c.kind == Kind.WHEEL) wheelLast[id] = floatArrayOf(e.getX(i), e.getY(i), angleOf(e.getX(i), e.getY(i)))
                 if (c.kind == Kind.AIM || c.kind == Kind.FIRE) {
-                    if (touches.claimAim(id, c.kind == Kind.AIM)) {
-                        synchronized(aimLock) { fingerVX = 0f; fingerVY = 0f }   // the new camera owner starts from rest
-                        lookX = 0f; lookY = 0f
-                    }
-                    aimLast[id] = floatArrayOf(e.getX(i), e.getY(i)); aimTime[id] = e.eventTime
-                    lookFrom[id] = floatArrayOf(e.getX(i), e.getY(i))
-                    if (c.kind == Kind.AIM) synchronized(aimLock) { clearBank = true }   // touching again stops the camera
+                    val claimed = touches.claimAim(id, c.kind == Kind.AIM)   // the new camera owner starts from rest
+                    aim.down(id, e.getX(i), e.getY(i), e.eventTime, claimed, isAim = c.kind == Kind.AIM)   // touching AIM again stops the camera
                 }
                 if (c.kind == Kind.FIRE) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 if (c.kind == Kind.ADS) { adsOn = if (settings.adsToggle) !adsOn else true; performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
@@ -686,24 +628,7 @@ class ControlView(
             Kind.AIM, Kind.FIRE -> {
                 val pid = e.getPointerId(i)
                 if (!touches.isAimOwner(pid)) return   // a second aim/fire finger doesn't drive the camera
-                if (settings.lookStick) {
-                    val o = lookFrom[pid] ?: return
-                    val lx = (e.getX(i) - o[0]) / (70 * dp); val ly = (o[1] - e.getY(i)) / (70 * dp)
-                    val len = max(1f, kotlin.math.hypot(lx, ly))
-                    if (kotlin.math.hypot(lx, ly) < 0.08f) { lookX = 0f; lookY = 0f } else { lookX = lx / len; lookY = ly / len }
-                    return
-                }
-                val l = aimLast[pid] ?: return
-                val x = e.getX(i); val y = e.getY(i); val t = e.eventTime
-                val dt = (t - (aimTime[pid] ?: t)) / 1000f
-                if (dt < 0.003f) return   // same frame: wait for the next event, keep the start point
-                val k = if (dt > 0.06f) 1f else AimMath.alpha(dt, AimMath.FINGER_TAU)   // after a pause take the new speed as is, otherwise smooth by time
-                synchronized(aimLock) {
-                    fingerVX += k * ((x - l[0]) / dt - fingerVX)
-                    fingerVY += k * ((y - l[1]) / dt - fingerVY)
-                    lastAimMove = System.nanoTime()
-                }
-                l[0] = x; l[1] = y; aimTime[pid] = t
+                aim.move(pid, e.getX(i), e.getY(i), e.eventTime, settings.lookStick, dp)
             }
             Kind.WHEEL -> {
                 val g = wheelLast[e.getPointerId(i)] ?: return
@@ -757,10 +682,9 @@ class ControlView(
         touches.pointerIds().forEach { release(it, fire = false) }
         touches.clear()
         closeWheel()
-        dragStart.clear(); wheelLast.clear(); aimLast.clear(); aimTime.clear(); lookFrom.clear(); pedalFilters.values.forEach { it.reset() }
+        dragStart.clear(); wheelLast.clear(); pedalFilters.values.forEach { it.reset() }
         touches.clearAim()
-        lookX = 0f; lookY = 0f
-        synchronized(aimLock) { fingerVX = 0f; fingerVY = 0f; clearBank = true }
+        aim.clearAll()
         if (!settings.adsToggle) adsOn = false
         for (c in controls) c.pressed = false
         invalidate()
@@ -779,9 +703,7 @@ class ControlView(
     private fun release(pointerId: Int, fire: Boolean) {
         dragStart.remove(pointerId)
         wheelLast.remove(pointerId)
-        aimLast.remove(pointerId); aimTime.remove(pointerId)
-        lookFrom.remove(pointerId)
-        if (touches.releaseAim(pointerId)) { lookX = 0f; lookY = 0f }
+        aim.up(pointerId, touches.releaseAim(pointerId))
         if (wheel.removeFinger(pointerId)) updateWheelBits()
         // The finger on the wheel button lifted: a normal release keeps the choice on the stick for a moment (WeaponWheelState).
         wheel.releaseHolder(pointerId, fire, settings.wheelLatch, System.nanoTime())

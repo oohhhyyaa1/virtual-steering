@@ -60,6 +60,7 @@ struct StudioContext {
     ImFont* fontTitle = nullptr;          // 21 px semibold card titles
 };
 
+void setStudioTheme(int theme);   // before applyStudioTheme()
 void applyStudioTheme();
 void drawStudio(StudioContext& c);
 void setStudioPage(int page);   // 0 Overview .. 6 Settings

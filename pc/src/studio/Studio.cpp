@@ -23,26 +23,50 @@ namespace vs {
 
 // ---------- palette (shared with the phone app) ----------
 namespace col {
-const ImVec4 bg(0.031f, 0.039f, 0.051f, 1);          // #080A0D
-const ImVec4 bg2(0.063f, 0.075f, 0.098f, 1);         // #101319
-const ImVec4 panel(0.078f, 0.094f, 0.122f, 1);       // #14181F
-const ImVec4 raised(0.114f, 0.133f, 0.169f, 1);      // #1D222B
-const ImVec4 blue(0.141f, 0.659f, 1.000f, 1);        // #24A8FF
-const ImVec4 cyan(0.000f, 0.835f, 1.000f, 1);        // #00D5FF
-const ImVec4 green(0.486f, 1.000f, 0.420f, 1);       // #7CFF6B
-const ImVec4 orange(1.000f, 0.667f, 0.212f, 1);      // #FFAA36
-const ImVec4 red(1.000f, 0.255f, 0.294f, 1);         // #FF414B
-const ImVec4 text(0.949f, 0.965f, 0.988f, 1);        // #F2F6FC
-const ImVec4 dim(0.510f, 0.565f, 0.643f, 1);         // #8290A4
-const ImVec4 border(1.f, 1.f, 1.f, 0.09f);
+ImVec4 bg(0.031f, 0.039f, 0.051f, 1);          // #080A0D
+ImVec4 bg2(0.063f, 0.075f, 0.098f, 1);         // #101319
+ImVec4 panel(0.078f, 0.094f, 0.122f, 1);       // #14181F
+ImVec4 raised(0.114f, 0.133f, 0.169f, 1);      // #1D222B
+ImVec4 blue(0.141f, 0.659f, 1.000f, 1);        // #24A8FF
+ImVec4 cyan(0.000f, 0.835f, 1.000f, 1);        // #00D5FF
+ImVec4 green(0.486f, 1.000f, 0.420f, 1);       // #7CFF6B
+ImVec4 orange(1.000f, 0.667f, 0.212f, 1);      // #FFAA36
+ImVec4 red(1.000f, 0.255f, 0.294f, 1);         // #FF414B
+ImVec4 text(0.949f, 0.965f, 0.988f, 1);        // #F2F6FC
+ImVec4 dim(0.510f, 0.565f, 0.643f, 1);         // #8290A4
+ImVec4 border(1.f, 1.f, 1.f, 0.09f);
+ImVec4 accent(0.050f, 0.620f, 0.450f, 1);           // primary buttons, switches, selection
 } // namespace col
+static int g_theme = 0;
+static ImVec4 mix(const ImVec4& c, float k) { return ImVec4(std::min(1.f, c.x * k), std::min(1.f, c.y * k), std::min(1.f, c.z * k), c.w); }
+/** Corner radius: square themes keep only a hint of rounding. */
+static float rd(float r) { return g_theme == 0 ? r : 0.f; }
 
 static ImU32 u32(const ImVec4& v, float a = 1.f) { return ImGui::GetColorU32(ImVec4(v.x, v.y, v.z, v.w * a)); }
 
+void setStudioTheme(int theme) {
+    g_theme = theme;
+    if (theme == 1) {   // the Linux terminal app: navy, cyan, green, orange
+        col::bg = ImVec4(0.078f, 0.102f, 0.149f, 1);      // #141A26
+        col::bg2 = ImVec4(0.063f, 0.082f, 0.122f, 1);     // #10151F
+        col::panel = ImVec4(0.090f, 0.118f, 0.173f, 1);   // #171E2C
+        col::raised = ImVec4(0.133f, 0.169f, 0.243f, 1);  // #222B3E
+        col::blue = ImVec4(0.302f, 0.816f, 0.882f, 1);    // #4DD0E1
+        col::cyan = ImVec4(0.302f, 0.816f, 0.882f, 1);
+        col::green = ImVec4(0.298f, 0.733f, 0.298f, 1);   // #4CBB4C
+        col::orange = ImVec4(0.871f, 0.525f, 0.204f, 1);  // #DE8634
+        col::red = ImVec4(0.898f, 0.325f, 0.325f, 1);
+        col::text = ImVec4(0.871f, 0.878f, 0.898f, 1);
+        col::dim = ImVec4(0.545f, 0.573f, 0.631f, 1);
+        col::border = ImVec4(0.42f, 0.47f, 0.56f, 0.75f);
+        col::accent = ImVec4(0.110f, 0.478f, 0.549f, 1);  // deep cyan
+    } else if (theme == 2) col::border = ImVec4(1.f, 1.f, 1.f, 0.16f);
+}
+
 void applyStudioTheme() {
     ImGuiStyle& st = ImGui::GetStyle();
-    st.WindowRounding = 0; st.ChildRounding = 16; st.FrameRounding = 10; st.GrabRounding = 8; st.PopupRounding = 10;
-    st.ScrollbarRounding = 8; st.TabRounding = 8;
+    st.WindowRounding = 0; st.ChildRounding = rd(16); st.FrameRounding = rd(10); st.GrabRounding = rd(8); st.PopupRounding = rd(10);
+    st.ScrollbarRounding = rd(8); st.TabRounding = rd(8);
     st.WindowPadding = ImVec2(0, 0); st.FramePadding = ImVec2(14, 8); st.ItemSpacing = ImVec2(12, 10);
     st.ItemInnerSpacing = ImVec2(8, 6); st.CellPadding = ImVec2(10, 6);
     st.ChildBorderSize = 1; st.FrameBorderSize = 1; st.ScrollbarSize = 8; st.GrabMinSize = 12;
@@ -58,15 +82,15 @@ void applyStudioTheme() {
     c[ImGuiCol_FrameBgHovered] = ImVec4(0.12f, 0.18f, 0.26f, 1);
     c[ImGuiCol_FrameBgActive] = ImVec4(0.14f, 0.22f, 0.32f, 1);
     c[ImGuiCol_Button] = col::raised;
-    c[ImGuiCol_ButtonHovered] = ImVec4(0.08f, 0.30f, 0.25f, 1);
-    c[ImGuiCol_ButtonActive] = ImVec4(0.06f, 0.55f, 0.42f, 1);
+    c[ImGuiCol_ButtonHovered] = ImVec4(col::raised.x + col::accent.x * 0.2f, col::raised.y + col::accent.y * 0.2f, col::raised.z + col::accent.z * 0.2f, 1);
+    c[ImGuiCol_ButtonActive] = mix(col::accent, 0.9f);
     c[ImGuiCol_ScrollbarGrab] = ImVec4(1, 1, 1, 0.10f);
     c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(1, 1, 1, 0.18f);
     c[ImGuiCol_ScrollbarGrabActive] = ImVec4(1, 1, 1, 0.25f);
-    c[ImGuiCol_Header] = ImVec4(0.06f, 0.22f, 0.19f, 1);
-    c[ImGuiCol_HeaderHovered] = ImVec4(0.10f, 0.14f, 0.17f, 1);
-    c[ImGuiCol_HeaderActive] = ImVec4(0.07f, 0.28f, 0.23f, 1);
-    c[ImGuiCol_CheckMark] = ImVec4(0.06f, 0.73f, 0.54f, 1);
+    c[ImGuiCol_Header] = ImVec4(col::accent.x, col::accent.y, col::accent.z, 0.28f);
+    c[ImGuiCol_HeaderHovered] = ImVec4(col::accent.x, col::accent.y, col::accent.z, 0.12f);
+    c[ImGuiCol_HeaderActive] = ImVec4(col::accent.x, col::accent.y, col::accent.z, 0.36f);
+    c[ImGuiCol_CheckMark] = mix(col::accent, 1.16f);
     c[ImGuiCol_SliderGrab] = col::blue;
     c[ImGuiCol_SliderGrabActive] = col::cyan;
     c[ImGuiCol_PlotHistogram] = col::blue;
@@ -124,9 +148,9 @@ void sectionTitle(const char* t) {
 bool beginPanel(const char* id, ImVec2 size, const char* title = nullptr) {
     ImVec2 a = ImGui::GetCursorScreenPos(), b(a.x + size.x, a.y + size.y);
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float r = 16;
+    const float r = rd(16);
     for (int i = 1; i <= 4; ++i)   // shadow
-        dl->AddRectFilled(ImVec2(a.x - i * 1.5f, a.y - i + 4), ImVec2(b.x + i * 1.5f, b.y + i * 2 + 4), IM_COL32(0, 0, 0, 34 - i * 7), r + i * 2);
+        if (g_theme == 0) dl->AddRectFilled(ImVec2(a.x - i * 1.5f, a.y - i + 4), ImVec2(b.x + i * 1.5f, b.y + i * 2 + 4), IM_COL32(0, 0, 0, 34 - i * 7), g_theme ? 0.f : r + i * 2);
     dl->AddRectFilled(a, b, u32(col::panel), r);
     dl->AddRect(a, b, u32(col::border), r, 0, 1.f);
     dl->AddLine(ImVec2(a.x + r, a.y + 0.5f), ImVec2(b.x - r, a.y + 0.5f), IM_COL32(150, 190, 240, 40), 1.f);
@@ -164,13 +188,13 @@ void tile(const char* caption, const char* value, const ImVec4& color, float w) 
 void hbar(float v, const ImVec4& c, float w, float h = 10.f, bool centered = false) {
     ImVec2 p = ImGui::GetCursorScreenPos();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), u32(col::raised), 2);
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), u32(col::raised), rd(2));
     if (centered) {
         float mid = p.x + w / 2, x2 = mid + v * w / 2;
-        dl->AddRectFilled(ImVec2(std::min(mid, x2), p.y), ImVec2(std::max(mid, x2), p.y + h), u32(c), 2);
+        dl->AddRectFilled(ImVec2(std::min(mid, x2), p.y), ImVec2(std::max(mid, x2), p.y + h), u32(c), rd(2));
         dl->AddLine(ImVec2(mid, p.y - 2), ImVec2(mid, p.y + h + 2), u32(col::text, 0.6f), 1.5f);
     } else {
-        if (v > 0.003f) dl->AddRectFilled(p, ImVec2(p.x + w * std::clamp(v, 0.f, 1.f), p.y + h), u32(c), 2);
+        if (v > 0.003f) dl->AddRectFilled(p, ImVec2(p.x + w * std::clamp(v, 0.f, 1.f), p.y + h), u32(c), rd(2));
     }
     ImGui::Dummy(ImVec2(w, h));
 }
@@ -179,10 +203,10 @@ void vbar(const char* name, float v, const ImVec4& c, float w, float h) {
     ImGui::BeginGroup();
     ImVec2 p = ImGui::GetCursorScreenPos();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), u32(col::raised), 3);
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), u32(col::raised), rd(3));
     float top = p.y + h * (1 - std::clamp(v, 0.f, 1.f));
     dl->AddRectFilledMultiColor(ImVec2(p.x, top), ImVec2(p.x + w, p.y + h), u32(c), u32(c), u32(c, 0.35f), u32(c, 0.35f));
-    if (v > 0.005f) dl->AddLine(ImVec2(p.x, top), ImVec2(p.x + w, top), u32(col::text), 2);
+    if (v > 0.005f) dl->AddLine(ImVec2(p.x, top), ImVec2(p.x + w, top), u32(col::text), rd(2));
     ImGui::Dummy(ImVec2(w, h));
     char b[16]; snprintf(b, sizeof b, "%d%%", static_cast<int>(v * 100 + 0.5f));
     label(name);
@@ -201,7 +225,7 @@ void steerGauge(float v, float radius) {
     float a = mid + v * (a1 - mid);
     dl->PathArcTo(c, radius, std::min(mid, a), std::max(mid, a), 48);
     dl->PathStroke(u32(v >= 0 ? col::green : col::blue), 0, 8);
-    dl->AddLine(ImVec2(c.x, c.y - radius - 8), ImVec2(c.x, c.y - radius + 8), u32(col::text, 0.7f), 2);
+    dl->AddLine(ImVec2(c.x, c.y - radius - 8), ImVec2(c.x, c.y - radius + 8), u32(col::text, 0.7f), rd(2));
     char b[16]; snprintf(b, sizeof b, "%+d%%", static_cast<int>(std::round(v * 100)));
     if (g_big) ImGui::PushFont(g_big);
     ImVec2 ts = ImGui::CalcTextSize(b);
@@ -220,8 +244,8 @@ void buttonLamps(uint32_t buttons, int cols = 7) {
         ImVec2 p = ImGui::GetCursorScreenPos();
         bool on = buttons & lamps[i].b;
         ImVec2 q(p.x + 50, p.y + 30);
-        dl->AddRectFilled(p, q, u32(on ? col::blue : col::raised, on ? 0.9f : 1.f), 3);
-        if (on) dl->AddRect(p, q, u32(col::cyan), 3, 0, 1.5f);
+        dl->AddRectFilled(p, q, u32(on ? col::blue : col::raised, on ? 0.9f : 1.f), rd(3));
+        if (on) dl->AddRect(p, q, u32(col::cyan), rd(3), 0, 1.5f);
         ImVec2 ts = ImGui::CalcTextSize(lamps[i].n);
         dl->AddText(ImVec2(p.x + 25 - ts.x / 2, p.y + 15 - ts.y / 2), u32(on ? col::text : col::dim), lamps[i].n);
         ImGui::Dummy(ImVec2(50, 30));
@@ -265,12 +289,15 @@ bool toggle(const char* lbl, bool* v) {
     t += ((*v ? 1.f : 0.f) - t) * std::min(1.f, ImGui::GetIO().DeltaTime * 14.f);
     st->SetFloat(id, t);
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    ImVec4 on(0.08f, 0.72f, 0.52f, 1), off(0.22f, 0.26f, 0.32f, 1);
+    ImVec4 on = mix(col::accent, 1.16f); ImVec4 off = mix(col::raised, 1.7f);
     ImVec4 bg(off.x + (on.x - off.x) * t, off.y + (on.y - off.y) * t, off.z + (on.z - off.z) * t, 1);
-    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), u32(bg), h / 2);
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), u32(bg), rd(h / 2));
     float kx = p.x + h / 2 + t * (w - h);
-    dl->AddCircleFilled(ImVec2(kx, p.y + h / 2 + 1), h / 2 - 3, IM_COL32(0, 0, 0, 60));
-    dl->AddCircleFilled(ImVec2(kx, p.y + h / 2), h / 2 - 3, IM_COL32(255, 255, 255, 255));
+    if (g_theme) dl->AddRectFilled(ImVec2(kx - h / 2 + 3, p.y + 3), ImVec2(kx + h / 2 - 3, p.y + h - 3), IM_COL32(255, 255, 255, 255));
+    else {
+        dl->AddCircleFilled(ImVec2(kx, p.y + h / 2 + 1), h / 2 - 3, IM_COL32(0, 0, 0, 60));
+        dl->AddCircleFilled(ImVec2(kx, p.y + h / 2), h / 2 - 3, IM_COL32(255, 255, 255, 255));
+    }
     const char* end = ImGui::FindRenderedTextEnd(lbl);
     if (end != lbl) {
         ImGui::SameLine(0, 10);
@@ -300,7 +327,7 @@ void statusLine(const ImVec4& c, const char* text, const char* sub = nullptr) {
 
 // Pill button with a chevron.
 bool pillButton(const char* lbl, float w = 0) {
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 10);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, rd(10));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(16, 9));
     ImVec2 ts = ImGui::CalcTextSize(lbl, nullptr, true);
     float bw = w > 0 ? w : ts.x + 32 + 18;
@@ -344,8 +371,8 @@ void meterRow(const char* name, float v, const ImVec4& c) {
     ImGui::TextColored(col::text, "%s", pct);
     ImVec2 p = ImGui::GetCursorScreenPos();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + 4), IM_COL32(255, 255, 255, 25), 2);
-    dl->AddRectFilled(p, ImVec2(p.x + w * std::clamp(v, 0.f, 1.f), p.y + 4), u32(c), 2);
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + 4), IM_COL32(255, 255, 255, 25), rd(2));
+    dl->AddRectFilled(p, ImVec2(p.x + w * std::clamp(v, 0.f, 1.f), p.y + 4), u32(c), rd(2));
     ImGui::Dummy(ImVec2(w, 10));
 }
 
@@ -381,7 +408,7 @@ bool slider(const char* lbl, float* v, float mn, float mx, const char* fmt = "%.
     float f = std::clamp((*v - mn) / (mx - mn), 0.f, 1.f);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     float cy = p.y + h / 2, x0 = p.x + 8, x1 = p.x + trackW - 8, kx = x0 + (x1 - x0) * f;
-    dl->AddRectFilled(ImVec2(x0, cy - 2), ImVec2(x1, cy + 2), IM_COL32(255, 255, 255, 28), 2);
+    dl->AddRectFilled(ImVec2(x0, cy - 2), ImVec2(x1, cy + 2), IM_COL32(255, 255, 255, 28), rd(2));
     dl->AddRectFilledMultiColor(ImVec2(x0, cy - 2), ImVec2(kx, cy + 2), u32(col::blue), u32(col::cyan), u32(col::cyan), u32(col::blue));
     if (hot) dl->AddCircleFilled(ImVec2(kx, cy), 12, u32(col::cyan, 0.18f));
     dl->AddCircleFilled(ImVec2(kx, cy), 7.5f, IM_COL32(255, 255, 255, 255));
@@ -410,7 +437,7 @@ void sidebar(StudioContext& c, const Live& L, float h) {
         ImVec2 p = ImGui::GetCursorScreenPos();
         if (g_small) ImGui::PushFont(g_small);
         ImVec2 ts = ImGui::CalcTextSize("STUDIO " VS_VERSION);
-        dl->AddRectFilled(p, ImVec2(p.x + ts.x + 14, p.y + ts.y + 6), IM_COL32(0, 213, 255, 30), 6);
+        dl->AddRectFilled(p, ImVec2(p.x + ts.x + 14, p.y + ts.y + 6), u32(col::cyan, 0.12f), rd(6));
         dl->AddText(ImVec2(p.x + 7, p.y + 3), u32(col::cyan), "STUDIO " VS_VERSION);
         if (g_small) ImGui::PopFont();
         ImGui::Dummy(ImVec2(ts.x + 14, ts.y + 6));
@@ -427,20 +454,20 @@ void sidebar(StudioContext& c, const Live& L, float h) {
     if (pillY < 0) pillY = targetY;
     pillY += (targetY - pillY) * std::min(1.f, ImGui::GetIO().DeltaTime * 16.f);
     float sw = ImGui::GetContentRegionAvail().x;
-    dl->AddRectFilled(ImVec2(top.x - 4, pillY), ImVec2(top.x + sw + 4, pillY + rowH), IM_COL32(8, 190, 140, 26), 10);
-    dl->AddRect(ImVec2(top.x - 4, pillY), ImVec2(top.x + sw + 4, pillY + rowH), IM_COL32(8, 190, 140, 110), 10, 0, 1.f);
+    dl->AddRectFilled(ImVec2(top.x - 4, pillY), ImVec2(top.x + sw + 4, pillY + rowH), u32(col::accent, 0.16f), rd(10));
+    dl->AddRect(ImVec2(top.x - 4, pillY), ImVec2(top.x + sw + 4, pillY + rowH), u32(col::accent, 0.65f), rd(10), 0, 1.f);
     for (int i = 0; i < PCount; ++i) {
         bool sel = g_page == i;
         ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0, 0, 0, 0));
         ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));
         ImGui::PushStyleColor(ImGuiCol_HeaderActive, ImVec4(0, 0, 0, 0));
         ImGui::PushStyleColor(ImGuiCol_Text, sel ? col::text : col::dim);
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 9);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, rd(9));
         ImGui::SetCursorScreenPos(ImVec2(top.x + 10, top.y + i * (rowH + gap)));
         if (ImGui::Selectable(kPageNames[i], sel, 0, ImVec2(sw - 10, rowH))) g_page = i;
         if (ImGui::IsItemHovered() && !sel) {
             float y = top.y + i * (rowH + gap);
-            dl->AddRectFilled(ImVec2(top.x - 4, y), ImVec2(top.x + sw + 4, y + rowH), IM_COL32(255, 255, 255, 10), 10);
+            dl->AddRectFilled(ImVec2(top.x - 4, y), ImVec2(top.x + sw + 4, y + rowH), IM_COL32(255, 255, 255, 10), rd(10));
         }
         ImGui::PopStyleVar();
         ImGui::PopStyleColor(4);
@@ -457,17 +484,17 @@ void sidebar(StudioContext& c, const Live& L, float h) {
         ImVec2 a = ImGui::GetCursorScreenPos();
         float w = ImGui::GetContentRegionAvail().x;
         ImVec2 b(a.x + w, a.y + 128);
-        dl->AddRectFilled(a, b, IM_COL32(18, 26, 38, 255), 12);
-        dl->AddRect(a, b, IM_COL32(8, 190, 140, 70), 12, 0, 1.f);
+        dl->AddRectFilled(a, b, u32(col::panel), rd(12));
+        dl->AddRect(a, b, u32(col::accent, 0.4f), rd(12), 0, 1.f);
         ImGui::SetCursorScreenPos(ImVec2(a.x + 14, a.y + 12));
         ImGui::BeginGroup();
         ImGui::TextColored(col::text, "Need help?");
         label("Setup steps and live checks");
         ImGui::Dummy(ImVec2(0, 4));
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.05f, 0.62f, 0.45f, 1));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.07f, 0.72f, 0.53f, 1));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.04f, 0.52f, 0.38f, 1));
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 10);
+        ImGui::PushStyleColor(ImGuiCol_Button, col::accent);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, mix(col::accent, 1.16f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, mix(col::accent, 0.84f));
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, rd(10));
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10, 9));
         if (ImGui::Button("Open diagnostics", ImVec2(w - 28, 0))) g_page = PDiagnostics;
         ImGui::PopStyleVar(2);
@@ -712,7 +739,7 @@ void pageProfiles(StudioContext& c, const Live& L) {
         auto badge = [&](const char* t, const ImVec4& cc) {
             ImVec2 ts = ImGui::CalcTextSize(t);
             x -= ts.x + 12;
-            dl->AddRectFilled(ImVec2(x, q.y + 14), ImVec2(x + ts.x + 10, q.y + 32), u32(cc, 0.18f), 3);
+            dl->AddRectFilled(ImVec2(x, q.y + 14), ImVec2(x + ts.x + 10, q.y + 32), u32(cc, 0.18f), rd(3));
             dl->AddText(ImVec2(x + 5, q.y + 15), u32(cc), t);
         };
         if (p.id == L.act.id) badge("ACTIVE", col::green);
@@ -1049,8 +1076,8 @@ void pageDashboard(StudioContext& c, const Live& L) {
     // rpm bar
     if (t.valid & TvRpm) {
         float bx = o.x + w * 0.2f, bw = w * 0.6f, by = cy + 150;
-        dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + bw, by + 10), u32(col::raised), 3);
-        dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + bw * std::clamp(r, 0.f, 1.f), by + 10), u32(r > 0.9f ? col::red : r > 0.75f ? col::orange : col::blue), 3);
+        dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + bw, by + 10), u32(col::raised), rd(3));
+        dl->AddRectFilled(ImVec2(bx, by), ImVec2(bx + bw * std::clamp(r, 0.f, 1.f), by + 10), u32(r > 0.9f ? col::red : r > 0.75f ? col::orange : col::blue), rd(3));
         char rb[24]; snprintf(rb, sizeof rb, "%.0f RPM", t.rpm);
         dl->AddText(ImVec2(bx, by + 14), u32(col::dim), rb);
     }

@@ -81,6 +81,7 @@ class MainActivity : Activity() {
     private lateinit var touchCard: LinearLayout
     private lateinit var touchCardTitle: TextView
     private lateinit var steerHeader: View
+    private var presetPill: TextView? = null
     private lateinit var steerRow: View
 
     private fun dp(v: Float) = Ui.dp(this, v)
@@ -127,7 +128,9 @@ class MainActivity : Activity() {
         refreshChoices()
 
         left.addView(section("PRESETS"))
-        left.addView(Ui.pill(this, if (settings.activePreset.isEmpty()) "Game presets and my presets" else "Preset: ${settings.activePreset}") { openPresets() })
+        presetPill = Ui.pill(this, "") { openPresets() }
+        left.addView(presetPill)
+        refreshChoices()
 
         if (settings.lastLink.isNotEmpty()) {
             left.addView(section("LAST CONNECTION"))
@@ -226,6 +229,10 @@ class MainActivity : Activity() {
         // Shooter mode aims by swiping, so the tilt/touch choice doesn't apply.
         val vis = if (settings.mode == Protocol.MODE_SHOOTER) View.GONE else View.VISIBLE
         steerHeader.visibility = vis; steerRow.visibility = vis
+        // The presets button follows the mode: its games and its active preset.
+        presetPill?.text = settings.activePreset.ifEmpty {
+            when (settings.mode) { Protocol.MODE_PLANE -> "Flying game presets"; Protocol.MODE_SHOOTER -> "Shooting game presets"; else -> "Driving game presets" }
+        }.let { if (settings.activePreset.isEmpty()) it else "Preset: $it" }
         styleChoice(tiltCard, !settings.touchSteering)
         styleChoice(touchCard, settings.touchSteering)
     }

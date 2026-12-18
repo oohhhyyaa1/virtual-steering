@@ -128,8 +128,14 @@ void KeyboardOut::update(const Packet& p, const KeyMap& map, bool live) {
     press(KPitchBack, pulse(-pitch, phase));
     press(KRudderLeft, pulse(-rudder, phase));
     press(KRudderRight, pulse(rudder, phase));
-    press(KGas, pulse(gas, phase));
-    press(KBrake, pulse(brake, phase));
+    if (p.mode == 2) {
+        // Shooter: walk with W/S from the move stick. Fire/aim need a mouse, so the triggers aren't sent as keys.
+        if (pulse(pitch, phase)) want['W'] = true;
+        if (pulse(-pitch, phase)) want['S'] = true;
+    } else {
+        press(KGas, pulse(gas, phase));
+        press(KBrake, pulse(brake, phase));
+    }
     for (int a = KBtnA; a < kKeyActionCount; ++a) press(a, (p.buttons & kBits[a]) != 0);
 
     // Release first, then press, so a key moving between actions isn't left stuck.

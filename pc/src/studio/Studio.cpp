@@ -403,9 +403,9 @@ void sidebar(StudioContext& c, const Live& L, float h) {
         if (g_title) ImGui::PopFont();
         ImVec2 p = ImGui::GetCursorScreenPos();
         if (g_small) ImGui::PushFont(g_small);
-        ImVec2 ts = ImGui::CalcTextSize("STUDIO 2.2");
+        ImVec2 ts = ImGui::CalcTextSize("STUDIO 1.3");
         dl->AddRectFilled(p, ImVec2(p.x + ts.x + 14, p.y + ts.y + 6), IM_COL32(0, 213, 255, 30), 6);
-        dl->AddText(ImVec2(p.x + 7, p.y + 3), u32(col::cyan), "STUDIO 2.2");
+        dl->AddText(ImVec2(p.x + 7, p.y + 3), u32(col::cyan), "STUDIO 1.3");
         if (g_small) ImGui::PopFont();
         ImGui::Dummy(ImVec2(ts.x + 14, ts.y + 6));
     }
@@ -611,7 +611,7 @@ void pageOverview(StudioContext& c, const Live& L) {
 
     const Packet& pk = L.s.packet;
     beginPanel("steer2", ImVec2(cw, ch));
-    cardTitle(pk.mode == 1 ? "Yoke" : "Steering");
+    cardTitle(pk.mode == 1 ? "Yoke" : pk.mode == 2 ? "Move" : "Steering");
     ImGui::Dummy(ImVec2(0, 14));
     {
         float sv = live ? pk.steer / 32767.f : 0;
@@ -624,10 +624,10 @@ void pageOverview(StudioContext& c, const Live& L) {
     endPanel();
     ImGui::SameLine(0, gap);
     beginPanel("ped2", ImVec2(cw, ch));
-    cardTitle("Pedals");
+    cardTitle(pk.mode == 2 ? "Triggers" : "Pedals");
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(12, 5));
-    meterRow(pk.mode == 1 ? "Throttle" : "Gas", live ? pk.throttle / 65535.f : 0, col::green);
-    meterRow("Brake", live ? pk.brake / 65535.f : 0, col::red);
+    meterRow(pk.mode == 1 ? "Throttle" : pk.mode == 2 ? "Fire" : "Gas", live ? pk.throttle / 65535.f : 0, col::green);
+    meterRow(pk.mode == 2 ? "Aim (ADS)" : "Brake", live ? pk.brake / 65535.f : 0, col::red);
     ImGui::PopStyleVar();
     endPanel();
     ImGui::EndGroup();
@@ -642,9 +642,9 @@ void pageOverview(StudioContext& c, const Live& L) {
         ImGui::Dummy(ImVec2(0, 6));
         ImGui::BeginGroup(); steerGauge(pk.steer / 32767.f, 78); ImGui::EndGroup();
         ImGui::SameLine(0, 40);
-        vbar(pk.mode == 1 ? "THROTTLE" : "GAS", pk.throttle / 65535.f, col::green, 46, 150);
+        vbar(pk.mode == 1 ? "THROTTLE" : pk.mode == 2 ? "FIRE" : "GAS", pk.throttle / 65535.f, col::green, 46, 150);
         ImGui::SameLine(0, 24);
-        vbar("BRAKE", pk.brake / 65535.f, col::red, 46, 150);
+        vbar(pk.mode == 2 ? "AIM" : "BRAKE", pk.brake / 65535.f, col::red, 46, 150);
         ImGui::SameLine(0, 32);
         ImGui::BeginGroup();
         sectionTitle("BUTTONS");
@@ -704,7 +704,7 @@ void pageProfiles(StudioContext& c, const Live& L) {
         ImGui::PopID();
         ImDrawList* dl = ImGui::GetWindowDrawList();
         dl->AddText(ImVec2(q.x + 8, q.y + 5), u32(col::text), p.name.c_str());
-        const char* kind = p.id == "general" ? "Universal controller" : p.mode == 1 ? "Flight" : p.id.rfind("custom-", 0) == 0 ? "Custom" : "Racing";
+        const char* kind = p.id == "general" ? "Universal controller" : p.mode == 1 ? "Flight" : p.mode == 2 ? "Shooter" : p.id.rfind("custom-", 0) == 0 ? "Custom" : "Racing";
         if (g_small) ImGui::PushFont(g_small);
         dl->AddText(ImVec2(q.x + 8, q.y + 25), u32(col::dim), kind);
         float x = q.x + ImGui::GetContentRegionAvail().x - 6;
@@ -752,9 +752,9 @@ void pageProfiles(StudioContext& c, const Live& L) {
         label("Press Enter to save. Example: acs.exe");
     }
     sectionTitle("CONTROLS");
-    int mode = pr.mode == 0 ? 0 : pr.mode == 1 ? 1 : 2;
+    int mode = pr.mode >= 0 && pr.mode <= 2 ? pr.mode : 3;
     ImGui::SetNextItemWidth(200);
-    if (ImGui::Combo("Phone mode", &mode, "Car\0Plane\0Keep what the phone uses\0")) { pr.mode = mode == 2 ? 255 : mode; changed = true; }
+    if (ImGui::Combo("Phone mode", &mode, "Car\0Plane\0Shooter\0Keep what the phone uses\0")) { pr.mode = mode == 3 ? 255 : mode; changed = true; }
     ImGui::SetNextItemWidth(200);
     changed |= ImGui::Combo("Output", &pr.outputMode, "Xbox controller\0Keyboard\0Both\0");
     changed |= toggle("Invert pitch", &pr.invertPitch);
@@ -1195,7 +1195,7 @@ void saveReport(StudioContext& c, const Live& L) {
     FILE* f = _wfopen(path.c_str(), L"w");
     if (!f) return;
     char tb[32]; strftime(tb, sizeof tb, "%Y-%m-%d %H:%M:%S", &tm);
-    fprintf(f, "Virtual Steering Studio 2.2 diagnostic report\n%s\n\n", tb);
+    fprintf(f, "Virtual Steering Studio 1.3 diagnostic report\n%s\n\n", tb);
     fprintf(f, "[Virtual controller]\n%s\n\n", c.padOk ? "Xbox 360 pad active" : ("NOT available: " + c.pad.error()).c_str());
     fprintf(f, "[Connections]\n");
     for (auto& w : c.workers) fprintf(f, "%-10s %s  %s\n", w.name, w.worker->ok() ? "OK " : "ERR", w.worker->status().c_str());
@@ -1261,7 +1261,7 @@ void pageSettings(StudioContext& c, const Live& L) {
     if (ImGui::Button("Save diagnostic report")) saveReport(c, L);
     ImGui::Spacing();
     label("ABOUT");
-    ImGui::Text("Virtual Steering Studio 2.2  ·  protocol v2 (v1 compatible)");
+    ImGui::Text("Virtual Steering Studio 1.3  ·  protocol v2 (v1 compatible)");
     endPanel();
 
     if (c.outputMode != 0) {

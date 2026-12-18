@@ -80,6 +80,8 @@ class MainActivity : Activity() {
     private lateinit var tiltCard: LinearLayout
     private lateinit var touchCard: LinearLayout
     private lateinit var touchCardTitle: TextView
+    private lateinit var steerHeader: View
+    private lateinit var steerRow: View
 
     private fun dp(v: Float) = Ui.dp(this, v)
 
@@ -99,18 +101,21 @@ class MainActivity : Activity() {
         // ----- left: title, mode, steering, reconnect -----
         left.addView(Ui.text(this, "Welcome back", 13f, Ui.TEXT_DIM))
         left.addView(Ui.text(this, "Let's drive", 30f, bold = true))
-        left.addView(Ui.text(this, "VIRTUAL STEERING 2.2", 11f, Ui.TEAL, bold = true).apply { letterSpacing = 0.18f; setPadding(0, dp(2f).toInt(), 0, 0) })
+        left.addView(Ui.text(this, "VIRTUAL STEERING 1.3", 11f, Ui.TEAL, bold = true).apply { letterSpacing = 0.18f; setPadding(0, dp(2f).toInt(), 0, 0) })
 
         left.addView(section("MODE"))
         val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         modeCards.clear()
-        modeCards[Protocol.MODE_CAR] = choiceCard("car", "Car", "Wheel · gas · brake") { setMode(Protocol.MODE_CAR) }
-        modeCards[Protocol.MODE_PLANE] = choiceCard("plane", "Plane", "Yoke · throttle · rudder") { setMode(Protocol.MODE_PLANE) }
-        modes.addView(modeCards[Protocol.MODE_CAR], LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6f).toInt() })
-        modes.addView(modeCards[Protocol.MODE_PLANE], LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(6f).toInt() })
+        modeCards[Protocol.MODE_CAR] = choiceCard("car", "Car", "Wheel · pedals") { setMode(Protocol.MODE_CAR) }
+        modeCards[Protocol.MODE_PLANE] = choiceCard("plane", "Plane", "Yoke · throttle") { setMode(Protocol.MODE_PLANE) }
+        modeCards[Protocol.MODE_SHOOTER] = choiceCard("shooter", "Shooter", "Move · aim · fire") { setMode(Protocol.MODE_SHOOTER) }
+        modes.addView(modeCards[Protocol.MODE_CAR], LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4f).toInt() })
+        modes.addView(modeCards[Protocol.MODE_PLANE], LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4f).toInt(); rightMargin = dp(4f).toInt() })
+        modes.addView(modeCards[Protocol.MODE_SHOOTER], LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4f).toInt() })
         left.addView(modes)
 
-        left.addView(section("STEERING"))
+        steerHeader = section("STEERING")
+        left.addView(steerHeader)
         val steer = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         tiltCard = choiceCard("phone", "Tilt phone", "Gyro: turn the phone") { settings.touchSteering = false; refreshChoices() }
         touchCard = choiceCard("touch", "Touch wheel", "Steer with your finger") { settings.touchSteering = true; refreshChoices() }
@@ -118,6 +123,7 @@ class MainActivity : Activity() {
         steer.addView(tiltCard, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6f).toInt() })
         steer.addView(touchCard, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(6f).toInt() })
         left.addView(steer)
+        steerRow = steer
         refreshChoices()
 
         left.addView(section("PRESETS"))
@@ -217,6 +223,9 @@ class MainActivity : Activity() {
     private fun refreshChoices() {
         for ((m, v) in modeCards) styleChoice(v, m == settings.mode)
         touchCardTitle.text = if (settings.mode == Protocol.MODE_PLANE) "Touch stick" else "Touch wheel"
+        // Shooter mode aims by swiping, so the tilt/touch choice doesn't apply.
+        val vis = if (settings.mode == Protocol.MODE_SHOOTER) View.GONE else View.VISIBLE
+        steerHeader.visibility = vis; steerRow.visibility = vis
         styleChoice(tiltCard, !settings.touchSteering)
         styleChoice(touchCard, settings.touchSteering)
     }
@@ -364,7 +373,12 @@ class MainActivity : Activity() {
         setContentView(v)
         hideSystemBars()
         startControl()
-        if (settings.pedalPressure && !settings.pressureCalibrated)
+        // An older PC app gets move, fire, buttons and aim left/right, but not aim up/down: say so once per session.
+        if (settings.mode == Protocol.MODE_SHOOTER) ui.postDelayed({
+            if (control === v && settings.mode == Protocol.MODE_SHOOTER && v2?.shooterAim() != true)
+                Toast.makeText(this, "Your PC app is older: update it to aim up/down. Moving, fire, aim left/right and buttons work.", Toast.LENGTH_LONG).show()
+        }, 7000)
+        if (settings.mode != Protocol.MODE_SHOOTER && settings.pedalPressure && !settings.pressureCalibrated)
             ui.postDelayed({ if (control === v) Dialogs.calibratePressure(this, settings) { hideSystemBars() } }, 400)
     }
 
@@ -433,7 +447,7 @@ class MainActivity : Activity() {
         val session = V2Session(state, { feedback.pingMs }) { id, _, mode ->
             ui.post {
                 settings.profileId = id
-                if (mode == Protocol.MODE_CAR || mode == Protocol.MODE_PLANE) { settings.mode = mode; state.mode = mode }
+                if (mode == Protocol.MODE_CAR || mode == Protocol.MODE_PLANE || mode == Protocol.MODE_SHOOTER) { settings.mode = mode; state.mode = mode }
                 control?.relayout()
             }
         }
@@ -456,7 +470,7 @@ class MainActivity : Activity() {
             try {
                 while (sending) {
                     if (dashboard != null) {
-                        state.steer = 0f; state.pitch = 0f; state.rudder = 0f; state.throttle = 0f; state.brake = 0f; state.buttons = 0
+                        state.steer = 0f; state.pitch = 0f; state.rudder = 0f; state.throttle = 0f; state.brake = 0f; state.buttons = 0; state.aimY = 0f
                     } else control?.updateState()
                     v2?.let { s -> s.tick(); while (true) l.send(s.outbox.poll() ?: break) }
                     val bytes = enc.encode(state)

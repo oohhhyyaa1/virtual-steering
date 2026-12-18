@@ -1,5 +1,5 @@
-Virtual Steering Studio 2.2 - PC app
-=========================
+Virtual Steering Studio 1.3 - PC app
+====================================
 
 1. Install the ViGEmBus driver (creates the virtual Xbox controller):
    https://github.com/nefarius/ViGEmBus/releases
@@ -27,5 +27,10 @@ folder. Keep VirtualSteeringScs.dll next to VirtualSteering.exe).
 
 Source code and full guide: https://github.com/oohhhyyaa1/virtual-steering
 
-Screenshots: the SHOT button on the phone (2.2) saves a screenshot of this PC's
+Screenshots: the SHOT button on the phone saves a screenshot of this PC's
 screen in Pictures\Virtual Steering on both the PC and the phone.
+
+Shooter mode: pick Shooter on the phone. Move with the left stick, swipe the
+right side to aim, FIRE and AIM sit bottom-right. The game must accept a
+controller (Valorant and CS2 don't). Shooter game profiles switch the phone
+to Shooter mode automatically when the game starts.

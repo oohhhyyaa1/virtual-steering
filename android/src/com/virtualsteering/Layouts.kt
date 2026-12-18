@@ -1,7 +1,10 @@
 package com.virtualsteering
 
-/** An on-screen button: what it sends, its default name, and whether it shows up before the user customizes. */
-data class ButtonDef(val id: String, val label: String, val bit: Int, val shownByDefault: Boolean = true)
+/**
+ * An on-screen button: what it sends, its default name, and whether it shows up before the user customizes.
+ * [slot]: where shooter mode puts it: 0 top row, 1 round button next to FIRE, 2 next to the move stick.
+ */
+data class ButtonDef(val id: String, val label: String, val bit: Int, val shownByDefault: Boolean = true, val slot: Int = 0)
 
 object Layouts {
     val car = listOf(
@@ -35,5 +38,24 @@ object Layouts {
         ButtonDef("pause", "PAUSE", Protocol.START),
     )
 
-    fun buttons(mode: Int) = if (mode == Protocol.MODE_PLANE) plane else car
+    /** Shooter actions. FIRE and AIM are fixed (right and left trigger); everything here can be renamed or re-mapped. */
+    val shooter = listOf(
+        ButtonDef("jump", "JUMP", Protocol.A, slot = 1),
+        ButtonDef("crouch", "CROUCH", Protocol.B, slot = 1),
+        ButtonDef("reload", "RELOAD", Protocol.X, slot = 1),
+        ButtonDef("run", "RUN", Protocol.L_THUMB, slot = 2),
+        ButtonDef("switch", "SWITCH GUN", Protocol.Y),
+        ButtonDef("grenade", "GRENADE", Protocol.RB),
+        ButtonDef("ability", "ABILITY", Protocol.LB),
+        ButtonDef("melee", "MELEE", Protocol.R_THUMB),
+        ButtonDef("ultimate", "ULTIMATE", Protocol.LB or Protocol.RB, shownByDefault = false),
+        ButtonDef("ping", "PING", Protocol.D_UP, shownByDefault = false),
+        ButtonDef("heal", "HEAL", Protocol.D_LEFT, shownByDefault = false),
+        ButtonDef("item", "ITEM", Protocol.D_RIGHT, shownByDefault = false),
+        ButtonDef("emote", "EMOTE", Protocol.D_DOWN, shownByDefault = false),
+        ButtonDef("map", "MAP", Protocol.BACK),
+        ButtonDef("pause", "PAUSE", Protocol.START),
+    )
+
+    fun buttons(mode: Int) = when (mode) { Protocol.MODE_PLANE -> plane; Protocol.MODE_SHOOTER -> shooter; else -> car }
 }

@@ -73,13 +73,19 @@ object PresetsMenu {
             if (n > 0) refresh()
         }
         col.addView(actions)
-        col.addView(Ui.text(a, "Applying a preset changes steering feel, rumble and buttons for the current profile. " +
+        col.addView(Ui.text(a, "Applying a preset changes the controls' feel, rumble and buttons for the current profile. " +
             "Game presets are starting points: edit them freely, Restore default brings the original back.", 12f, Ui.TEXT_DIM)
             .apply { setPadding(0, dp(a, 10f), 0, 0) })
 
-        section(a, col, "GAME PRESETS")
-        grid(a, col, Presets.games(s), s, onApplied, refresh, dialog)
-        val mine = Presets.user(s)
+        // Only the presets for the mode picked on the main screen: car = driving games, plane = flying, shooter = shooters.
+        val games = Presets.games(s).filter { it.mode == s.mode }
+        section(a, col, when (s.mode) { Protocol.MODE_PLANE -> "FLYING GAMES"; Protocol.MODE_SHOOTER -> "SHOOTING GAMES"; else -> "DRIVING GAMES" })
+        grid(a, col, games, s, onApplied, refresh, dialog)
+        if (s.mode == Protocol.MODE_SHOOTER) col.addView(Ui.text(a, "Valorant and Counter-Strike 2 don't accept controllers on PC, " +
+            "so they can't be played this way.", 12f, Ui.TEXT_DIM))
+        col.addView(Ui.text(a, "Looking for other games? Pick Car, Plane or Shooter on the main screen first.", 12f, Ui.TEXT_DIM)
+            .apply { setPadding(0, dp(a, 4f), 0, 0) })
+        val mine = Presets.user(s).filter { it.mode == s.mode }
         section(a, col, "MY PRESETS")
         if (mine.isEmpty()) col.addView(Ui.text(a, "Nothing saved yet. Set things up the way you like, then tap Save current setup.", 13f, Ui.TEXT_DIM))
         else grid(a, col, mine, s, onApplied, refresh, dialog)
@@ -112,7 +118,7 @@ object PresetsMenu {
         val isActive = s.activePreset == p.name
         background = Ui.rounded(a, if (isActive) Ui.SELECTED_FILL else Ui.CARD, if (isActive) Ui.TEAL else Ui.CARD_STROKE, 18f, if (isActive) 1.5f else 1f)
         val top = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        top.addView(IconView(a, if (p.mode == Protocol.MODE_PLANE) "plane" else "car"), LinearLayout.LayoutParams(dp(a, 26f), dp(a, 26f)).apply { rightMargin = dp(a, 10f) })
+        top.addView(IconView(a, when (p.mode) { Protocol.MODE_PLANE -> "plane"; Protocol.MODE_SHOOTER -> "shooter"; else -> "car" }), LinearLayout.LayoutParams(dp(a, 26f), dp(a, 26f)).apply { rightMargin = dp(a, 10f) })
         top.addView(Ui.text(a, p.name, 15f, Ui.TEXT, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
         val badge = when {
             isActive -> "ACTIVE" to Ui.GAS
@@ -131,7 +137,8 @@ object PresetsMenu {
     private fun details(a: Activity, s: Settings, p: Preset, onApplied: () -> Unit, refresh: () -> Unit, menu: Dialog) {
         val text = StringBuilder()
         text.append(p.subtitle).append("\n\n").append(p.summary())
-        text.append("\nSmoothing ${(p.smoothing * 100).roundToInt()}% · soft center ${(p.expo * 100).roundToInt()}% · rumble ${(p.rumbleStrength * 100).roundToInt()}%")
+        text.append(if (p.mode == Protocol.MODE_SHOOTER) "\nAim acceleration ${(p.expo * 100).roundToInt()}% · rumble ${(p.rumbleStrength * 100).roundToInt()}%"
+                    else "\nSmoothing ${(p.smoothing * 100).roundToInt()}% · soft center ${(p.expo * 100).roundToInt()}% · rumble ${(p.rumbleStrength * 100).roundToInt()}%")
         text.append("\n\nButtons\n")
         val defs = Layouts.buttons(p.mode)
         for (b in p.buttons.filter { it.shown }) {
@@ -160,7 +167,7 @@ object PresetsMenu {
         AlertDialog.Builder(a).setTitle("Save current setup").setView(LinearLayout(a).apply { setPadding(48, 16, 48, 0); addView(name, -1, -2) })
             .setPositiveButton("Save") { _, _ ->
                 val n = name.text.toString().trim().ifEmpty { "My preset" }
-                Presets.save(s, Presets.capture(s, Presets.newId(), n, if (s.mode == Protocol.MODE_PLANE) "My plane setup" else "My car setup"))
+                Presets.save(s, Presets.capture(s, Presets.newId(), n, when (s.mode) { Protocol.MODE_PLANE -> "My plane setup"; Protocol.MODE_SHOOTER -> "My shooter setup"; else -> "My car setup" }))
                 s.activePreset = n
                 refresh()
             }.setNegativeButton("Cancel", null).show()
@@ -173,6 +180,7 @@ object PresetsMenu {
         var tilt = p.tiltRange; var touch = p.touchRange; var pitch = p.pitchRange
         var dz = p.deadzone; var expo = p.expo; var curve = p.curveType; var smooth = p.smoothing
         var drift = p.driftComp; var invert = p.invertPitch; var rumble = p.rumbleStrength; var tips = p.tips
+        var aimSens = p.aimSens; var aimBoost = p.aimBoost
         val buttons = Layouts.buttons(p.mode).map { def ->
             val pb = p.buttons.firstOrNull { it.id == def.id }
             arrayOf<Any>(def, pb?.shown ?: def.shownByDefault, pb?.label?.ifEmpty { def.label } ?: def.label, pb?.bit ?: def.bit)
@@ -208,7 +216,14 @@ object PresetsMenu {
             field("Description", subtitle) { subtitle = it }
         }
         val plane = mode == Protocol.MODE_PLANE
-        if (plane) {
+        val gun = mode == Protocol.MODE_SHOOTER
+        if (gun) {
+            slider("Aim speed", 30, 300, (aimSens * 100).roundToInt(), "%") { aimSens = it / 100f }
+            slider("Aim boost (beats the game's dead zone)", 0, 30, (aimBoost * 100).roundToInt(), "%") { aimBoost = it / 100f }
+            slider("Aim acceleration", 0, 100, (expo * 100).roundToInt(), "%") { expo = it / 100f }
+            slider("Move stick dead zone", 0, 20, (dz * 100).roundToInt(), "%") { dz = it / 100f }
+            col.addView(CheckBox(a).apply { text = "Invert look up/down"; isChecked = invert; setOnCheckedChangeListener { _, c -> invert = c } })
+        } else if (plane) {
             slider("Bank for full roll", 15, 90, tilt.roundToInt(), "°") { tilt = it.toFloat() }
             slider("Tilt for full pitch", 10, 60, pitch.roundToInt(), "°") { pitch = it.toFloat() }
             col.addView(CheckBox(a).apply { text = "Invert pitch"; isChecked = invert; setOnCheckedChangeListener { _, c -> invert = c } })
@@ -216,19 +231,21 @@ object PresetsMenu {
             slider("Tilt steering: turn for full lock, each way", 30, 180, tilt.roundToInt(), "°") { tilt = it.toFloat() }
             slider("Touch wheel: turn for full lock, each way", 90, 540, touch.roundToInt(), "°") { touch = it.toFloat() }
         }
-        slider("Dead zone", 0, 20, (dz * 100).roundToInt(), "%") { dz = it / 100f }
-        slider("Soft center / aggressiveness", 0, 100, (expo * 100).roundToInt(), "%") { expo = it / 100f }
-        col.addView(TextView(a).apply { text = "Response curve"; textSize = 15f; setPadding(0, 16, 0, 0) })
-        col.addView(RadioGroup(a).apply {
-            orientation = LinearLayout.HORIZONTAL
-            listOf("Soft center", "Linear", "Aggressive").forEachIndexed { i, n -> addView(RadioButton(a).apply { text = n; id = 300 + i; isChecked = curve == i }) }
-            setOnCheckedChangeListener { _, id -> curve = id - 300 }
-        })
-        slider("Tilt smoothing", 0, 100, (smooth * 100).roundToInt(), "%") { smooth = it / 100f }
-        col.addView(CheckBox(a).apply { text = "Drift compensation"; isChecked = drift; setOnCheckedChangeListener { _, c -> drift = c } })
+        if (!gun) {
+            slider("Dead zone", 0, 20, (dz * 100).roundToInt(), "%") { dz = it / 100f }
+            slider("Soft center / aggressiveness", 0, 100, (expo * 100).roundToInt(), "%") { expo = it / 100f }
+            col.addView(TextView(a).apply { text = "Response curve"; textSize = 15f; setPadding(0, 16, 0, 0) })
+            col.addView(RadioGroup(a).apply {
+                orientation = LinearLayout.HORIZONTAL
+                listOf("Soft center", "Linear", "Aggressive").forEachIndexed { i, n -> addView(RadioButton(a).apply { text = n; id = 300 + i; isChecked = curve == i }) }
+                setOnCheckedChangeListener { _, id -> curve = id - 300 }
+            })
+            slider("Tilt smoothing", 0, 100, (smooth * 100).roundToInt(), "%") { smooth = it / 100f }
+            col.addView(CheckBox(a).apply { text = "Drift compensation"; isChecked = drift; setOnCheckedChangeListener { _, c -> drift = c } })
+        }
         slider("Rumble strength", 20, 150, (rumble * 100).roundToInt(), "%") { rumble = it / 100f }
 
-        col.addView(TextView(a).apply { text = "Buttons: show, name, Xbox button"; textSize = 15f; setPadding(0, 24, 0, 4) })
+        col.addView(TextView(a).apply { text = "Buttons: show, name, controller button it sends"; textSize = 15f; setPadding(0, 24, 0, 4) })
         for (row in buttons) {
             val r = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             r.addView(CheckBox(a).apply { isChecked = row[1] as Boolean; setOnCheckedChangeListener { _, c -> row[1] = c } })
@@ -260,7 +277,7 @@ object PresetsMenu {
                 val bs = buttons.map { r -> val def = r[0] as ButtonDef; PresetButton(def.id, r[1] as Boolean, (r[2] as String).trim(), r[3] as Int) }
                 Presets.save(s, p.copy(name = name.trim().ifEmpty { p.name }, subtitle = subtitle, mode = mode, tiltRange = tilt, touchRange = touch,
                     pitchRange = pitch, deadzone = dz, expo = expo, curveType = curve, smoothing = smooth, driftComp = drift,
-                    invertPitch = invert, rumbleStrength = rumble, buttons = bs, tips = tips))
+                    invertPitch = invert, rumbleStrength = rumble, buttons = bs, tips = tips, aimSens = aimSens, aimBoost = aimBoost))
                 toast(a, "Saved. Apply it to use the changes.")
                 refresh()
             }

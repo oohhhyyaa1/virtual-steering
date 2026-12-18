@@ -34,7 +34,7 @@ class Settings(context: Context) {
      */
     @Volatile var profileId = "general"
 
-    private fun gk(name: String) = (if (mode == Protocol.MODE_PLANE) "plane." else "car.") + name
+    private fun gk(name: String) = (when (mode) { Protocol.MODE_PLANE -> "plane."; Protocol.MODE_SHOOTER -> "shooter."; else -> "car." }) + name
     private fun k(name: String) = (if (profileId == "general") "" else "p.$profileId.") + gk(name)
 
     /** Car: wheel turn for full lock. Plane: bank for full aileron. */
@@ -53,7 +53,7 @@ class Settings(context: Context) {
         get() = p.getFloat(k("pitchRange"), p.getFloat(gk("pitchRange"), 30f))
         set(v) = p.edit().putFloat(k("pitchRange"), v).apply()
     var deadzone: Float     // 0..0.2
-        get() = p.getFloat(k("deadzone"), p.getFloat(gk("deadzone"), 0.03f))
+        get() = p.getFloat(k("deadzone"), p.getFloat(gk("deadzone"), if (mode == Protocol.MODE_SHOOTER) 0.08f else 0.03f))
         set(v) = p.edit().putFloat(k("deadzone"), v).apply()
     var expo: Float         // 0 = linear, 1 = very soft center
         get() = p.getFloat(k("expo"), p.getFloat(gk("expo"), if (mode == Protocol.MODE_PLANE) 0.3f else 0.2f))
@@ -108,6 +108,24 @@ class Settings(context: Context) {
         range = rng; deadzone = dz; expo = ex; smoothing = sm
         curveType = if (which == 2) 2 else 0
     }
+
+    // ---------- shooter (per profile) ----------
+    /** Aim speed: how fast a swipe turns the camera. 1 = a 1000 dp/s swipe gives full stick. */
+    var aimSens: Float
+        get() = p.getFloat(k("aimSens"), p.getFloat(gk("aimSens"), 1f))
+        set(v) = p.edit().putFloat(k("aimSens"), v).apply()
+    /** Smallest stick the phone sends while aiming, so the game's own dead zone doesn't swallow slow aim. */
+    var aimBoost: Float
+        get() = p.getFloat(k("aimBoost"), p.getFloat(gk("aimBoost"), 0.12f))
+        set(v) = p.edit().putFloat(k("aimBoost"), v).apply()
+    /** AIM button: tap to toggle (like mobile shooters) or hold. */
+    var adsToggle: Boolean
+        get() = p.getBoolean(k("adsToggle"), p.getBoolean(gk("adsToggle"), true))
+        set(v) = p.edit().putBoolean(k("adsToggle"), v).apply()
+    /** Second FIRE button above the move stick. */
+    var leftFire: Boolean
+        get() = p.getBoolean(k("leftFire"), p.getBoolean(gk("leftFire"), true))
+        set(v) = p.edit().putBoolean(k("leftFire"), v).apply()
 
     // ---------- pedal tuning (per mode/profile) ----------
     var gasDeadzone: Float

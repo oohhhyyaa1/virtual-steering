@@ -29,6 +29,7 @@ object Dialogs {
     private var settingsDialog: AlertDialog? = null
 
     fun settings(a: Activity, s: Settings, tilt: Tilt, onClose: () -> Unit) {
+        if (s.mode == Protocol.MODE_SHOOTER) { shooterSettings(a, s, onClose); return }
         val plane = s.mode == Protocol.MODE_PLANE
         val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 24, 48, 24) }
         fun slider(label: String, min: Int, max: Int, value: Int, unit: String, set: (Int) -> Unit) =
@@ -203,6 +204,36 @@ object Dialogs {
         })
     }
 
+    /** Shooter mode: aim feel, AIM button behavior, extra FIRE button. */
+    private fun shooterSettings(a: Activity, s: Settings, onClose: () -> Unit) {
+        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 24, 48, 24) }
+        fun slider(label: String, min: Int, max: Int, value: Int, unit: String, set: (Int) -> Unit) = addSlider(a, col, label, min, max, value, unit, set)
+        var dialog: AlertDialog? = null
+        col.addView(Button(a).apply { text = "Presets: Call of Duty, Apex, Fortnite and more"; setOnClickListener { dialog?.dismiss(); onOpenPresets?.invoke() } })
+        col.addView(Button(a).apply { text = "Customize layout (buttons, names, positions)"; setOnClickListener { customizeLayout(a, s, onClose) } })
+        col.addView(TextView(a).apply { text = "AIM"; textSize = 13f; alpha = 0.7f; letterSpacing = 0.15f; setPadding(0, 24, 0, 4) })
+        col.addView(TextView(a).apply { text = "Swipe the right side of the screen (or drag the FIRE button) to look around. Faster swipe = faster turn."; textSize = 13f; alpha = 0.7f })
+        slider("Aim speed", 30, 300, (s.aimSens * 100).roundToInt(), "%") { s.aimSens = it / 100f }
+        slider("Aim boost (raise if slow swipes don't move the camera, lower if it feels jumpy)", 0, 30, (s.aimBoost * 100).roundToInt(), "%") { s.aimBoost = it / 100f }
+        slider("Aim acceleration (fast swipes turn extra fast)", 0, 100, (s.expo * 100).roundToInt(), "%") { s.expo = it / 100f }
+        col.addView(CheckBox(a).apply { text = "Invert look up/down"; isChecked = s.invertPitch; setOnCheckedChangeListener { _, c -> s.invertPitch = c } })
+        col.addView(TextView(a).apply { text = "BUTTONS"; textSize = 13f; alpha = 0.7f; letterSpacing = 0.15f; setPadding(0, 24, 0, 4) })
+        col.addView(CheckBox(a).apply { text = "AIM button: tap to aim, tap again to stop (off = hold)"; isChecked = s.adsToggle; setOnCheckedChangeListener { _, c -> s.adsToggle = c } })
+        col.addView(CheckBox(a).apply { text = "Second FIRE button on the left"; isChecked = s.leftFire; setOnCheckedChangeListener { _, c -> s.leftFire = c } })
+        slider("Move stick dead zone", 0, 20, (s.deadzone * 100).roundToInt(), "%") { s.deadzone = it / 100f }
+        col.addView(CheckBox(a).apply { text = "Rumble: vibrate when the game shakes the controller"; isChecked = s.rumbleOn; setOnCheckedChangeListener { _, c -> s.rumbleOn = c } })
+        slider("Rumble strength", 20, 150, (s.rumbleStrength * 100).roundToInt(), "%") { s.rumbleStrength = it / 100f }
+        col.addView(CheckBox(a).apply {
+            text = "Cockpit mode: dim the utility buttons and hide the status line"
+            isChecked = s.cockpitMode; setOnCheckedChangeListener { _, c -> s.cockpitMode = c }
+        })
+        dialog = AlertDialog.Builder(a).setTitle("Shooter settings").setView(ScrollView(a).apply { addView(col) })
+            .setPositiveButton("Done", null)
+            .setOnDismissListener { settingsDialog = null; onClose() }
+            .show()
+        settingsDialog = dialog
+    }
+
     /** Which buttons show and what they're called, which side the pedals go, and how big things are. */
     fun customizeLayout(a: Activity, s: Settings, onClose: () -> Unit) {
         val plane = s.mode == Protocol.MODE_PLANE
@@ -231,7 +262,7 @@ object Dialogs {
                         val o = org.json.JSONObject(t)
                         val lay = o.getString("layout")
                         if (lay.isNotEmpty()) org.json.JSONObject(lay)   // must parse
-                        if (o.optInt("mode", s.mode) != s.mode) "That layout is for the other mode (car/plane)."
+                        if (o.optInt("mode", s.mode) != s.mode) "That layout is for another mode (car / plane / shooter)."
                         else { s.layout = lay; "Layout imported." }
                     } catch (_: Exception) { "The clipboard has no Virtual Steering layout." }
                     android.widget.Toast.makeText(a, msg, android.widget.Toast.LENGTH_SHORT).show()
@@ -239,14 +270,14 @@ object Dialogs {
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         })
 
-        col.addView(CheckBox(a).apply {
+        if (s.mode != Protocol.MODE_SHOOTER) col.addView(CheckBox(a).apply {
             text = if (plane) "Swap sides (throttle on the right, brakes on the left)"
                    else if (s.touchSteering) "Swap sides (pedals on the left, touch wheel on the right)"
                    else "Swap sides (gas on the left, brake on the right)"
             isChecked = s.swapSides
             setOnCheckedChangeListener { _, c -> s.swapSides = c }
         })
-        addSlider(a, col, if (plane) "Throttle / brake width" else "Pedal width", 12, 30,
+        if (s.mode != Protocol.MODE_SHOOTER) addSlider(a, col, if (plane) "Throttle / brake width" else "Pedal width", 12, 30,
             (s.pedalWidth * 100).roundToInt(), "% of screen") { s.pedalWidth = it / 100f }
         addSlider(a, col, "Button row height", 8, 22, (s.buttonHeight * 100).roundToInt(), "% of screen") { s.buttonHeight = it / 100f }
 
@@ -275,7 +306,7 @@ object Dialogs {
         }
 
         dlg = AlertDialog.Builder(a)
-            .setTitle(if (plane) "Plane layout" else "Car layout")
+            .setTitle(when (s.mode) { Protocol.MODE_PLANE -> "Plane layout"; Protocol.MODE_SHOOTER -> "Shooter layout"; else -> "Car layout" })
             .setView(ScrollView(a).apply { addView(col) })
             .setPositiveButton("Done", null)
             .setNeutralButton("Reset") { _, _ ->

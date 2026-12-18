@@ -35,6 +35,18 @@ int main() {
     CHECK(vs::v2::frame(vs::v2::Hello, 0, std::vector<uint8_t>(vs::v2::kMaxPayload)).size() ==
           vs::v2::kMaxPayload + vs::v2::kOverhead);
     CHECK(vs::v2::frame(vs::v2::Hello, 0, std::vector<uint8_t>(vs::v2::kMaxPayload + 1)).empty());
+    // Shooter packet from a 1.3 phone: same 24 bytes, aim up/down in the old reserved slot.
+    {
+        uint8_t raw[24] = {0x56, 0x53, 1, 2, 9, 0, 0x10, 0x00, 0x20, 0x00, 0x30, 0x00, 0xFF, 0xFF, 0, 0, 0x01, 0, 0, 0, 0x00, 0xC0, 0, 0};
+        vs::Packet sp;
+        CHECK(vs::decode(raw, sizeof raw, sp));
+        CHECK(sp.mode == 2 && sp.steer == 0x10 && sp.pitch == 0x20 && sp.rudder == 0x30 && sp.throttle == 0xFFFF);
+        CHECK(sp.buttons == 1 && sp.aimY == -16384 && sp.reserved == 0);
+        // an older phone (car mode) leaves the slot zero: nothing changes for it
+        raw[3] = 0; raw[20] = 0; raw[21] = 0;
+        CHECK(vs::decode(raw, sizeof raw, sp) && sp.mode == 0 && sp.aimY == 0);
+    }
+    CHECK((vs::v2::kPcCaps & vs::v2::CapShooter) != 0);
     vs::v2::Reader r(m.payload, m.length);
     CHECK(r.u8() == 2 && r.u8() == 1 && r.u32() == 0x1F && r.str() == "2.0.0" && r.str() == "PC" && r.ok());
 

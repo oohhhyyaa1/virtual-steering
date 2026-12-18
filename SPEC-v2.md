@@ -49,7 +49,7 @@ Nothing here changes the code yet. v1 (see `PROTOCOL.md`) stays valid and unchan
 |---|---|
 | u8 | protoVersion = 2 |
 | u8 | role: 0 phone, 1 PC |
-| u32 | capabilities bitmask: bit0 FEEDBACK2, bit1 TELEMETRY, bit2 PROFILE, bit3 SETTINGS, bit4 HEARTBEAT, bit5 SCREENSHOT (2.1) |
+| u32 | capabilities bitmask: bit0 FEEDBACK2, bit1 TELEMETRY, bit2 PROFILE, bit3 SETTINGS, bit4 HEARTBEAT, bit5 SCREENSHOT, bit6 SHOOTER |
 | str | appVersion, e.g. `"2.0.0"` |
 | str | deviceName |
 
@@ -107,7 +107,7 @@ The phone never applies a profile mid-steer: it waits until throttle and brake a
 ### 2.6 HEARTBEAT
 `u32 uptimeMs`, `u16 rxRate` (packets/s the sender currently receives), `u16 lossPermille`, and from phones `u16 pingMs` (0xFFFF = unknown; receivers must accept heartbeats without it). Feeds the diagnostics screens. Connection health: **connected** if loss < 2 % and ping < 80 ms; **unstable** if either is exceeded or a heartbeat is missed; **disconnected** after 3 missed heartbeats or the input failsafe firing.
 
-### 2.7 Screenshots (2.1, capability bit5)
+### 2.7 Screenshots (capability bit5)
 The phone sends SHOT_REQUEST `u8 id`. The PC captures the primary monitor (scaled to at most 1920 px wide), saves a JPEG in `Pictures\Virtual Steering`, and answers SHOT_INFO `u8 id, u8 ok, u32 size, u16 chunks, str fileName`, then SHOT_DATA `u8 id, u16 index, bytes` (1000-byte chunks, 4 per received INPUT packet so input and feedback keep flowing). When no chunk arrived for 0.4 s the phone sends SHOT_NEED `u8 id, u16 count, u16 index × count` with the missing chunks (UDP may drop some); `count = 0` means complete. The phone saves the same file name in `Pictures/Virtual Steering`. Either side gives up after about 20 s. Peers without bit5 never send or receive these messages.
 
 ## 3. Threading rules (PC)
@@ -203,3 +203,10 @@ JSON parsing on the PC: a small vendored single-header parser (e.g. nlohmann/jso
 - **Force feedback**: the PC mixes native rumble with RPM, ABS, kerb/surface, collision, off-road and gear-shift effects (per profile, `feedback` in the profile JSON) and sends the mixed level plus a pattern (steady / pulse / buzz) in FEEDBACK2. Wheel slip is defined but no adapter provides slip data yet.
 - **Phone**: Steering Lab (live tilt view, drift compensation, presets, response curves), on-screen layout editor (normalized positions per mode and profile, undo/redo, snap, fade, rotate, copy/paste JSON), full-screen dashboard (controls send neutral input while it is open), drawn icons instead of emoji.
 - **Studio**: Overview, Profiles (create/duplicate/import/export/restore/delete, auto/manual), Diagnostics (graphs, loss, latency, heartbeat), Game Integrations (per-game adapter status and setup steps), Dashboard preview, Force Feedback (per-effect tests and live meters), Settings (output, keys, start with Windows, firewall).
+
+### Shooter mode (capability bit6)
+INPUT `mode = 2`. Left stick = `steer` (move X) and `pitch` (move Y, + = forward); right stick X = `rudder`; right stick Y = the first
+int16 of the old `reserved` field (offset 20, + = look up); RT = `throttle` (fire), LT = `brake` (aim down sights). The PC ignores its
+invert-pitch and rudder options in this mode. PCs without bit6 read the packet like car mode: move, triggers, buttons and aim X still
+work, aim Y is dropped, and the phone tells the user to update. Phones without bit6 never send mode 2 and always leave offset 20 zero.
+A PC profile may carry mode 2 ("shooter"); phones without bit6 ignore it.

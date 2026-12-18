@@ -80,6 +80,19 @@ void Gamepad::update(const Packet& p, const Mapping& m) {
     if (!pad_) return;
     XUSB_REPORT r;
     XUSB_REPORT_INIT(&r);
+    if (p.mode == static_cast<uint8_t>(Mode::Shooter)) {
+        // Shooter: left stick moves, right stick aims, RT fires, LT aims down sights. Profile pitch/rudder options don't apply.
+        r.sThumbLX = stick(p.steer);
+        r.sThumbLY = stick(p.pitch);
+        r.sThumbRX = stick(p.rudder);
+        r.sThumbRY = stick(p.aimY);
+        r.bRightTrigger = trigger(p.throttle);
+        r.bLeftTrigger = trigger(p.brake);
+        for (auto& b : kButtons)
+            if (p.buttons & b.bit) r.wButtons |= b.xusb;
+        vigem_target_x360_update(C(client_), T(pad_), r);
+        return;
+    }
     r.sThumbLX = stick(p.steer);
     // Positive pitch = phone top tilted away (yoke pushed forward) = stick up = nose down, like a real plane.
     r.sThumbLY = stick(m.invertPitch ? -p.pitch : p.pitch);

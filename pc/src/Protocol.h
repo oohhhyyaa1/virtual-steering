@@ -11,7 +11,7 @@ constexpr int kPacketSize = 24;
 constexpr uint16_t kDataPort = 28777;
 constexpr uint16_t kDiscoveryPort = 28778;
 
-enum class Mode : uint8_t { Car = 0, Plane = 1 };
+enum class Mode : uint8_t { Car = 0, Plane = 1, Shooter = 2 };
 
 #pragma pack(push, 1)
 struct Packet {
@@ -25,7 +25,8 @@ struct Packet {
     uint16_t throttle;
     uint16_t brake;
     uint32_t buttons;
-    uint32_t reserved;
+    int16_t aimY;      // shooter: aim up/down (right stick Y). Older phones send 0 here (was reserved).
+    uint16_t reserved;
 };
 #pragma pack(pop)
 static_assert(sizeof(Packet) == kPacketSize, "packet must be 24 bytes");

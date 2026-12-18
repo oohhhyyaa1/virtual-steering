@@ -25,8 +25,9 @@ object V2 {
     const val CAP_PROFILE = 1 shl 2
     const val CAP_HEARTBEAT = 1 shl 4
     const val CAP_SCREENSHOT = 1 shl 5
-    const val PHONE_CAPS = CAP_FEEDBACK2 or CAP_TELEMETRY or CAP_PROFILE or CAP_HEARTBEAT or CAP_SCREENSHOT
-    const val APP_VERSION = "2.2.0"
+    const val CAP_SHOOTER = 1 shl 6
+    const val PHONE_CAPS = CAP_FEEDBACK2 or CAP_TELEMETRY or CAP_PROFILE or CAP_HEARTBEAT or CAP_SCREENSHOT or CAP_SHOOTER
+    const val APP_VERSION = "1.3.0"
     const val MAX_PAYLOAD = 1024
 
     fun crc16(d: ByteArray, off: Int, len: Int): Int {
@@ -111,6 +112,8 @@ class V2Session(private val state: ControlState, private val ping: () -> Float =
     fun liveTelemetry(): Telemetry? = telemetry?.takeIf { System.nanoTime() - telemetryAt < 1_000_000_000L }
     val outbox = ConcurrentLinkedQueue<ByteArray>()
     @Volatile var negotiated = false; private set
+    /** The PC maps shooter aim up/down (right stick Y). Older PCs still get move, fire, buttons and aim left/right. */
+    fun shooterAim() = negotiated && caps and V2.CAP_SHOOTER != 0
     @Volatile var pcVersion = ""; private set
     @Volatile var caps = 0; private set
     @Volatile var profileName = "General"; private set

@@ -28,6 +28,8 @@ data class Preset(
     val buttons: List<PresetButton>,
     val tips: String,
     val builtIn: Boolean = false,
+    val aimSens: Float = 1f,      // shooter only
+    val aimBoost: Float = 0.12f,  // shooter only
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("schemaVersion", 1); put("id", id); put("name", name); put("subtitle", subtitle); put("mode", mode)
@@ -35,6 +37,7 @@ data class Preset(
         put("deadzone", deadzone.toDouble()); put("expo", expo.toDouble()); put("curveType", curveType)
         put("smoothing", smoothing.toDouble()); put("driftComp", driftComp); put("invertPitch", invertPitch)
         put("rumbleStrength", rumbleStrength.toDouble()); put("tips", tips)
+        put("aimSens", aimSens.toDouble()); put("aimBoost", aimBoost.toDouble())
         put("buttons", JSONArray().apply {
             for (b in buttons) put(JSONObject().put("id", b.id).put("shown", b.shown).put("label", b.label).put("bit", b.bit))
         })
@@ -42,6 +45,8 @@ data class Preset(
 
     fun summary(): String {
         val curve = listOf("soft center", "linear", "aggressive")[curveType.coerceIn(0, 2)]
+        if (mode == Protocol.MODE_SHOOTER)
+            return "Aim speed ${(aimSens * 100).toInt()}% · aim boost ${(aimBoost * 100).toInt()}% · move dead zone ${(deadzone * 100).toInt()}%"
         return if (mode == Protocol.MODE_PLANE)
             "Yoke ±${tiltRange.toInt()}° · pitch ±${pitchRange.toInt()}° · dead zone ${(deadzone * 100).toInt()}% · $curve"
         else "Tilt ±${tiltRange.toInt()}° · touch ±${touchRange.toInt()}° · dead zone ${(deadzone * 100).toInt()}% · $curve"
@@ -56,14 +61,15 @@ data class Preset(
                     bs += PresetButton(b.getString("id"), b.optBoolean("shown", true), b.optString("label", ""), b.optInt("bit", 0))
                 }
             }
-            val mode = o.optInt("mode", Protocol.MODE_CAR).coerceIn(0, 1)
+            val mode = o.optInt("mode", Protocol.MODE_CAR).coerceIn(0, 2)
             return Preset(
                 o.getString("id"), o.optString("name", "Preset"), o.optString("subtitle", ""), mode,
                 o.optDouble("tiltRange", 90.0).toFloat().coerceIn(15f, 180f), o.optDouble("touchRange", 270.0).toFloat().coerceIn(90f, 540f),
                 o.optDouble("pitchRange", 30.0).toFloat().coerceIn(10f, 60f), o.optDouble("deadzone", 0.03).toFloat().coerceIn(0f, 0.2f),
                 o.optDouble("expo", 0.2).toFloat().coerceIn(0f, 1f), o.optInt("curveType", 0).coerceIn(0, 2),
                 o.optDouble("smoothing", 0.35).toFloat().coerceIn(0f, 1f), o.optBoolean("driftComp", true), o.optBoolean("invertPitch", false),
-                o.optDouble("rumbleStrength", 1.0).toFloat().coerceIn(0.2f, 1.5f), bs, o.optString("tips", ""), builtIn)
+                o.optDouble("rumbleStrength", 1.0).toFloat().coerceIn(0.2f, 1.5f), bs, o.optString("tips", ""), builtIn,
+                o.optDouble("aimSens", 1.0).toFloat().coerceIn(0.3f, 3f), o.optDouble("aimBoost", 0.12).toFloat().coerceIn(0f, 0.3f))
         }
     }
 }
@@ -72,6 +78,25 @@ object Presets {
     private fun b(id: String, label: String, bit: Int, shown: Boolean = true) = PresetButton(id, shown, label, bit)
     private const val P = Protocol.MODE_PLANE
     private const val C = Protocol.MODE_CAR
+    private const val S = Protocol.MODE_SHOOTER
+
+    /** Shooter preset: listed buttons as given, every other shooter action hidden. */
+    private fun gun(vararg shown: PresetButton): List<PresetButton> {
+        val ids = shown.map { it.id }.toSet()
+        return shown.toList() + Layouts.shooter.filter { it.id !in ids }.map { PresetButton(it.id, false, "", it.bit) }
+    }
+    private fun shooterPreset(id: String, name: String, sub: String, sens: Float, buttons: List<PresetButton>, tips: String) =
+        Preset(id, name, sub, S, 30f, 270f, 30f, 0.08f, 0.25f, 0, 0.35f, true, false, 1.0f, buttons, tips, aimSens = sens)
+    // The standard shooter layout most console shooters start from.
+    private fun jump(bit: Int = Protocol.A) = b("jump", "JUMP", bit)
+    private fun crouch(bit: Int = Protocol.B, label: String = "CROUCH") = b("crouch", label, bit)
+    private fun reload(bit: Int = Protocol.X) = b("reload", "RELOAD", bit)
+    private fun run(bit: Int = Protocol.L_THUMB) = b("run", "RUN", bit)
+    private val map = b("map", "MAP", Protocol.BACK)
+    private val pause = b("pause", "PAUSE", Protocol.START)
+    private const val CONTROLLER_TIP = "On the PC, the game must accept a controller (it sees an Xbox controller). " +
+        "Swipe the right side or drag FIRE to aim; push the move stick far up to keep running. " +
+        "If the camera won't turn on slow swipes, raise Aim boost; if it drifts, lower it."
 
     // Buttons every car preset hides unless it uses them.
     private val carIds = listOf("gear_down", "gear_up", "handbrake", "look_back", "horn", "camera", "nitro", "reset", "lights",
@@ -151,6 +176,36 @@ object Presets {
             "Default MSFS gamepad preset: left stick pitch/roll, bumpers flaps, X wheel brakes, but rudder on the triggers.\n" +
             "In Controls, duplicate the Xbox preset, then bind RT to throttle, LT to wheel brakes and the right stick X to rudder " +
             "(the phone sends throttle on RT, brakes on LT, rudder on the right stick). Change sensitivity in small steps (about 5%)."),
+        shooterPreset("default_shooter", "Default (shooter)", "Standard shooter controls", 1.0f,
+            Layouts.shooter.map { PresetButton(it.id, it.shownByDefault, "", it.bit) },
+            "The standard layout most shooters use: jump, crouch, reload, run, switch gun, grenade, melee. $CONTROLLER_TIP"),
+        shooterPreset("cod", "Call of Duty", "Modern Warfare · Warzone · Black Ops", 1.1f,
+            gun(jump(), crouch(label = "CROUCH/SLIDE"), reload(), run(), b("switch", "SWITCH GUN", Protocol.Y),
+                b("grenade", "LETHAL", Protocol.RB), b("ability", "TACTICAL", Protocol.LB), b("melee", "MELEE", Protocol.R_THUMB),
+                b("ping", "PING", Protocol.D_UP, false), map, pause),
+            "Matches the Default button layout in Settings > Controller. Hold CROUCH to go prone. $CONTROLLER_TIP"),
+        shooterPreset("apex", "Apex Legends", "Battle royale · abilities", 1.0f,
+            gun(jump(), crouch(), reload(), run(), b("switch", "SWITCH GUN", Protocol.Y), b("ability", "TACTICAL", Protocol.LB),
+                b("ultimate", "ULTIMATE", Protocol.LB or Protocol.RB), b("ping", "PING", Protocol.RB), b("item", "GRENADE", Protocol.D_RIGHT),
+                b("heal", "HEAL", Protocol.D_UP), b("melee", "MELEE", Protocol.R_THUMB), map, pause),
+            "Matches Apex's Default button layout: tactical LB, ultimate LB+RB, ping RB, grenade D-pad right, heal D-pad up. $CONTROLLER_TIP"),
+        shooterPreset("fortnite", "Fortnite", "Zero Build / combat", 1.0f,
+            gun(jump(), crouch(Protocol.R_THUMB), reload(), run(), b("switch", "NEXT GUN", Protocol.RB), b("ability", "PREV GUN", Protocol.LB),
+                b("grenade", "BUILD/EDIT", Protocol.B, false), b("emote", "EMOTE", Protocol.D_DOWN, false), map, pause),
+            "Fortnite has several controller layouts and they changed over time. In Settings > Controller pick a combat layout; " +
+            "if a button does something else, rename it here. $CONTROLLER_TIP"),
+        shooterPreset("halo", "Halo Infinite", "Arena · campaign", 1.0f,
+            gun(jump(), crouch(label = "CROUCH/SLIDE"), reload(), run(), b("switch", "SWITCH GUN", Protocol.Y),
+                b("grenade", "GRENADE", Protocol.LB), b("ability", "EQUIPMENT", Protocol.RB), b("melee", "MELEE", Protocol.R_THUMB), map, pause),
+            "Matches Halo Infinite's Default layout (not Legacy): grenade LB, equipment RB, melee right stick. $CONTROLLER_TIP"),
+        shooterPreset("battlefield", "Battlefield", "Battlefield 6 · 2042", 1.0f,
+            gun(jump(), crouch(label = "CROUCH/PRONE"), reload(), run(), b("switch", "SWITCH GUN", Protocol.Y),
+                b("grenade", "GRENADE", Protocol.RB), b("ability", "PRONE", Protocol.LB, false), b("melee", "MELEE", Protocol.R_THUMB), map, pause),
+            "Crouch toggles on CROUCH; hold it to go prone. Battlefield has several controller presets: check Settings > Controller. $CONTROLLER_TIP"),
+        shooterPreset("overwatch", "Overwatch 2", "Hero shooter · abilities", 0.9f,
+            gun(jump(), crouch(), reload(), b("ability", "ABILITY 1", Protocol.LB), b("grenade", "ABILITY 2", Protocol.RB),
+                b("switch", "ULTIMATE", Protocol.Y), b("melee", "MELEE", Protocol.R_THUMB), b("run", "RUN", Protocol.L_THUMB, false), pause),
+            "Abilities on LB / RB and ultimate on Y. Overwatch has no sprint, so RUN is hidden. $CONTROLLER_TIP"),
     ).map { it.copy(builtIn = true) }
 
     // ---------- storage ----------
@@ -220,6 +275,7 @@ object Presets {
         s.driftComp = p.driftComp
         s.invertPitch = p.invertPitch
         s.rumbleStrength = p.rumbleStrength
+        if (p.mode == Protocol.MODE_SHOOTER) { s.aimSens = p.aimSens; s.aimBoost = p.aimBoost }
         for (def in Layouts.buttons(p.mode)) {
             val pb = p.buttons.firstOrNull { it.id == def.id } ?: continue
             s.setButtonShown(def, pb.shown)
@@ -234,5 +290,6 @@ object Presets {
     fun capture(s: Settings, id: String, name: String, subtitle: String = "My setup", tips: String = ""): Preset = Preset(
         id, name, subtitle, s.mode, s.rangeFor(false), s.rangeFor(true), s.pitchRange, s.deadzone, s.expo, s.curveType, s.smoothing,
         s.driftComp, s.invertPitch, s.rumbleStrength,
-        Layouts.buttons(s.mode).map { PresetButton(it.id, s.buttonShown(it), s.buttonLabel(it), s.buttonBit(it)) }, tips)
+        Layouts.buttons(s.mode).map { PresetButton(it.id, s.buttonShown(it), s.buttonLabel(it), s.buttonBit(it)) }, tips,
+        aimSens = s.aimSens, aimBoost = s.aimBoost)
 }

@@ -12,6 +12,8 @@ object Protocol {
 
     const val MODE_CAR = 0
     const val MODE_PLANE = 1
+    /** Shooter: move stick, swipe aim, fire. Old PCs read it like car mode (aim up/down needs PC 1.3). */
+    const val MODE_SHOOTER = 2
 
     // Button bits (Xbox 360 layout)
     const val A = 1 shl 0
@@ -35,7 +37,8 @@ class ControlState {
     @Volatile var mode = Protocol.MODE_CAR
     @Volatile var steer = 0f     // -1..1, + = right
     @Volatile var pitch = 0f     // -1..1, + = top tilted away (push forward)
-    @Volatile var rudder = 0f    // -1..1
+    @Volatile var rudder = 0f    // -1..1 (shooter: aim left/right)
+    @Volatile var aimY = 0f      // -1..1, shooter only: aim up/down (right stick Y, + = up)
     @Volatile var throttle = 0f  // 0..1
     @Volatile var brake = 0f     // 0..1
     @Volatile var buttons = 0
@@ -64,7 +67,8 @@ class PacketEncoder {
         buf.putShort(pedal(s.throttle))
         buf.putShort(pedal(s.brake))
         buf.putInt(s.buttons)
-        buf.putInt(0)
+        buf.putShort(axis(s.aimY))     // was reserved: old PCs ignore it
+        buf.putShort(0)
         return buf.array().copyOf()
     }
 }

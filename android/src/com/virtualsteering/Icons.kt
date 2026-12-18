@@ -43,6 +43,12 @@ class IconView(context: Context, private val name: String, var color: Int = Ui.A
                 c.drawLine(20.6f, 10.5f, 14.5f, 11.4f, p)
                 c.drawLine(12f, 14.6f, 12f, 21f, p)
             }
+            "shooter" -> {                     // crosshair
+                c.drawCircle(12f, 12f, 7.5f, p)
+                c.drawLine(12f, 2f, 12f, 7f, p); c.drawLine(12f, 17f, 12f, 22f, p)
+                c.drawLine(2f, 12f, 7f, 12f, p); c.drawLine(17f, 12f, 22f, 12f, p)
+                fill(); c.drawCircle(12f, 12f, 1.6f, p)
+            }
             "plane" -> {                       // yoke
                 path.reset()
                 path.moveTo(4f, 6f); path.lineTo(4f, 12f); path.quadTo(4f, 14f, 6f, 14f); path.lineTo(18f, 14f)

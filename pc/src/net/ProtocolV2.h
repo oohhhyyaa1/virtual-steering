@@ -24,10 +24,10 @@ enum Type : uint8_t {
 
 enum Cap : uint32_t {
     CapFeedback2 = 1u << 0, CapTelemetry = 1u << 1, CapProfile = 1u << 2,
-    CapSettings = 1u << 3, CapHeartbeat = 1u << 4, CapScreenshot = 1u << 5,
+    CapSettings = 1u << 3, CapHeartbeat = 1u << 4, CapScreenshot = 1u << 5, CapShooter = 1u << 6,
 };
 // What this PC build implements.
-constexpr uint32_t kPcCaps = CapFeedback2 | CapTelemetry | CapProfile | CapHeartbeat | CapScreenshot;
+constexpr uint32_t kPcCaps = CapFeedback2 | CapTelemetry | CapProfile | CapHeartbeat | CapScreenshot | CapShooter;
 constexpr size_t kShotChunk = 1000;
 
 inline uint16_t crc16(const uint8_t* d, size_t n) {

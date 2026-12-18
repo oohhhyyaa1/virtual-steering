@@ -1,34 +1,44 @@
 <p align="center"><img src="assets/logo.png" width="120" alt="Virtual Steering logo"></p>
 
-<h1 align="center">Virtual Steering 2.2</h1>
+<h1 align="center">Virtual Steering 1.3</h1>
 
 <p align="center"><i>Your phone. Your wheel. Your simulator.</i></p>
 
-<p align="center">Turn your Android phone into a <b>steering wheel</b>, <b>flight yoke</b>, pedals and throttle for any PC game.<br>
+<p align="center">Turn your Android phone into a <b>steering wheel</b>, <b>flight yoke</b> or <b>shooter controller</b> for any PC game.<br>
 The PC sees a normal <b>Xbox 360 controller</b> (or keyboard keys), so it works with any game that supports either.</p>
 
 <p align="center">
   <img src="assets/screenshots/phone-car.png" width="49%" alt="Car mode">
   <img src="assets/screenshots/phone-plane.png" width="49%" alt="Plane mode">
 </p>
+<p align="center"><img src="assets/screenshots/phone-shooter.png" width="70%" alt="Shooter mode"></p>
 
 ```
 Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.exe (C++) ──► virtual Xbox 360 pad / keyboard ──► game
                    ◄── force feedback · game telemetry · profile ──
 ```
 
-## New in 2.2
+## New in 1.3: Shooter mode
+- **Shooter mode** (pick it on the main screen): a move stick on the left, swipe anywhere on the right to aim (faster swipe = faster turn, finger still = camera stops), a big **FIRE** button you can also drag to aim, **AIM** (tap to aim down sights, tap again to stop), **JUMP**, **CROUCH**, **RELOAD**, **RUN**, plus SWITCH GUN, GRENADE, ABILITY, MELEE, MAP and PAUSE. Push the move stick far up to **lock running**.
+- **Shooter presets**: Call of Duty, Apex Legends, Fortnite, Halo Infinite, Battlefield and Overwatch 2 rename and re-map the buttons to each game's default controls. The Presets menu now shows only the games for the mode you picked (car = driving, plane = flying, shooter = shooting).
+- **Aim settings**: aim speed, aim boost (gets slow aim past the game's own dead zone), aim acceleration, invert look, hold or toggle AIM, second FIRE button.
+- The PC Studio has Shooter profiles for these games plus PUBG and Destiny 2: when the game starts, the phone switches to Shooter mode by itself.
+- **Works across versions**: an older PC app still gets move, fire, buttons and aim left/right (the phone says to update for aim up/down); an older phone app works with the new PC app exactly as before.
+- Valorant and Counter-Strike 2 don't accept controllers on PC, so they can't be played this way.
+
+## Earlier updates
+### Look, screenshots and tilt
 - **New look** on PC and phone: dark dashboard design with cards, ring gauges, switches and slim sliders. The Studio is now sharp on high-DPI screens (125%, 150%).
 - **SHOT button**: takes a screenshot of the PC screen from the phone and saves it on **both** devices (`Pictures\Virtual Steering`). Works over USB, Wi-Fi and Bluetooth; it never sends a controller button to the game.
 - **More precise tilt**: drift correction no longer pulls a held gentle turn back to center, quicker response on fast turns, highest sensor rate.
 - The phone app opens on its menu (Reconnect is one tap); auto-reconnect still covers dropped links.
 
-## New in 2.1
+### Setup and presets
 - **Beginner-friendly setup**: a "Get started" guide in the Studio and a welcome screen on the phone; "Find my PC" connects in one tap when there is one PC on the network.
 - **Presets** for popular games, your own presets, per-button Xbox mapping, pedal tuning, speed-sensitive steering, cockpit mode.
 - **ETS2 / ATS telemetry** through a game plugin (Studio > Game Integrations > Install plugin; not yet tested in the games).
 
-## New in 2.0
+### Profiles, telemetry and Studio
 - **Game profiles**: General plus Assetto Corsa, BeamNG.drive, ETS2, ATS, Forza Horizon, MSFS and Slow Roads. The PC detects the running game and switches profile automatically (or pick one by hand). Phone steering, layout and force feedback follow the profile.
 - **Live dashboard** on the phone: speed, RPM with shift lights, gear, fuel, temperatures, tyres, lap times, position. Only values the game really reports are shown.
 - **Game telemetry**: Assetto Corsa (shared memory), BeamNG.drive / LFS (OutGauge), Forza (Data Out). Setup steps are in Studio > Game Integrations.

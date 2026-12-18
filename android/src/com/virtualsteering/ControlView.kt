@@ -34,12 +34,13 @@ class ControlView(
     private val onShot: () -> Unit = {},
 ) : View(context) {
 
-    enum class Kind { GAS, BRAKE, THROTTLE, RUDDER, BUTTON, CENTER, SETTINGS, DASH, SHOT, EXIT, WHEEL }
+    enum class Kind { GAS, BRAKE, THROTTLE, RUDDER, BUTTON, CENTER, SETTINGS, DASH, SHOT, EXIT, WHEEL, MOVE, AIM, FIRE, ADS }
 
     class Ctl(val kind: Kind, val label: String, val bit: Int = 0, val id: String = kind.name.lowercase()) {
         val rect = RectF()
         var opacity = 1f
         var rotation = 0f             // degrees, buttons only
+        var round = false             // shooter: drawn as a circle
         @Volatile var value = 0f      // pedals / sliders
         @Volatile var pressed = false
         var bg: Shader? = null        // cached gradients, rebuilt on layout
@@ -48,6 +49,23 @@ class ControlView(
 
     private val dp = resources.displayMetrics.density
     private val plane get() = state.mode == Protocol.MODE_PLANE
+    private val shooter get() = state.mode == Protocol.MODE_SHOOTER
+
+    // Shooter: floating move stick (left), swipe-to-aim (right side and the FIRE button), sprint lock.
+    private val moveOrigin = FloatArray(2)
+    private val moveHome = FloatArray(2)
+    @Volatile private var moveX = 0f
+    @Volatile private var moveY = 0f
+    @Volatile private var runLock = false
+    @Volatile private var adsOn = false
+    private val aimLast = HashMap<Int, FloatArray>()
+    private val aimTime = HashMap<Int, Long>()   // pointer -> last move event time (ms)
+    private val aimLock = Any()
+    // Finger speed (px/s), measured from touch event timestamps so it doesn't depend on when packets go out.
+    private var fingerVX = 0f; private var fingerVY = 0f
+    @Volatile private var lastAimMove = 0L
+    private var aimVX = 0f; private var aimVY = 0f
+    private fun stickR() = 56 * dp
     @Volatile private var controls = listOf<Ctl>()
     private val byPointer = HashMap<Int, Ctl>()
     private val dragStart = HashMap<Int, Pair<Float, Float>>()  // pointer -> (start y, start value) for the throttle lever
@@ -91,7 +109,8 @@ class ControlView(
         val swap = settings.swapSides
 
         // Top row: the user's buttons
-        val buttons = settings.visibleButtons().map { (def, label) -> Ctl(Kind.BUTTON, label, settings.buttonBit(def), "btn." + def.id) }
+        val visible = settings.visibleButtons()
+        val buttons = visible.filter { !shooter || it.first.slot == 0 }.map { (def, label) -> Ctl(Kind.BUTTON, label, settings.buttonBit(def), "btn." + def.id) }
         if (buttons.isNotEmpty()) {
             val bw = (w - 2 * m - gap * (buttons.size - 1)) / buttons.size
             buttons.forEachIndexed { i, b -> val l = m + i * (bw + gap); b.rect.set(l, m, l + bw, m + btnH) }
@@ -116,7 +135,9 @@ class ControlView(
         val sideTop = uy + uh + 12 * dp
         val left = RectF(m, sideTop, m + pedalW, h - m)
         val right = RectF(w - m - pedalW, sideTop, w - m, h - m)
-        if (plane) {
+        if (shooter) {
+            buildShooter(list, visible.filter { it.first.slot != 0 }, w, h, sideTop, m)
+        } else if (plane) {
             val (throttleR, brakeR) = if (swap) right to left else left to right
             list += Ctl(Kind.THROTTLE, "THROTTLE").apply { rect.set(throttleR) }
             list += Ctl(Kind.BRAKE, "BRAKES").apply { rect.set(brakeR) }
@@ -179,7 +200,7 @@ class ControlView(
         dots = BitmapShader(dotTile(), Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
 
         // Touch steering: the whole free center area is the wheel / stick. Added last so other controls win.
-        if (settings.touchSteering) list += Ctl(Kind.WHEEL, "").apply { rect.set(center) }
+        if (settings.touchSteering && !shooter) list += Ctl(Kind.WHEEL, "").apply { rect.set(center) }
         else { touchSteer = 0f; touchPitch = 0f }
 
         // Keep the throttle position across relayouts
@@ -187,6 +208,41 @@ class ControlView(
             list.firstOrNull { it.kind == Kind.THROTTLE }?.value = old.value
         }
         controls = list
+    }
+
+    /** Shooter: FIRE cluster bottom-right, move stick bottom-left, the rest of the right side is the aim pad. */
+    private fun buildShooter(list: ArrayList<Ctl>, extra: List<Pair<ButtonDef, String>>, w: Int, h: Int, top: Float, m: Float) {
+        val bottom = h - m
+        val avail = bottom - top
+        val fr = min(58 * dp, avail * 0.26f)
+        val br = fr * 0.6f
+        val fx = w - m - fr - 6 * dp; val fy = bottom - fr - 4 * dp
+        fun circle(c: Ctl, x: Float, y: Float, r: Float) = c.apply { rect.set(x - r, y - r, x + r, y + r); round = true }
+        list += circle(Ctl(Kind.FIRE, "FIRE", id = "fire"), fx, fy, fr)
+        val ar = br * 1.1f
+        val ax = fx - fr - ar - 10 * dp; val ay = fy + fr * 0.25f
+        list += circle(Ctl(Kind.ADS, "AIM", id = "ads"), ax, ay, ar)
+        val spots = listOf(
+            floatArrayOf(fx, fy - fr - br - 12 * dp),                    // above FIRE
+            floatArrayOf(ax - ar - br - 10 * dp, ay + br * 0.3f),       // left of AIM
+            floatArrayOf(fx - fr - br * 0.6f, fy - fr - br * 0.2f),     // between
+        )
+        val split = w * 0.42f
+        var spot = 0
+        for ((def, label) in extra) {
+            val c = Ctl(Kind.BUTTON, label, settings.buttonBit(def), "btn." + def.id)
+            if (def.slot == 1 && spot < spots.size) { circle(c, spots[spot][0], spots[spot][1], br); spot++ }
+            else if (def.slot == 2) c.rect.set(m, top + 8 * dp, m + 92 * dp, top + 52 * dp)
+            else continue
+            list += c
+        }
+        if (settings.leftFire) list += circle(Ctl(Kind.FIRE, "FIRE", id = "fire_left"), split - 56 * dp, top + 48 * dp, 40 * dp)
+        moveHome[0] = m + (split - m) * 0.45f; moveHome[1] = top + avail * 0.64f
+        moveOrigin[0] = moveHome[0]; moveOrigin[1] = moveHome[1]
+        center.set(split, top, w - m, bottom)
+        // zones last, so every button on top of them wins the touch
+        list += Ctl(Kind.MOVE, "", id = "move").apply { rect.set(m, top, split, bottom) }
+        list += Ctl(Kind.AIM, "", id = "aim").apply { rect.set(split, top, w - m, bottom) }
     }
 
     // ---------- layout editor ----------
@@ -367,9 +423,11 @@ class ControlView(
     // ---------- output (called ~120x/s from the sender thread) ----------
     fun updateState() {
         if (editing) {
-            state.steer = 0f; state.pitch = 0f; state.rudder = 0f; state.throttle = 0f; state.brake = 0f; state.buttons = 0
+            state.steer = 0f; state.pitch = 0f; state.rudder = 0f; state.throttle = 0f; state.brake = 0f; state.buttons = 0; state.aimY = 0f
             return
         }
+        if (shooter) { updateShooter(); return }
+        state.aimY = 0f
         // Speed-sensitive steering: same wheel angle steers less at speed (only with real game speed data).
         val speed = if (plane) null else speedMps()
         val speedFactor = if (speed != null && settings.speedSteer > 0f) 1f - settings.speedSteer * (speed / 40f).coerceIn(0f, 1f) else 1f
@@ -397,6 +455,65 @@ class ControlView(
         state.buttons = bits
     }
 
+    private fun updateShooter() {
+        val vx: Float; val vy: Float
+        synchronized(aimLock) {
+            // finger resting (no move event for 50 ms) = stop turning
+            if (System.nanoTime() - lastAimMove > 50_000_000L) { fingerVX = 0f; fingerVY = 0f }
+            vx = fingerVX; vy = fingerVY
+        }
+        // Swipe speed -> stick: a moving finger turns the camera, a still finger stops it (feels like mobile shooters).
+        val full = 1000f / settings.aimSens.coerceAtLeast(0.1f)
+        // Curve the swipe as one vector, so slow diagonal aim keeps its direction.
+        val nx = vx / dp / full; val ny = -vy / dp / full
+        val mag = kotlin.math.hypot(nx, ny)
+        val out = aimCurve(mag)
+        val tx = if (mag > 0f) nx / mag * out else 0f
+        val ty = if (mag > 0f) ny / mag * out else 0f
+        aimVX += 0.7f * (tx - aimVX); aimVY += 0.7f * (ty - aimVY)
+        if (kotlin.math.abs(aimVX) < 0.01f) aimVX = 0f
+        if (kotlin.math.abs(aimVY) < 0.01f) aimVY = 0f
+        state.rudder = aimVX
+        state.aimY = if (settings.invertPitch) -aimVY else aimVY
+        state.pitch = moveY
+        state.steer = moveX
+        var bits = 0; var fire = false
+        for (c in controls) when (c.kind) {
+            Kind.FIRE -> if (c.pressed) fire = true
+            Kind.BUTTON -> if (c.pressed) bits = bits or c.bit
+            else -> {}
+        }
+        if (runLock) Layouts.shooter.firstOrNull { it.id == "run" }?.let { bits = bits or settings.buttonBit(it) }
+        state.throttle = if (fire) 1f else 0f
+        state.brake = if (adsOn) 1f else 0f
+        state.buttons = bits
+    }
+
+    /** Gentle acceleration (expo) plus a floor so slow aim gets past the game's own dead zone. */
+    private fun aimCurve(v: Float): Float {
+        val a = kotlin.math.abs(v).coerceAtMost(1f)
+        if (a < 0.008f) return 0f
+        val e = settings.expo
+        val y = (1 - e) * a + e * a * a
+        val boost = settings.aimBoost
+        return kotlin.math.sign(v) * (boost + (1 - boost) * y).coerceAtMost(1f)
+    }
+
+    private fun trackMove(x: Float, y: Float) {
+        val r = stickR()
+        val dx = x - moveOrigin[0]; val dy = y - moveOrigin[1]
+        val len = kotlin.math.hypot(dx, dy)
+        // Sprint lock: push the stick well past the top of its ring.
+        if (dy < -r * 1.7f && kotlin.math.abs(dx) < r * 1.1f) {
+            if (!runLock) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            runLock = true
+        } else if (runLock && dy > -r * 1.3f) runLock = false
+        val k = if (len > r) r / len else 1f
+        var nx = dx * k / r; var ny = -dy * k / r
+        if (kotlin.math.hypot(nx, ny) < settings.deadzone) { nx = 0f; ny = 0f }
+        moveX = nx; moveY = ny
+    }
+
     // ---------- touch ----------
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -412,6 +529,15 @@ class ControlView(
                 if (c.kind == Kind.BUTTON || c.kind == Kind.CENTER) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 if (c.kind == Kind.CENTER) { tilt.center(); touchSteer = 0f; touchPitch = 0f }
                 if (c.kind == Kind.WHEEL) wheelLast[id] = floatArrayOf(e.getX(i), e.getY(i), angleOf(e.getX(i), e.getY(i)))
+                if (c.kind == Kind.AIM || c.kind == Kind.FIRE) { aimLast[id] = floatArrayOf(e.getX(i), e.getY(i)); aimTime[id] = e.eventTime }
+                if (c.kind == Kind.FIRE) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                if (c.kind == Kind.ADS) { adsOn = if (settings.adsToggle) !adsOn else true; performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
+                if (c.kind == Kind.MOVE) {
+                    runLock = false
+                    val r = stickR()
+                    moveOrigin[0] = e.getX(i).coerceIn(c.rect.left + r, c.rect.right - r)
+                    moveOrigin[1] = e.getY(i).coerceIn(c.rect.top + r, c.rect.bottom - r * 0.5f)
+                }
                 track(c, e, i, first = true)
             }
             MotionEvent.ACTION_MOVE -> for (i in 0 until e.pointerCount) {
@@ -445,6 +571,21 @@ class ControlView(
             Kind.RUDDER -> {
                 val travel = r.width() / 2f - r.height() * 0.24f - 8 * dp
                 c.value = ((e.getX(i) - r.centerX()) / travel).coerceIn(-1f, 1f)
+            }
+            Kind.MOVE -> trackMove(e.getX(i), e.getY(i))
+            Kind.AIM, Kind.FIRE -> {
+                val pid = e.getPointerId(i)
+                val l = aimLast[pid] ?: return
+                val x = e.getX(i); val y = e.getY(i); val t = e.eventTime
+                val dt = (t - (aimTime[pid] ?: t)) / 1000f
+                if (dt < 0.003f) return   // same frame: wait for the next event, keep the start point
+                val k = if (dt > 0.06f) 1f else 0.5f   // after a pause take the new speed as is, otherwise smooth
+                synchronized(aimLock) {
+                    fingerVX += k * ((x - l[0]) / dt - fingerVX)
+                    fingerVY += k * ((y - l[1]) / dt - fingerVY)
+                    lastAimMove = System.nanoTime()
+                }
+                l[0] = x; l[1] = y; aimTime[pid] = t
             }
             Kind.WHEEL -> {
                 val g = wheelLast[e.getPointerId(i)] ?: return
@@ -491,11 +632,14 @@ class ControlView(
     private fun release(pointerId: Int, fire: Boolean) {
         dragStart.remove(pointerId)
         wheelLast.remove(pointerId)
+        aimLast.remove(pointerId); aimTime.remove(pointerId)
         val c = byPointer.remove(pointerId) ?: return
         if (byPointer.values.any { it === c }) return  // another finger still on it
         c.pressed = false
         when (c.kind) {
             Kind.GAS, Kind.BRAKE, Kind.RUDDER -> c.value = 0f   // springs back
+            Kind.MOVE -> if (runLock) { moveX = 0f; moveY = 1f } else { moveX = 0f; moveY = 0f; moveOrigin[0] = moveHome[0]; moveOrigin[1] = moveHome[1] }
+            Kind.ADS -> if (!settings.adsToggle) adsOn = false
             Kind.SETTINGS -> if (fire) onSettings()
             Kind.EXIT -> if (fire) onExit()
             Kind.DASH -> if (fire) onDash()
@@ -518,9 +662,9 @@ class ControlView(
         fill.shader = centerGlow
         canvas.drawCircle(center.centerX(), center.centerY(), wheelRadius() * 1.6f, fill)
         fill.shader = null
-        if (!plane) drawRoad(canvas)
+        if (!plane && !shooter) drawRoad(canvas)
         springBack()
-        if (plane) drawYoke(canvas) else drawWheel(canvas)
+        if (shooter) drawShooterBack(canvas) else if (plane) drawYoke(canvas) else drawWheel(canvas)
         for (c in controls) {
             val layered = c.opacity < 0.99f
             if (layered) canvas.saveLayerAlpha(null, (c.opacity * 255).toInt()) else canvas.save()
@@ -529,7 +673,11 @@ class ControlView(
                 Kind.GAS, Kind.BRAKE -> drawPedal(canvas, c)
                 Kind.THROTTLE -> drawThrottle(canvas, c)
                 Kind.RUDDER -> drawRudder(canvas, c)
-                Kind.BUTTON -> drawButton(canvas, c)
+                Kind.BUTTON -> if (c.round) drawRound(canvas, c, c.pressed, Ui.ACCENT) else drawButton(canvas, c)
+                Kind.FIRE -> drawRound(canvas, c, c.pressed, Ui.BRAKE)
+                Kind.ADS -> drawRound(canvas, c, adsOn, Ui.TEAL)
+                Kind.MOVE -> drawMove(canvas, c)
+                Kind.AIM -> drawAimPad(canvas, c)
                 Kind.WHEEL -> drawTouchHint(canvas, c)
                 else -> drawUtility(canvas, c)
             }
@@ -648,6 +796,60 @@ class ControlView(
             drawGlow(cv, r, Ui.ACCENT, 1f)
         } else panel(cv, c)
         label(cv, c.label, r.centerX(), r.centerY() + 5 * dp, r.width() - 12 * dp, 15f)
+    }
+
+    /** Round shooter button: dark glass, lit ring and fill while pressed / on. */
+    private fun drawRound(cv: Canvas, c: Ctl, on: Boolean, color: Int) {
+        val r = c.rect; val cx = r.centerX(); val cy = r.centerY(); val rad0 = r.width() / 2
+        fill.shader = null
+        fill.color = if (on) color else Color.argb(200, 24, 28, 36)
+        if (on) fill.alpha = 150
+        cv.drawCircle(cx, cy, rad0, fill)
+        stroke.color = if (on) color else Color.argb(60, 255, 255, 255); stroke.strokeWidth = (if (on) 2.5f else 1.4f) * dp
+        if (on) stroke.setShadowLayer(12 * dp, 0f, 0f, color)
+        cv.drawCircle(cx, cy, rad0 - stroke.strokeWidth / 2, stroke)
+        stroke.clearShadowLayer()
+        if (c.kind == Kind.FIRE) {   // small crosshair above the label
+            stroke.color = if (on) Color.WHITE else color; stroke.strokeWidth = 2 * dp
+            val s = rad0 * 0.22f; val y0 = cy - rad0 * 0.22f
+            cv.drawCircle(cx, y0, s, stroke)
+            cv.drawLine(cx - s * 1.7f, y0, cx - s * 0.6f, y0, stroke); cv.drawLine(cx + s * 0.6f, y0, cx + s * 1.7f, y0, stroke)
+            label(cv, c.label, cx, cy + rad0 * 0.42f, rad0 * 1.6f, if (rad0 > 45 * dp) 15f else 12f)
+        } else label(cv, c.label, cx, cy + 4.5f * dp, rad0 * 1.7f, 12f)
+    }
+
+    /** Faint crosshair in the aim area. */
+    private fun drawShooterBack(cv: Canvas) {
+        val cx = center.centerX(); val cy = center.top + center.height() * 0.42f
+        stroke.color = Color.argb(34, 255, 255, 255); stroke.strokeWidth = 1.5f * dp
+        val s = 22 * dp
+        cv.drawCircle(cx, cy, s, stroke)
+        cv.drawLine(cx - s * 2, cy, cx - s * 1.3f, cy, stroke); cv.drawLine(cx + s * 1.3f, cy, cx + s * 2, cy, stroke)
+        cv.drawLine(cx, cy - s * 2, cx, cy - s * 1.3f, stroke); cv.drawLine(cx, cy + s * 1.3f, cx, cy + s * 2, stroke)
+    }
+
+    private fun drawMove(cv: Canvas, c: Ctl) {
+        val r = stickR(); val ox = moveOrigin[0]; val oy = moveOrigin[1]
+        val active = c.pressed || runLock
+        fill.shader = null
+        fill.color = Color.argb(if (active) 70 else 40, 255, 255, 255)
+        cv.drawCircle(ox, oy, r, fill)
+        stroke.color = Color.argb(if (active) 120 else 60, 255, 255, 255); stroke.strokeWidth = 1.5f * dp
+        cv.drawCircle(ox, oy, r, stroke)
+        // sprint-lock target above the ring
+        val ly = oy - r * 1.95f
+        fill.color = if (runLock) Ui.GAS else Color.argb(if (c.pressed) 70 else 30, 255, 255, 255)
+        cv.drawCircle(ox, ly, 16 * dp, fill)
+        label(cv, "LOCK", ox, ly + 4 * dp, 28 * dp, 9f, if (runLock) Color.BLACK else Ui.TEXT_DIM)
+        val kx = ox + moveX * r; val ky = oy - moveY * r
+        fill.color = if (active) Ui.ACCENT else Color.argb(150, 200, 210, 225)
+        cv.drawCircle(kx, ky, r * 0.42f, fill)
+        if (!c.pressed && !runLock) label(cv, "MOVE · push up to lock run", ox, oy + r + 22 * dp, c.rect.width(), 11f, Ui.TEXT_DIM, false)
+    }
+
+    private fun drawAimPad(cv: Canvas, c: Ctl) {
+        if (c.pressed) return
+        label(cv, "SWIPE HERE TO AIM", center.centerX(), c.rect.top + 18 * dp, c.rect.width() * 0.6f, 11f, Ui.TEXT_DIM, false)
     }
 
     private fun drawUtility(cv: Canvas, c: Ctl) {

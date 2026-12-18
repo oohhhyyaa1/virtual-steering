@@ -28,6 +28,15 @@ const std::vector<BuiltIn>& builtIns() {
         {"forza-horizon", "Forza Horizon", {"forzahorizon5.exe", "forzahorizon4.exe"}, 0, 5, "forza"},
         {"msfs", "Microsoft Flight Simulator", {"flightsimulator.exe", "flightsimulator2024.exe"}, 1, 6, "none"},
         {"slow-roads", "Slow Roads", {"slowroads.exe"}, 0, 7, "none"},
+        // Shooters: switch the phone to Shooter mode while the game runs (older phones ignore mode 2).
+        {"call-of-duty", "Call of Duty", {"cod.exe", "cod24-cod.exe", "modernwarfare.exe", "blackops6.exe"}, 2, 0, "none"},
+        {"fortnite", "Fortnite", {"fortniteclient-win64-shipping.exe"}, 2, 0, "none"},
+        {"apex-legends", "Apex Legends", {"r5apex.exe", "r5apex_dx12.exe"}, 2, 0, "none"},
+        {"halo-infinite", "Halo Infinite", {"haloinfinite.exe"}, 2, 0, "none"},
+        {"battlefield", "Battlefield", {"bf6.exe", "bf2042.exe"}, 2, 0, "none"},
+        {"overwatch", "Overwatch 2", {"overwatch.exe"}, 2, 0, "none"},
+        {"pubg", "PUBG: Battlegrounds", {"tslgame.exe"}, 2, 0, "none"},
+        {"destiny-2", "Destiny 2", {"destiny2.exe"}, 2, 0, "none"},
     };
     return b;
 }
@@ -59,7 +68,7 @@ Profile ProfileManager::fromJson(const json& j, const Profile& fb) {
         }
     }
     std::string mode = j.value("mode", std::string());
-    p.mode = mode == "car" ? 0 : mode == "plane" ? 1 : mode == "keep" ? 255 : fb.mode;
+    p.mode = mode == "car" ? 0 : mode == "plane" ? 1 : mode == "shooter" ? 2 : mode == "keep" ? 255 : fb.mode;
     if (auto o = j.find("output"); o != j.end() && o->is_object()) {
         std::string m = o->value("mode", std::string());
         p.outputMode = m == "keyboard" ? 1 : m == "both" ? 2 : m == "controller" ? 0 : fb.outputMode;
@@ -95,7 +104,7 @@ void ProfileManager::write(const Profile& p) {
     j["name"] = p.name;
     j["detect"]["exe"] = p.exes;
     j["detect"]["enabled"] = p.detect;
-    j["mode"] = p.mode == 0 ? "car" : p.mode == 1 ? "plane" : "keep";
+    j["mode"] = p.mode == 0 ? "car" : p.mode == 1 ? "plane" : p.mode == 2 ? "shooter" : "keep";
     j["output"]["mode"] = p.outputMode == 1 ? "keyboard" : p.outputMode == 2 ? "both" : "controller";
     j["output"]["invertPitch"] = p.invertPitch;
     j["output"]["rudderOnRightStick"] = p.rudderOnRightStick;

@@ -65,8 +65,8 @@ Negotiation: the phone sends HELLO right after connecting (and keeps sending v1 
 | u8 | nativeLarge | game rumble, heavy motor, 0..255 |
 | u8 | nativeSmall | game rumble, light motor, 0..255 |
 | u8 | mixed | final intensity after the effect mixer, 0..255 (phone vibrates at this) |
-| u8 | pattern | 0 steady, 1 pulse, 2 buzz (texture), 3 click |
-| u16 | durationMs | how long `mixed` holds before the phone decays to 0 (stale-safety, default 160) |
+| u8 | pattern | 0 steady, 1 pulses (ABS), 2 buzz (engine), 3 click (gear shift), 4 impact (crash), 5 rough (kerb / off-road). Unknown numbers play as steady. |
+| u16 | durationMs | reserved: the PC sends 160. The Android app does not use it; it plays each pattern's own waveform and stops when frames stop (300 ms without a frame cancels). |
 
 Sent right after an INPUT arrives (keeps ping accurate) but rate-capped at 100 Hz, versus v1's 25 Hz.
 
@@ -206,7 +206,7 @@ JSON parsing on the PC: a small vendored single-header parser (e.g. nlohmann/jso
 
 ## 8. Implemented in 2.0 (Phases 1–6)
 - **Telemetry adapters (PC)**: Assetto Corsa shared memory, OutGauge UDP 4444 (BeamNG.drive, LFS), Forza Data Out UDP 5300. ETS2/ATS (SCS SDK) and MSFS (SimConnect) are listed in Studio as "not supported yet": controller only.
-- **Force feedback**: the PC mixes native rumble with RPM, ABS, kerb/surface, collision, off-road and gear-shift effects (per profile, `feedback` in the profile JSON) and sends the mixed level plus a pattern (steady / pulse / buzz) in FEEDBACK2. Wheel slip is defined but no adapter provides slip data yet.
+- **Force feedback**: the PC mixes native rumble with RPM, ABS, kerb/surface, collision, off-road and gear-shift effects (per profile, `feedback` in the profile JSON) and sends the mixed level plus a pattern (steady / pulses / buzz / click / impact / rough; priority crash > ABS > shift > surface > engine) in FEEDBACK2. Wheel slip is defined but no adapter provides slip data yet.
 - **Phone**: Steering Lab (live tilt view, drift compensation, presets, response curves), on-screen layout editor (normalized positions per mode and profile, undo/redo, snap, fade, rotate, copy/paste JSON), full-screen dashboard (controls send neutral input while it is open), drawn icons instead of emoji.
 - **Studio**: Overview, Profiles (create/duplicate/import/export/restore/delete, auto/manual), Diagnostics (graphs, loss, latency, heartbeat), Game Integrations (per-game adapter status and setup steps), Dashboard preview, Force Feedback (per-effect tests and live meters), Settings (output, keys, start with Windows, firewall).
 

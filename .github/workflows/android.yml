@@ -46,6 +46,10 @@ jobs:
         run: |
           kotlinc android/src/com/virtualsteering/FlightMath.kt android/test/FlightMathTest.kt -include-runtime -nowarn -d flight.jar
           java -jar flight.jar
+      - name: Haptic planner
+        run: |
+          kotlinc android/src/com/virtualsteering/HapticPlan.kt android/test/HapticPlanTest.kt -include-runtime -nowarn -d haptic.jar
+          java -jar haptic.jar
       - uses: actions/upload-artifact@v4
         with:
           name: virtual-steering-apk-unsigned

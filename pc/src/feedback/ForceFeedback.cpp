@@ -77,8 +77,13 @@ uint8_t ForceFeedback::mix(uint8_t large, uint8_t small, const TelemetryFrame* t
     float out = std::clamp(std::max(native, effects) * cfg_.master, 0.f, 1.f);
     mixedOut_ = out;
 
-    if (e[FxAbs] > 0 || e[FxShift] > 0) pattern = 1;          // pulses
-    else if (e[FxRpm] > 0 || e[FxKerb] > 0) pattern = 2;      // buzz
+    // The loudest "story" wins, so the phone plays one clear envelope instead of a smear (priority: crash > ABS > shift >
+    // surface > engine). Phones that predate patterns 3..5 play any unknown pattern as a plain steady vibration.
+    if (e[FxCollision] > 0) pattern = kPatImpact;             // one short, hard hit
+    else if (e[FxAbs] > 0) pattern = kPatPulses;              // repeated sharp pulses
+    else if (e[FxShift] > 0) pattern = kPatClick;             // a brief click
+    else if (e[FxKerb] > 0 || e[FxOffroad] > 0) pattern = kPatRough;   // irregular rough buzz
+    else if (e[FxRpm] > 0) pattern = kPatBuzz;                // engine buzz that follows the strength
     return static_cast<uint8_t>(out * 255.f + 0.5f);
 }
 

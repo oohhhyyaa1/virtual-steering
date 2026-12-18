@@ -33,11 +33,14 @@ struct FfbConfig {
     }};
 };
 
+// FEEDBACK2 `pattern` byte: how the phone should play the intensity.
+enum HapticPattern : uint8_t { kPatSteady = 0, kPatPulses = 1, kPatBuzz = 2, kPatClick = 3, kPatImpact = 4, kPatRough = 5 };
+
 class ForceFeedback {
 public:
     void setConfig(const FfbConfig& c);
     FfbConfig config();
-    // Called by the network thread that is about to send feedback. pattern: 0 steady, 1 pulse, 2 buzz, 3 click.
+    // Called by the network thread that is about to send feedback. pattern: see HapticPattern.
     uint8_t mix(uint8_t nativeLarge, uint8_t nativeSmall, const TelemetryFrame* t, uint8_t& pattern);
     void test(int fx);                 // play one effect for ~0.6 s
     float level(int fx) const { return levels_[fx]; }   // last output per effect (0..1), for the Studio meters

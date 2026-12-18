@@ -280,6 +280,30 @@ int main() {
         std::printf("impact: rate independent, braking/cornering ignored\n");
     }
 
+    // Force feedback: each situation picks one clear pattern, crash first.
+    {
+        // Fresh mixer per case; the first frame sets the gear it will compare against, then a gear shift's 110 ms click window passes.
+        auto patternFor = [&](auto setup) {
+            vs::ForceFeedback ffb;
+            vs::TelemetryFrame t; t.sessionState = vs::SsDriving; t.valid = vs::TvRpm | vs::TvMaxRpm | vs::TvFlags | vs::TvSurface | vs::TvImpact | vs::TvGear;
+            t.maxRpm = 8000; t.rpm = 1000; t.gear = 2;
+            uint8_t pat = 99;
+            ffb.mix(0, 0, &t, pat);
+            std::this_thread::sleep_for(std::chrono::milliseconds(130));
+            setup(t);
+            ffb.mix(0, 0, &t, pat);
+            return pat;
+        };
+        CHECK(patternFor([](vs::TelemetryFrame& t) { t.rpm = 7800; }) == vs::kPatBuzz);
+        CHECK(patternFor([](vs::TelemetryFrame& t) { t.flags = vs::TfAbs; }) == vs::kPatPulses);
+        CHECK(patternFor([](vs::TelemetryFrame& t) { t.surfaceRumble = 0.8f; }) == vs::kPatRough);
+        CHECK(patternFor([](vs::TelemetryFrame& t) { t.flags = vs::TfOffTrack; t.speedMps = 20; }) == vs::kPatRough);
+        CHECK(patternFor([](vs::TelemetryFrame& t) { t.gear = 3; }) == vs::kPatClick);
+        CHECK(patternFor([](vs::TelemetryFrame& t) { t.gear = 3; t.flags = vs::TfAbs; t.impactG = 4.f; }) == vs::kPatImpact);
+        CHECK(patternFor([](vs::TelemetryFrame& t) { t.impactG = 0.2f; }) == vs::kPatSteady);   // small jolt: nothing
+        std::printf("force feedback: pattern priority ok\n");
+    }
+
     // Failsafe: buttons and gas go first, the wheel is held then eased to center, everything is neutral at the end.
     {
         using ms = std::chrono::milliseconds;

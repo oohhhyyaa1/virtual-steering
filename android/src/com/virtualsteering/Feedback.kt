@@ -23,8 +23,6 @@ class Feedback(context: Context, private val settings: Settings) {
         else @Suppress("DEPRECATION") (context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator)
     private val amplitudeControl = vibrator?.hasAmplitudeControl() == true
     private val gameAudio = android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_GAME).build()
-    private var vibAmp = 0
-    private var vibAt = 0L
 
     /** Sender thread: remember when each packet left, to time the echo. */
     fun onSent(seq: Int) { sentAt[seq and 0xFFFF] = System.nanoTime() }
@@ -90,38 +88,34 @@ class Feedback(context: Context, private val settings: Settings) {
         vibrate(amp.coerceIn(0, 255), pattern)
     }
 
-    /** Keeps a short vibration going while the game rumbles; re-issued ~every 100 ms so it feels continuous. */
     /** Test from the settings screen: one effect-like pulse at the current strength. */
     fun test(pattern: Int) {
         val amp = (200 * settings.rumbleStrength).toInt().coerceIn(1, 255)
-        vibAmp = 0; vibrate(amp, pattern)
+        planner = HapticPlan.Planner()   // a test always plays, whatever the last game frame was
+        vibrate(amp, pattern)
     }
 
-    private var vibPattern = 0
+    private var planner = HapticPlan.Planner()
 
-    /** pattern: 0 steady, 1 pulses (ABS, shifts), 2 buzz (RPM, kerbs). */
+    /** pattern: HapticPlan (0 steady, 1 pulses, 2 buzz, 3 click, 4 impact, 5 rough). The planner decides if and when to start. */
     private fun vibrate(amp: Int, pattern: Int = 0) {
         val v = vibrator ?: return
         rumble = amp
-        val now = System.nanoTime()
-        if (amp < 8) {
-            if (vibAmp != 0) { v.cancel(); vibAmp = 0 }
-            return
+        // A phone that can only buzz at full strength skips faint rumble instead of buzzing hard for it.
+        val level = if (!amplitudeControl && amp in 8..59) 0 else amp
+        when (val action = planner.next(level, pattern, System.nanoTime() / 1_000_000L)) {
+            is HapticPlan.Action.None -> {}
+            is HapticPlan.Action.Cancel -> v.cancel()
+            is HapticPlan.Action.Start -> {
+                val w = HapticPlan.wave(action.pattern)
+                val effect = if (amplitudeControl)
+                    VibrationEffect.createWaveform(w.timings, IntArray(w.share.size) { i -> if (w.share[i] <= 0f) 0 else (action.amp * w.share[i]).toInt().coerceIn(1, 255) }, -1)
+                else VibrationEffect.createWaveform(w.timings, -1)
+                // Tag it as game vibration: follows the media intensity setting, not touch feedback (which users often turn off).
+                @Suppress("DEPRECATION")
+                v.vibrate(effect, gameAudio)
+            }
         }
-        if (!amplitudeControl && amp < 60) return   // phone can only buzz at full strength: skip faint rumble
-        if (kotlin.math.abs(amp - vibAmp) < 12 && pattern == vibPattern && now - vibAt < 100_000_000L) return
-        vibAmp = amp
-        vibPattern = pattern
-        vibAt = now
-        val a = if (amplitudeControl) amp else VibrationEffect.DEFAULT_AMPLITUDE
-        val effect = when {
-            pattern == 1 && amplitudeControl -> VibrationEffect.createWaveform(longArrayOf(0, 35, 25, 35, 25, 40), intArrayOf(0, a, 0, a, 0, a), -1)
-            pattern == 2 && amplitudeControl -> VibrationEffect.createWaveform(longArrayOf(0, 20, 12, 20, 12, 20, 12, 20, 12, 20), intArrayOf(0, a, a / 4, a, a / 4, a, a / 4, a, a / 4, a), -1)
-            else -> VibrationEffect.createOneShot(160, a)
-        }
-        // Tag it as game vibration: follows the media intensity setting, not touch feedback (which users often turn off).
-        @Suppress("DEPRECATION")
-        v.vibrate(effect, gameAudio)
     }
 
     fun stop() { vibrate(0) }

@@ -124,6 +124,29 @@ int main() {
         CHECK(old == 2);
     }
 
+    // Session: stale and duplicated v2 messages are ignored, HELLO rebases, 16-bit wraparound works.
+    {
+        vs::Hub hub; vs::InputState st; vs::Session ses(hub, st, vs::Source::WiFi);
+        auto hello = [&](uint16_t seq) {
+            vs::v2::Writer h; h.u8(2).u8(0).u32(0x1F).str("2.0.0").str("phone");
+            auto fr = vs::v2::frame(vs::v2::Hello, seq, h.bytes());
+            vs::v2::Message hm; size_t u = 0; vs::v2::parse(fr.data(), fr.size(), hm, u); ses.onMessage(hm);
+        };
+        auto beat = [&](uint16_t seq, uint16_t rx) {
+            vs::v2::Writer h; h.u32(1000).u16(rx).u16(0);
+            auto fr = vs::v2::frame(vs::v2::Heartbeat, seq, h.bytes());
+            vs::v2::Message hm; size_t u = 0; vs::v2::parse(fr.data(), fr.size(), hm, u); ses.onMessage(hm);
+        };
+        hello(65534);
+        beat(65535, 10); CHECK(hub.phone().phoneRxRate == 10);
+        beat(1, 20);     CHECK(hub.phone().phoneRxRate == 20);    // wrapped past 65535 and 0
+        beat(1, 30);     CHECK(hub.phone().phoneRxRate == 20);    // duplicate
+        beat(65535, 40); CHECK(hub.phone().phoneRxRate == 20);    // old message arriving late
+        hello(0);                                                 // phone restarted: counter starts over
+        beat(1, 50);     CHECK(hub.phone().phoneRxRate == 50);
+        std::printf("session: stale/duplicate/wraparound handled\n");
+    }
+
     std::printf(g_fail ? "%d FAILED\n" : "ALL PASSED\n", g_fail);
     return g_fail ? 1 : 0;
 }

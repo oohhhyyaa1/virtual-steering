@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cerrno>
+#include <cstdio>
 #include <cstring>
 #include <map>
 
@@ -41,20 +43,25 @@ bool UinputPad::connect(InputState* rumbleSink) {
                  "(see README) or start this app with sudo.";
         return false;
     }
-    ioctl(fd_, UI_SET_EVBIT, EV_KEY);
-    for (int b : kBtn) ioctl(fd_, UI_SET_KEYBIT, b);
-    ioctl(fd_, UI_SET_KEYBIT, BTN_MODE);
-    ioctl(fd_, UI_SET_EVBIT, EV_ABS);
-    ioctl(fd_, UI_SET_EVBIT, EV_FF);
-    ioctl(fd_, UI_SET_FFBIT, FF_RUMBLE);
+    // Every capability must register, or the device would appear with missing buttons/axes and fail silently.
+    bool setup = ioctl(fd_, UI_SET_EVBIT, EV_KEY) >= 0;
+    for (int b : kBtn) setup = setup && ioctl(fd_, UI_SET_KEYBIT, b) >= 0;
+    setup = setup && ioctl(fd_, UI_SET_KEYBIT, BTN_MODE) >= 0 && ioctl(fd_, UI_SET_EVBIT, EV_ABS) >= 0 &&
+            ioctl(fd_, UI_SET_EVBIT, EV_FF) >= 0 && ioctl(fd_, UI_SET_FFBIT, FF_RUMBLE) >= 0;
     for (int a : kAbs) {
-        ioctl(fd_, UI_SET_ABSBIT, a);
+        setup = setup && ioctl(fd_, UI_SET_ABSBIT, a) >= 0;
         uinput_abs_setup s{};
         s.code = static_cast<uint16_t>(a);
         if (a == ABS_Z || a == ABS_RZ) { s.absinfo.minimum = 0; s.absinfo.maximum = 255; }
         else if (a == ABS_HAT0X || a == ABS_HAT0Y) { s.absinfo.minimum = -1; s.absinfo.maximum = 1; }
         else { s.absinfo.minimum = -32768; s.absinfo.maximum = 32767; s.absinfo.fuzz = 16; s.absinfo.flat = 128; }
-        ioctl(fd_, UI_ABS_SETUP, &s);
+        setup = setup && ioctl(fd_, UI_ABS_SETUP, &s) >= 0;
+    }
+    if (!setup) {
+        error_ = "Could not configure the virtual controller (uinput rejected a capability).";
+        close(fd_);
+        fd_ = -1;
+        return false;
     }
     uinput_setup u{};
     u.id.bustype = BUS_USB;
@@ -109,7 +116,17 @@ void UinputPad::update(const Packet& p, const Mapping& m) {
     if (n == 0) return;
     ev[n].type = EV_SYN; ev[n].code = SYN_REPORT; ++n;
     std::lock_guard lock(writeMu_);
-    (void)!write(fd_, ev, sizeof(input_event) * n);
+    const size_t want = sizeof(input_event) * n;
+    ssize_t got = write(fd_, ev, want);
+    if (got < 0 && errno == EINTR) got = write(fd_, ev, want);
+    if (got != static_cast<ssize_t>(want)) {
+        // EAGAIN just means the queue is full for a moment; the next report carries the newest state. Anything else
+        // means the device is gone or broken: say so once instead of staying silent.
+        // A report written in part is rare; forget the cache so the next update re-sends every axis.
+        first_ = true;
+        if (!(got < 0 && errno == EAGAIN) && !writeFailedLogged_.exchange(true))
+            std::fprintf(stderr, "virtual controller write failed: %s\n", got < 0 ? std::strerror(errno) : "short write");
+    } else writeFailedLogged_ = false;
 }
 
 // Games upload rumble effects and start/stop them; we turn the playing ones into the phone's two motors.

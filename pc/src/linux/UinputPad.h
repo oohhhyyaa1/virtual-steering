@@ -29,6 +29,7 @@ private:
     std::thread ff_;
     std::atomic<bool> running_{false};
     std::mutex writeMu_;
+    std::atomic<bool> writeFailedLogged_{false};
     // last report, so only changes are written
     int last_[32] = {};
     bool first_ = true;

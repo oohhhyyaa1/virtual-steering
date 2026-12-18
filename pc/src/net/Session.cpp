@@ -84,11 +84,20 @@ void Session::reset() {
     v2_ = helloPending_ = false;
     caps_ = 0;
     ackedGen_ = 0;
+    haveRxSeq_ = false;
     nextFeedback_ = nextHeartbeat_ = nextProfile_ = nextKeys_ = {};
     sentKeysGen_ = 0;
 }
 
 void Session::onMessage(const v2::Message& m) {
+    // HELLO starts a new conversation (the phone's counter may have restarted), so it always rebases. Everything else
+    // must be newer than the last message (16-bit wraparound safe); an old duplicate must not re-send a screenshot
+    // chunk, move the retransmit deadline or reset profile state.
+    if (m.type == v2::Hello || !haveRxSeq_) { rxSeq_ = m.seq; haveRxSeq_ = true; }
+    else {
+        if (static_cast<int16_t>(m.seq - rxSeq_) <= 0) return;
+        rxSeq_ = m.seq;
+    }
     v2::Reader r(m.payload, m.length);
     switch (m.type) {
     case v2::Hello: {
@@ -131,6 +140,7 @@ void Session::onMessage(const v2::Message& m) {
         shotAfterGen_ = hub_.shot().gen;
         shotData_.reset();
         shotQueue_.clear();
+        shotRounds_ = 0;
         shotDeadline_ = Clock::now() + std::chrono::seconds(20);
         hub_.requestShot();
         break;
@@ -140,6 +150,7 @@ void Session::onMessage(const v2::Message& m) {
         uint16_t n = r.u16();
         if (!r.ok() || id != shotId_ || !shotData_) return;
         if (n == 0) { shotData_.reset(); shotQueue_.clear(); return; }   // phone has it all
+        if (++shotRounds_ > 30) { shotData_.reset(); shotQueue_.clear(); return; }   // give up: a lossy link must not retry forever
         size_t chunks = (shotData_->size() + v2::kShotChunk - 1) / v2::kShotChunk;
         for (uint16_t k = 0; k < n && k < 400; ++k) {
             uint16_t idx = r.u16();

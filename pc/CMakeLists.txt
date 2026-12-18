@@ -40,7 +40,7 @@ if(NOT WIN32)
         message(STATUS "Bluetooth: off (install libsystemd-dev and pkg-config to enable it)")
     endif()
 
-    add_executable(protocol_test tools/protocol_test.cpp src/InputState.cpp)
+    add_executable(protocol_test tools/protocol_test.cpp src/InputState.cpp src/net/Session.cpp src/telemetry/Telemetry.cpp src/feedback/ForceFeedback.cpp)
     target_include_directories(protocol_test PRIVATE src)
     target_link_libraries(protocol_test PRIVATE Threads::Threads)
 
@@ -170,8 +170,9 @@ if(MSVC)
 endif()
 
 # Protocol v2 robustness tests (no ViGEm or UI needed).
-add_executable(protocol_test tools/protocol_test.cpp src/InputState.cpp)
+add_executable(protocol_test tools/protocol_test.cpp src/InputState.cpp src/net/Session.cpp src/telemetry/Telemetry.cpp src/feedback/ForceFeedback.cpp)
 target_include_directories(protocol_test PRIVATE src)
+target_link_libraries(protocol_test PRIVATE ws2_32)
 if(MSVC)
     target_compile_options(protocol_test PRIVATE /utf-8)
 endif()

@@ -104,6 +104,10 @@ private:
     std::shared_ptr<const std::vector<uint8_t>> shotData_;
     std::deque<uint16_t> shotQueue_;
     Clock::time_point shotDeadline_{};
+    int shotRounds_ = 0;            // retransmit requests served for this transfer (capped)
+    // Newest sequence number seen from the phone: older or repeated messages are dropped (UDP can duplicate/reorder).
+    uint16_t rxSeq_ = 0;
+    bool haveRxSeq_ = false;
 };
 
 // Shared by both stream servers: splits bytes into v1 INPUT packets and v2 messages, resyncing on magic bytes.

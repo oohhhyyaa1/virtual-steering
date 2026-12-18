@@ -1184,7 +1184,8 @@ void pageFeedback(StudioContext& c, const Live& L) {
             ImGui::TableNextColumn(); ImGui::SetNextItemWidth(-1);
             if (i == FxRpm) changed |= slider("##th", &cfg.fx[i].threshold, 0.5f, 0.99f, "from %.2f of max rpm");
             else if (i == FxCollision) changed |= slider("##th", &cfg.fx[i].threshold, 0.3f, 5.f, "%.1f g jump");
-            else if (i == FxKerb || i == FxSlip) changed |= slider("##th", &cfg.fx[i].threshold, 0.f, 0.9f, "%.2f");
+            else if (i == FxSlip) changed |= slider("##th", &cfg.fx[i].threshold, 0.f, 0.9f, "starts %.2f past the grip limit");
+            else if (i == FxKerb) changed |= slider("##th", &cfg.fx[i].threshold, 0.f, 0.9f, "%.2f");
             else label("on/off event");
             ImGui::TableNextColumn(); hbar(c.ffb.level(i), col::cyan, ImGui::GetContentRegionAvail().x, 10);
             ImGui::TableNextColumn(); if (ImGui::SmallButton("Test")) c.ffb.test(i);

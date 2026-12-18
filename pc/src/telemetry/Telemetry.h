@@ -15,7 +15,7 @@ enum TelemetryValid : uint32_t {
     TvSpeed = 1u << 0, TvRpm = 1u << 1, TvMaxRpm = 1u << 2, TvGear = 1u << 3, TvFuel = 1u << 4, TvFuelCap = 1u << 5,
     TvEngineTemp = 1u << 6, TvOilTemp = 1u << 7, TvTyreTemp = 1u << 8, TvLap = 1u << 9, TvLapTime = 1u << 10,
     TvLastLap = 1u << 11, TvBestLap = 1u << 12, TvPosition = 1u << 13, TvFlags = 1u << 14, TvInputs = 1u << 15,
-    TvImpact = 1u << 16, TvSurface = 1u << 17,
+    TvImpact = 1u << 16, TvSurface = 1u << 17, TvSlip = 1u << 18,
 };
 enum TelemetryFlag : uint8_t { TfAbs = 1, TfTc = 2, TfPitLimiter = 4, TfOffTrack = 8 };
 enum SessionState : uint8_t { SsNone = 0, SsMenu = 1, SsDriving = 2, SsPaused = 3, SsReplay = 4 };
@@ -35,6 +35,7 @@ struct TelemetryFrame {
     // Used by force feedback only (not sent to the phone):
     float impactG = 0;            // size of a sudden change in acceleration
     float surfaceRumble = 0;      // 0..1 kerb / rough surface, when the game reports it
+    float slip = 0;               // worst tyre's combined slip, 1.0 = at the limit of grip (valid only with TvSlip)
 };
 
 class Adapter {

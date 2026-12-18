@@ -125,6 +125,10 @@ void InputState::submit(const Packet& p, Source src, const std::string& peer) {
     std::lock_guard lock(mu_);
     auto now = Clock::now();
     bool fresh = !haveSeq_ || (now - lastTime_) > failsafe() || src != source_;
+    // A phone that restarts starts its counter again at 0 while we still remember the old one: a jump back of more than
+    // kRestartGap is a new stream, not a late datagram (UDP reorders by a few packets, never by hundreds). Without this its
+    // input would be ignored until its counter passed the old one.
+    if (!fresh && static_cast<int16_t>(p.seq - last_.seq) < -kRestartGap) fresh = true;
     // Drop out-of-order datagrams (UDP can reorder); accept anything after a gap or a source switch.
     if (!fresh && static_cast<int16_t>(p.seq - last_.seq) <= 0) return;
     if (!fresh) {

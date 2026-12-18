@@ -57,6 +57,6 @@ fun main() {
     // Unknown pattern numbers (a newer PC) play as steady.
     run { val a = HapticPlan.Planner().next(100, 42, 0); check(a is Action.Start && a.pattern == HapticPlan.STEADY, "unknown pattern is steady") }
     // Waveforms are well formed.
-    for (p in 0..5) { val w = HapticPlan.wave(p); check(w.timings.size == w.share.size && w.timings[0] == 0L && w.share.all { it in 0f..1f }, "wave $p shape") }
+    for (p in 0..6) { val w = HapticPlan.wave(p); check(w.timings.size == w.share.size && w.timings[0] == 0L && w.share.all { it in 0f..1f }, "wave $p shape") }
     println(if (failed == 0) "ALL PASSED" else "$failed FAILED"); if (failed != 0) System.exit(1)
 }

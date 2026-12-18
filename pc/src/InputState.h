@@ -23,6 +23,7 @@ struct Snapshot {
 
 class InputState {
 public:
+    static constexpr int kRestartGap = 512;   // about 4 s of packets: a sequence jump back further than this means the phone restarted
     static constexpr auto kFailsafe = std::chrono::milliseconds(300);
     // Weak Wi-Fi often stalls for up to half a second; letting go of the wheel each time is worse than holding it.
     static constexpr auto kFailsafeWifi = std::chrono::milliseconds(700);

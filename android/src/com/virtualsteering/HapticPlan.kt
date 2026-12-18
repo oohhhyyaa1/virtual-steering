@@ -13,7 +13,7 @@ import kotlin.math.abs
  * when it has run out or the situation really changed, and plays one-shot events (click, impact) once per occurrence.
  */
 object HapticPlan {
-    const val STEADY = 0; const val PULSES = 1; const val BUZZ = 2; const val CLICK = 3; const val IMPACT = 4; const val ROUGH = 5
+    const val STEADY = 0; const val PULSES = 1; const val BUZZ = 2; const val CLICK = 3; const val IMPACT = 4; const val ROUGH = 5; const val SLIP = 6
 
     /** Alternating off/on timings in ms (first entry 0 = start now) and the amplitude of each segment as a share of [amp]. */
     class Wave(val timings: LongArray, val share: FloatArray) { val lengthMs: Long get() = timings.sum() }
@@ -25,6 +25,7 @@ object HapticPlan {
         BUZZ -> Wave(longArrayOf(0, 20, 12, 20, 12, 20, 12, 20, 12, 20), floatArrayOf(0f, 1f, .25f, 1f, .25f, 1f, .25f, 1f, .25f, 1f))   // engine
         CLICK -> Wave(longArrayOf(0, 18), floatArrayOf(0f, 1f))                                                   // gear shift: a tick
         IMPACT -> Wave(longArrayOf(0, 60, 30, 40), floatArrayOf(0f, 1f, .5f, .25f))                               // crash: hard hit, short tail
+        SLIP -> Wave(longArrayOf(0, 60, 25, 60, 25, 60), floatArrayOf(0f, .6f, 0f, .85f, 0f, 1f))                  // tyres sliding: a swelling rhythm
         ROUGH -> Wave(longArrayOf(0, 22, 9, 14, 17, 26, 8, 18), floatArrayOf(0f, 1f, .33f, .66f, .2f, 1f, .25f, .75f))   // kerb / off-road: irregular
         else -> Wave(longArrayOf(0, 160), floatArrayOf(0f, 1f))                                                   // steady
     }
@@ -50,7 +51,7 @@ object HapticPlan {
                 active = false
                 return Action.Cancel
             }
-            val p = if (pat in STEADY..ROUGH) pat else STEADY
+            val p = if (pat in STEADY..SLIP) pat else STEADY
             if (active && nowMs >= endAt) active = false
             if (isOneShot(p)) {
                 if (latched && p == pattern) return Action.None          // same occurrence still being signalled

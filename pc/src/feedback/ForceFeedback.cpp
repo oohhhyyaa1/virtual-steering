@@ -19,7 +19,7 @@ uint32_t effectNeeds(int fx) {
     case FxAbs: return TvFlags;
     case FxKerb: return TvSurface;
     case FxCollision: return TvImpact;
-    case FxSlip: return 1u << 31;          // no adapter provides slip yet
+    case FxSlip: return TvSlip;            // Forza only so far
     case FxOffroad: return TvFlags;
     case FxShift: return TvGear;
     }
@@ -56,6 +56,10 @@ uint8_t ForceFeedback::mix(uint8_t large, uint8_t small, const TelemetryFrame* t
             crashUntil_ = now + std::chrono::milliseconds(250);
         }
         if (now < crashUntil_) e[FxCollision] = crashLevel_;
+        // Combined slip: 1.0 is the limit of grip. The threshold is how far PAST the limit the effect starts (default 0.15),
+        // so normal hard cornering below the limit stays quiet. Full strength 0.45 further on.
+        if (on(FxSlip) && (t->valid & TvSlip) && t->slip > 1.f + c[FxSlip].threshold)
+            e[FxSlip] = std::min(1.f, (t->slip - 1.f - c[FxSlip].threshold) / 0.45f + 0.15f);
         if (on(FxOffroad) && (t->flags & TfOffTrack) && t->speedMps > 2) e[FxOffroad] = std::min(1.f, 0.4f + t->speedMps / 60.f);
         if (on(FxShift) && (t->valid & TvGear)) {
             if (t->gear != lastGear_) { shiftUntil_ = now + std::chrono::milliseconds(110); lastGear_ = t->gear; }
@@ -82,6 +86,7 @@ uint8_t ForceFeedback::mix(uint8_t large, uint8_t small, const TelemetryFrame* t
     if (e[FxCollision] > 0) pattern = kPatImpact;             // one short, hard hit
     else if (e[FxAbs] > 0) pattern = kPatPulses;              // repeated sharp pulses
     else if (e[FxShift] > 0) pattern = kPatClick;             // a brief click
+    else if (e[FxSlip] > 0) pattern = kPatSlip;               // rhythmic swell while the tyres slide
     else if (e[FxKerb] > 0 || e[FxOffroad] > 0) pattern = kPatRough;   // irregular rough buzz
     else if (e[FxRpm] > 0) pattern = kPatBuzz;                // engine buzz that follows the strength
     return static_cast<uint8_t>(out * 255.f + 0.5f);

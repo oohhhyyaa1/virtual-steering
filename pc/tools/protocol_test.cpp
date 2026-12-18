@@ -491,10 +491,34 @@ int main() {
         CHECK(patternFor([](vs::TelemetryFrame& t) { t.flags = vs::TfAbs; }) == vs::kPatPulses);
         CHECK(patternFor([](vs::TelemetryFrame& t) { t.surfaceRumble = 0.8f; }) == vs::kPatRough);
         CHECK(patternFor([](vs::TelemetryFrame& t) { t.flags = vs::TfOffTrack; t.speedMps = 20; }) == vs::kPatRough);
+        CHECK(patternFor([](vs::TelemetryFrame& t) { t.valid |= vs::TvSlip; t.slip = 1.3f; }) == vs::kPatSteady);   // slip effect is off by default
+        { vs::ForceFeedback f2; auto c = f2.config(); c.fx[vs::FxSlip].enabled = true; f2.setConfig(c);
+          vs::TelemetryFrame t; t.sessionState = vs::SsDriving; t.valid = vs::TvSlip | vs::TvGear; t.gear = 2; uint8_t pat = 99;
+          f2.mix(0, 0, &t, pat); std::this_thread::sleep_for(std::chrono::milliseconds(130));
+          t.slip = 0.6f; f2.mix(0, 0, &t, pat); CHECK(pat == vs::kPatSteady);                      // gripping
+          t.slip = 1.3f; f2.mix(0, 0, &t, pat); CHECK(pat == vs::kPatSlip);                       // sliding
+          t.valid = vs::TvGear; f2.mix(0, 0, &t, pat); CHECK(pat == vs::kPatSteady); }            // no slip data: nothing
         CHECK(patternFor([](vs::TelemetryFrame& t) { t.gear = 3; }) == vs::kPatClick);
         CHECK(patternFor([](vs::TelemetryFrame& t) { t.gear = 3; t.flags = vs::TfAbs; t.impactG = 4.f; }) == vs::kPatImpact);
         CHECK(patternFor([](vs::TelemetryFrame& t) { t.impactG = 0.2f; }) == vs::kPatSteady);   // small jolt: nothing
         std::printf("force feedback: pattern priority ok\n");
+    }
+
+    // A phone that restarts (its sequence starts over) is accepted at once; a merely late packet is still dropped.
+    {
+        vs::InputState st; vs::Packet p = vs::neutralPacket();
+        p.seq = 5000; p.steer = 100; st.submit(p, vs::Source::WiFi, "t");
+        p.seq = 4999; p.steer = -5; st.submit(p, vs::Source::WiFi, "t");           // late by one: dropped
+        CHECK(st.snapshot().packet.steer == 100);
+        p.seq = 4600; p.steer = -7; st.submit(p, vs::Source::WiFi, "t");           // late by 400: still just late
+        CHECK(st.snapshot().packet.steer == 100);
+        p.seq = 3; p.steer = 777; st.submit(p, vs::Source::WiFi, "t");             // restart
+        CHECK(st.snapshot().packet.steer == 777);
+        p.seq = 4; p.steer = 778; st.submit(p, vs::Source::WiFi, "t");
+        CHECK(st.snapshot().packet.steer == 778);
+        vs::InputState w; p.seq = 65530; p.steer = 5; w.submit(p, vs::Source::WiFi, "t"); p.seq = 2; p.steer = 6; w.submit(p, vs::Source::WiFi, "t");   // wraparound is forward, not a restart
+        CHECK(w.snapshot().packet.steer == 6);
+        std::printf("phone restart: accepted, late packets still dropped\n");
     }
 
     // Failsafe: buttons and gas go first, the wheel is held then eased to center, everything is neutral at the end.

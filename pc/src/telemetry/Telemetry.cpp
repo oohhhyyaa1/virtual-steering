@@ -207,6 +207,11 @@ public:
         for (int i = 0; i < 4; ++i) { rumble += std::fabs(at<float>(b, 148 + i * 4)); kerb |= at<int32_t>(b, 116 + i * 4) != 0; }
         f.surfaceRumble = std::fmin(1.f, rumble / 4.f);
         if (kerb) f.surfaceRumble = std::fmax(f.surfaceRumble, 0.8f);
+        // Combined tyre slip per wheel (sled 180..195): below 1 the tyre grips, above 1 it slides. Only Forza gives a value
+        // with a documented meaning; Assetto Corsa's wheelSlip has no stated unit, so AC does not claim slip data.
+        float slip = 0;
+        for (int i = 0; i < 4; ++i) slip = std::fmax(slip, std::fabs(at<float>(b, 180 + i * 4)));
+        f.slip = std::isfinite(slip) ? slip : 0.f;
         f.speedMps = at<float>(b, d + 12);
         for (int i = 0; i < 4; ++i) f.tyreTempC[i] = (at<float>(b, d + 24 + i * 4) - 32.f) * 5.f / 9.f;
         f.fuelL = at<float>(b, d + 44) * 100.f;
@@ -222,7 +227,7 @@ public:
         f.gear = gear == 0 ? -1 : gear > 10 ? 0 : static_cast<int8_t>(gear);
         f.steer = static_cast<int8_t>(b[d + 76]) / 127.f;
         f.valid = TvSpeed | TvRpm | TvGear | TvFuel | TvFuelCap | TvTyreTemp | TvLap | TvLapTime |
-                  TvPosition | TvInputs | TvImpact | TvSurface;
+                  TvPosition | TvInputs | TvImpact | TvSurface | TvSlip;
         if (f.maxRpm > 0) f.valid |= TvMaxRpm;   // a menu frame has 0: never report an unknown limit as a value
         if (f.lastLapMs > 0) f.valid |= TvLastLap;
         if (f.bestLapMs > 0) f.valid |= TvBestLap;

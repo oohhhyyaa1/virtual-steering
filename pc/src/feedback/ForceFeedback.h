@@ -34,7 +34,7 @@ struct FfbConfig {
 };
 
 // FEEDBACK2 `pattern` byte: how the phone should play the intensity.
-enum HapticPattern : uint8_t { kPatSteady = 0, kPatPulses = 1, kPatBuzz = 2, kPatClick = 3, kPatImpact = 4, kPatRough = 5 };
+enum HapticPattern : uint8_t { kPatSteady = 0, kPatPulses = 1, kPatBuzz = 2, kPatClick = 3, kPatImpact = 4, kPatRough = 5, kPatSlip = 6 };
 
 class ForceFeedback {
 public:

@@ -74,6 +74,10 @@ jobs:
         run: |
           kotlinc android/src/com/virtualsteering/V2Wire.kt android/src/com/virtualsteering/Protocol.kt android/test/ProtocolVectorsTest.kt -include-runtime -nowarn -d vec.jar
           java -jar vec.jar protocol/vectors.txt
+      - name: Touch ownership
+        run: |
+          kotlinc android/src/com/virtualsteering/TouchOwnership.kt android/test/TouchOwnershipTest.kt -include-runtime -nowarn -d touch.jar
+          java -jar touch.jar
       - uses: actions/upload-artifact@v4
         with:
           name: virtual-steering-apk-unsigned

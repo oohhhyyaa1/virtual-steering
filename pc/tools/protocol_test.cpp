@@ -7,6 +7,7 @@
 #include "net/Session.h"
 #include "telemetry/Impact.h"
 #include "net/ChunkPacer.h"
+#include "NetSim.h"
 
 #include <algorithm>
 #include <cmath>
@@ -310,6 +311,104 @@ int main() {
         { vs::v2::Writer w; w.u32(3000).u16(100).u16(5).u16(0xFFFF).u16(0xFFFF).u16(0xFFFF).u16(0xFFFF); msg(w, vs::v2::Heartbeat, 4); }   // unknown
         ph = hub.phone(); CHECK(ph.pingMs == -1 && ph.p50Ms == -1 && ph.p99Ms == -1);
         std::printf("diagnostics: jitter %.1f vs %.1f ms, heartbeat percentiles ok\n", steady.jitterMs, bumpy.jitterMs);
+    }
+
+    // Network simulator: deterministic, and every effect does what it says.
+    {
+        using namespace vs::sim;
+        auto run = [](NetProfile pr, int n) {
+            NetSim sim(pr); std::vector<std::pair<double, int>> arrivals; std::vector<uint8_t> d(1, 0);
+            for (int i = 0; i < n; ++i) { d[0] = uint8_t(i); for (auto& x : sim.offer(i * 8.3, d)) arrivals.push_back({x.atMs, i}); }
+            std::sort(arrivals.begin(), arrivals.end());
+            return std::make_pair(arrivals, sim);
+        };
+        NetProfile clean; auto c = run(clean, 1000);
+        CHECK(c.first.size() == 1000 && c.second.lost() == 0);
+        NetProfile lossy; lossy.loss = 0.1; auto l = run(lossy, 20000);
+        double rate = double(l.second.lost()) / 20000; CHECK(rate > 0.09 && rate < 0.11);
+        NetProfile burst; burst.burstEnter = 0.02; burst.burstExit = 0.25; burst.burstLoss = 0.95; auto b = run(burst, 20000);
+        // losses come in runs: the longest run of consecutive losses is far longer than random 6% loss would give
+        { std::vector<bool> got(20000, false); for (auto& a : b.first) got[a.second] = true; int run = 0, best = 0;
+          for (bool g : got) { run = g ? 0 : run + 1; best = std::max(best, run); } CHECK(best >= 8); }
+        NetProfile delay; delay.delayMs = 40; delay.jitterMs = 10; auto d = run(delay, 500);
+        CHECK(d.first.front().first >= 40 && d.first.back().first <= 499 * 8.3 + 50.1);
+        NetProfile reo; reo.reorder = 0.2; reo.jitterMs = 5; auto r = run(reo, 2000);
+        int inversions = 0; for (size_t i = 1; i < r.first.size(); ++i) if (r.first[i].second < r.first[i - 1].second) ++inversions;
+        CHECK(inversions > 100 && c.second.reordered() == 0);
+        NetProfile dup; dup.duplicate = 0.1; auto u = run(dup, 10000);
+        CHECK(u.first.size() > 10800 && u.first.size() < 11200 && u.second.duplicated() > 800);
+        // same seed, same network; another seed, another
+        NetProfile a1 = lossy; a1.jitterMs = 4; a1.reorder = 0.1; auto x1 = run(a1, 3000), x2 = run(a1, 3000); a1.seed = 2; auto x3 = run(a1, 3000);
+        CHECK(x1.first == x2.first && x1.first != x3.first);
+        std::printf("netsim: loss %.1f%%, bursts, jitter, %d inversions, duplicates, deterministic\n", rate * 100, inversions);
+    }
+
+    // The input path against a bad network: old and duplicated packets never move the state backwards, and taps survive
+    // heavy bursty loss. Time is real (InputState reads the clock), so this scenario is kept short.
+    {
+        using namespace vs::sim;
+        // (a) shuffled delivery of 600 packets: the final state is always the newest packet, never an old one
+        NetProfile bad; bad.loss = 0.1; bad.jitterMs = 30; bad.reorder = 0.3; bad.duplicate = 0.1; bad.seed = 7;
+        NetSim sim(bad); vs::InputState st; std::vector<Delivery> q;
+        for (int i = 0; i < 600; ++i) {
+            vs::Packet p = vs::neutralPacket(); p.seq = uint16_t(i + 1); p.steer = int16_t(i + 1);
+            std::vector<uint8_t> raw(reinterpret_cast<uint8_t*>(&p), reinterpret_cast<uint8_t*>(&p) + sizeof p);
+            for (auto& d : sim.offer(i * 8.3, raw)) q.push_back(std::move(d));
+        }
+        std::stable_sort(q.begin(), q.end(), [](const Delivery& a, const Delivery& b) { return a.atMs < b.atMs; });
+        int lastSteer = 0; bool backwards = false;
+        for (auto& d : q) {
+            vs::Packet p; if (!vs::decode(d.data.data(), d.data.size(), p)) continue;
+            st.submit(p, vs::Source::WiFi, "t");
+            int now = st.snapshot().packet.steer; if (now < lastSteer) backwards = true; lastSteer = now;
+        }
+        CHECK(!backwards && lastSteer >= 580);   // ends on (about) the newest packet: the last few may have been lost
+
+        // (b) 12 taps through a link that loses 25% and has long loss bursts. A phone with counters gets every tap through;
+        //     the 1-bit parity of older phones recovers some, and that is printed for comparison.
+        auto taps = [](bool counters) {
+            NetProfile pr; pr.loss = 0.05; pr.burstEnter = 0.03; pr.burstExit = 0.2; pr.burstLoss = 0.95; pr.delayMs = 8; pr.jitterMs = 4; pr.seed = 11;
+            NetSim sim(pr); vs::InputState st; std::vector<Delivery> q;
+            uint16_t seq = 0; uint8_t count = 0; uint16_t parity = 0; bool down = false;
+            const int total = 12 * 150 / 8;                      // 12 taps, 150 ms apart, packets every 8 ms
+            for (int i = 0; i < total; ++i) {
+                const double t = i * 8.0; const int phase = int(t) % 150;
+                const bool want = phase >= 20 && phase < 70;      // a 50 ms tap
+                if (want && !down) { ++count; parity ^= vs::BtnA; }
+                down = want;
+                vs::Packet p = vs::neutralPacket(); p.seq = ++seq; p.buttons = want ? vs::BtnA : 0; p.presses = parity;
+                std::vector<uint8_t> raw(reinterpret_cast<uint8_t*>(&p), reinterpret_cast<uint8_t*>(&p) + sizeof p);
+                for (auto& d : sim.offer(t, raw)) q.push_back(std::move(d));
+                if (counters && (i % 3 == 0)) {   // the phone repeats its counters every ~25 ms
+                    vs::v2::Writer w; w.u16(seq).u8(16); for (int k = 0; k < 16; ++k) w.u8(k == 0 ? count : 0);
+                    auto fr = vs::v2::frame(vs::v2::PressCounts, seq, w.bytes());
+                    for (auto& d : sim.offer(t, fr)) q.push_back(std::move(d));
+                }
+            }
+            std::stable_sort(q.begin(), q.end(), [](const Delivery& a, const Delivery& b) { return a.atMs < b.atMs; });
+            // deliver in real time at 1/4 speed of the virtual clock is too slow; deliver in virtual order with 2 ms real steps
+            int seen = 0; bool last = false; size_t qi = 0; double vt = 0; const double endT = total * 8.0 + 400;
+            vs::Hub hub; vs::Session ses(hub, st, vs::Source::WiFi);
+            { vs::v2::Writer h; h.u8(2).u8(0).u32(0x3FF).str("2.1.0").str("sim"); auto f = vs::v2::frame(vs::v2::Hello, 1, h.bytes()); vs::v2::Message m; size_t u = 0; vs::v2::parse(f.data(), f.size(), m, u); ses.onMessage(m); }
+            auto t0 = std::chrono::steady_clock::now();
+            while (vt < endT) {
+                vt = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();   // 1:1 real time
+                while (qi < q.size() && q[qi].atMs <= vt) {
+                    auto& d = q[qi++].data;
+                    if (d.size() >= 2 && d[0] == 0x56 && d[1] == 0x4D) { vs::v2::Message m; size_t u = 0; if (vs::v2::parse(d.data(), d.size(), m, u) == vs::v2::Parse::Ok) ses.onMessage(m); }
+                    else { vs::Packet p; if (vs::decode(d.data(), d.size(), p)) st.submit(p, vs::Source::WiFi, "t"); }
+                }
+                bool dn = st.snapshot().packet.buttons & vs::BtnA;
+                if (dn && !last) ++seen;
+                last = dn;
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            }
+            return seen;
+        };
+        int withCounters = taps(true), parityOnly = taps(false);
+        std::printf("taps through a bursty-loss link: 12 sent, counters %d, parity only %d\n", withCounters, parityOnly);
+        CHECK(withCounters >= 12);
+        CHECK(parityOnly <= 13);
     }
 
     // Screenshot pacing: the long-run rate matches the transport, bursts stay small, an idle gap never builds a flood.

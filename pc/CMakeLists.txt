@@ -172,7 +172,7 @@ endif()
 
 add_executable(fake_phone tools/fake_phone.cpp)
 target_include_directories(fake_phone PRIVATE src)
-target_link_libraries(fake_phone PRIVATE ws2_32)
+target_link_libraries(fake_phone PRIVATE ws2_32 winmm)
 if(MSVC)
     target_compile_options(fake_phone PRIVATE /utf-8)
 endif()

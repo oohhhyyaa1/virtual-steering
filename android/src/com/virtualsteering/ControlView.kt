@@ -564,7 +564,7 @@ class ControlView(
             nx = lookX; ny = lookY
             mag = kotlin.math.hypot(nx, ny)
         } else {
-            nx = vx / dp / full; ny = -vy / dp / full
+            nx = vx / dp / full; ny = -vy / dp / full * settings.aimSensY   // vertical speed relative to horizontal
             mag = kotlin.math.hypot(nx, ny)
             if (mag > 1f) {
                 bankX += (nx - nx / mag) * dt; bankY += (ny - ny / mag) * dt
@@ -586,7 +586,8 @@ class ControlView(
         if (settings.lookStick) out *= sens.coerceAtMost(1f)
         val tx = if (mag > 0f) nx / mag * out else 0f
         val ty = if (mag > 0f) ny / mag * out else 0f
-        aimVX += 0.7f * (tx - aimVX); aimVY += 0.7f * (ty - aimVY)
+        val smooth = AimMath.alpha(dt, AimMath.OUTPUT_TAU)   // by time, so a 60 Hz sender feels the same as 120 Hz
+        aimVX += smooth * (tx - aimVX); aimVY += smooth * (ty - aimVY)
         if (kotlin.math.abs(aimVX) < 0.01f) aimVX = 0f
         if (kotlin.math.abs(aimVY) < 0.01f) aimVY = 0f
         state.rudder = aimVX
@@ -604,14 +605,7 @@ class ControlView(
     }
 
     /** Gentle acceleration (expo) plus a floor so slow aim gets past the game's own dead zone. */
-    private fun aimCurve(v: Float): Float {
-        val a = kotlin.math.abs(v).coerceAtMost(1f)
-        if (a < 0.008f) return 0f
-        val e = settings.expo
-        val y = (1 - e) * a + e * a * a
-        val boost = settings.aimBoost
-        return kotlin.math.sign(v) * (boost + (1 - boost) * y).coerceAtMost(1f)
-    }
+    private fun aimCurve(v: Float) = AimMath.curve(v, settings.expo, settings.aimBoost)
 
     private fun trackMove(x: Float, y: Float) {
         val r = stickR()
@@ -718,7 +712,7 @@ class ControlView(
                 val x = e.getX(i); val y = e.getY(i); val t = e.eventTime
                 val dt = (t - (aimTime[pid] ?: t)) / 1000f
                 if (dt < 0.003f) return   // same frame: wait for the next event, keep the start point
-                val k = if (dt > 0.06f) 1f else 0.5f   // after a pause take the new speed as is, otherwise smooth
+                val k = if (dt > 0.06f) 1f else AimMath.alpha(dt, AimMath.FINGER_TAU)   // after a pause take the new speed as is, otherwise smooth by time
                 synchronized(aimLock) {
                     fingerVX += k * ((x - l[0]) / dt - fingerVX)
                     fingerVY += k * ((y - l[1]) / dt - fingerVY)

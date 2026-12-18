@@ -129,6 +129,10 @@ class Settings(context: Context) {
         get() = p.getFloat(k("aimSens"), p.getFloat(gk("aimSens"), 1f))
         set(v) = p.edit().putFloat(k("aimSens"), v).apply()
     /** Smallest stick the phone sends while aiming, so the game's own dead zone doesn't swallow slow aim. */
+    /** Vertical camera speed relative to horizontal (1 = same). Many people want less vertical than horizontal. */
+    var aimSensY: Float
+        get() = p.getFloat(k("aimSensY"), p.getFloat(gk("aimSensY"), 1f))
+        set(v) = p.edit().putFloat(k("aimSensY"), v).apply()
     var aimBoost: Float
         get() = p.getFloat(k("aimBoost"), p.getFloat(gk("aimBoost"), 0.12f))
         set(v) = p.edit().putFloat(k("aimBoost"), v).apply()

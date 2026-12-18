@@ -34,6 +34,10 @@ jobs:
         run: |
           kotlinc android/src/com/virtualsteering/TiltMath.kt android/test/TiltMathTest.kt -include-runtime -nowarn -d tilt.jar
           java -jar tilt.jar
+      - name: Shooter aim maths
+        run: |
+          kotlinc android/src/com/virtualsteering/AimMath.kt android/test/AimMathTest.kt -include-runtime -nowarn -d aim.jar
+          java -jar aim.jar
       - uses: actions/upload-artifact@v4
         with:
           name: virtual-steering-apk-unsigned

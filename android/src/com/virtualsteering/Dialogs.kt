@@ -249,6 +249,7 @@ object Dialogs {
         col.addView(TextView(a).apply { text = "AIM"; textSize = 13f; alpha = 0.7f; letterSpacing = 0.15f; setPadding(0, 24, 0, 4) })
         col.addView(TextView(a).apply { text = "Swipe the right side of the screen (or drag the FIRE button) to look around. Faster swipe = faster turn."; textSize = 13f; alpha = 0.7f })
         slider("Aim speed (how far the camera turns for a swipe)", 30, 400, (s.aimSens * 100).roundToInt(), "%") { s.aimSens = it / 100f }
+        slider("Vertical aim speed, compared to horizontal (lower = calmer up/down)", 30, 200, (s.aimSensY * 100).roundToInt(), "%") { s.aimSensY = it / 100f }
         slider("Aim speed while AIM is on, compared to the above", 30, 200, (s.adsSens * 100).roundToInt(), "%") { s.adsSens = it / 100f }
         col.addView(CheckBox(a).apply { text = "Look like a stick: hold your finger to one side to keep turning (off = swipe)"; isChecked = s.lookStick; setOnCheckedChangeListener { _, c -> s.lookStick = c } })
         col.addView(TextView(a).apply { text = "The game decides how fast a full stick turns. If it is still slow, raise the controller look sensitivity in the game too."; textSize = 12f; alpha = 0.7f })

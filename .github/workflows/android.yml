@@ -86,6 +86,10 @@ jobs:
         run: |
           kotlinc android/src/com/virtualsteering/AimMath.kt android/src/com/virtualsteering/ShooterAim.kt android/test/ShooterAimTest.kt -include-runtime -nowarn -d aim2.jar
           java -jar aim2.jar
+      - name: Send rate policy
+        run: |
+          kotlinc android/src/com/virtualsteering/SendRatePolicy.kt android/test/SendRatePolicyTest.kt -include-runtime -nowarn -d rate.jar
+          java -jar rate.jar
       - uses: actions/upload-artifact@v4
         with:
           name: virtual-steering-apk-unsigned

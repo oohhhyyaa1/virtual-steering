@@ -545,12 +545,14 @@ class MainActivity : Activity() {
         // every 50 ms), and each round goes out as one write. USB and Wi-Fi keep 120 Hz.
         val bt = l is BluetoothLink
         val stream = l is StreamLink
-        // Wi-Fi: 120 Hz normally, 60 Hz once replies turn slow, because on a crowded network fewer packets arrive
-        // sooner. Back to 120 Hz after 5 good seconds. Lost packets alone don't slow it down: every packet carries
-        // the whole state, so more of them is what gets through interference.
+        // Wi-Fi: 120 Hz normally, 60 Hz once the slow end of the round trips (95th percentile) stays high, because on a
+        // crowded network fewer packets arrive sooner. SendRatePolicy needs it slow for 1 s to drop and good for 5 s to
+        // come back, so one stall changes nothing. Lost packets alone don't slow it down: every packet carries the whole
+        // state, so more of them is what gets through interference.
         val wifi = l is UdpLink
-        var weak = false
-        var goodSince = 0L
+        val ratePolicy = SendRatePolicy()
+        var p95: Int? = null
+        var nextP95 = 0L
         var nextSearch = 0L
         var period = if (bt) 16_666_667L else 8_333_333L
         val taps = TapHold(if (wifi || bt) 50_000_000L else 30_000_000L)
@@ -578,10 +580,8 @@ class MainActivity : Activity() {
                         if (b and Protocol.LT != 0) state.brake = 1f
                     } else state.buttons = taps.hold(state.buttons, now)
                     if (wifi) {
-                        val bad = feedback.pingMs > 60f
-                        if (bad) { goodSince = now; weak = true }
-                        else if (weak && now - goodSince > 5_000_000_000L) weak = false
-                        period = if (weak) 16_666_667L else 8_333_333L
+                        if (now >= nextP95) { p95 = feedback.latency.percentiles()?.get(1); nextP95 = now + 250_000_000L }   // sorts a copy: not every pass
+                        period = if (ratePolicy.update(now, feedback.pingMs, p95)) 16_666_667L else 8_333_333L
                         // Nothing back for 3 s: the PC may have a new address. Look for it by name while we keep sending.
                         val heard = feedback.lastFrameAt
                         if (heard != 0L && now - heard > 3_000_000_000L && now > nextSearch) {

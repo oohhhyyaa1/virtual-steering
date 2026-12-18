@@ -94,6 +94,12 @@ class ControlView(
     @Volatile private var wheelX = 0f
     @Volatile private var wheelY = 0f
     @Volatile private var wheelBits = 0
+    private var wheelSlot = -1                   // slot under the finger (WheelMath), for the haptic tick
+    // When the wheel button is let go the game picks the slot the stick points at. A real stick does not snap back in the
+    // same instant, so the choice is held for a moment after release.
+    @Volatile private var commitX = 0f
+    @Volatile private var commitY = 0f
+    @Volatile private var commitUntil = 0L
     private fun wheelR() = height * 0.29f
     private fun wheelCx() = width / 2f
     private fun wheelCy() = height * 0.60f
@@ -108,16 +114,21 @@ class ControlView(
     }
     private fun openWheel(c: Ctl, pid: Int, x: Float, y: Float) {
         wheelPid = pid; wheelPress[0] = x; wheelPress[1] = y
-        wheelX = 0f; wheelY = 0f; wheelBits = 0
+        wheelX = 0f; wheelY = 0f; wheelBits = 0; wheelSlot = -1
         wheelFingers.clear()
         wheelCtl = c
     }
-    private fun closeWheel() { wheelCtl = null; wheelPid = -1; wheelFingers.clear(); wheelBits = 0; wheelX = 0f; wheelY = 0f }
+    private fun closeWheel() { wheelCtl = null; wheelPid = -1; wheelFingers.clear(); wheelBits = 0; wheelX = 0f; wheelY = 0f; wheelSlot = -1 }
     /** Points the stick along (dx, dy) once the finger is [min] px away; a tiny move keeps the last choice. */
     private fun pointWheel(dx: Float, dy: Float, min: Float) {
         val len = kotlin.math.hypot(dx, dy)
         if (len < min) return
         wheelX = dx / len; wheelY = -dy / len
+        val s = WheelMath.slot(dx, dy, min, wheelSlot)
+        if (s >= 0 && s != wheelSlot) {
+            if (wheelSlot >= 0) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)   // a tick for each slot passed
+            wheelSlot = s
+        }
     }
     private fun updateWheelBits() {
         var b = 0
@@ -604,6 +615,7 @@ class ControlView(
         state.throttle = if (fire || bits and Protocol.RT != 0) 1f else 0f
         state.brake = if (adsOn || bits and Protocol.LT != 0) 1f else 0f
         state.buttons = bits and Protocol.WIRE_BITS
+        if (System.nanoTime() < commitUntil) { state.rudder = commitX; state.aimY = commitY; aimVX = 0f; aimVY = 0f }
     }
 
     /** Gentle acceleration (expo) plus a floor so slow aim gets past the game's own dead zone. */
@@ -778,6 +790,7 @@ class ControlView(
         closeWheel()
         dragStart.clear(); wheelLast.clear(); aimLast.clear(); aimTime.clear(); lookFrom.clear(); pedalFilters.values.forEach { it.reset() }
         aimOwner = -1
+        commitUntil = 0L   // an interruption must never leave a selection on the stick
         lookX = 0f; lookY = 0f
         synchronized(aimLock) { fingerVX = 0f; fingerVY = 0f; clearBank = true }
         if (!settings.adsToggle) adsOn = false
@@ -802,7 +815,14 @@ class ControlView(
         lookFrom.remove(pointerId)
         if (pointerId == aimOwner) { aimOwner = -1; lookX = 0f; lookY = 0f }
         if (wheelFingers.remove(pointerId) != null) updateWheelBits()
-        if (wheelCtl != null && pointerId == wheelPid) { if (settings.wheelLatch && fire) wheelPid = -1 else closeWheel() }
+        if (wheelCtl != null && pointerId == wheelPid) {
+            if (settings.wheelLatch && fire) wheelPid = -1
+            else {
+                // Released normally with a slot chosen: keep that choice on the stick for a moment so the game can read it.
+                if (fire && (wheelX != 0f || wheelY != 0f)) { commitX = wheelX; commitY = wheelY; commitUntil = System.nanoTime() + COMMIT_NS }
+                closeWheel()
+            }
+        }
         val c = byPointer.remove(pointerId) ?: return
         if (byPointer.values.any { it === c }) return  // another finger still on it
         c.pressed = false
@@ -1361,6 +1381,7 @@ class ControlView(
     }
 
     companion object {
+        private const val COMMIT_NS = 70_000_000L   // how long a released weapon-wheel choice stays on the stick
         private val BADGE_BITS = (0..17).map { 1 shl it }
 
         /** Finger contact size in pixels; falls back to the normalized size on devices without touchMajor. */

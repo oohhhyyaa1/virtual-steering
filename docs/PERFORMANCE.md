@@ -26,14 +26,22 @@ noise, so it was left alone (the wire format is compatibility-critical).
 
 ### Lock contention (the one real finding)
 
-The output loop reads `snapshot()` while network threads call `submit()` on the same mutex. With a sender going as fast as
-it can, the mutex went straight back to the writer and the output loop waited: p99 about 1.5 ms, worst case 5 ms, i.e.
-a full output period of 4 ms lost. A hostile or broken sender on the LAN could do this on purpose.
+The output loop reads `snapshot()` while network threads call `submit()` on the same mutex. A mutex is not fair: with a
+sender going as fast as it can, the lock goes straight back to the writer and the reader starves. A hostile or broken
+sender on the LAN could do this on purpose.
 
-Fix: if the lock is busy, `snapshot()` returns the previous snapshot (at most 20 ms old) instead of waiting. Measured
-afterwards with the same flood: p99 0.3-0.6 ms; with a normal 1 kHz sender the worst wait is about 0.2-0.5 ms; with no
-writer at all the machine's own scheduling noise is 0.1-0.15 ms. Worst-case outliers in a single run (1-5 ms) remain
-and look like OS scheduling, not the lock: run it several times before drawing conclusions.
+| Machine | Flooding sender, output-loop wait | Before | After (reader priority) |
+|---|---|---|---|
+| Development PC | p99 / worst | 1.5 ms / 5 ms | 0.2-0.5 ms / 0.7-4 ms (noisy, scheduling) |
+| GitHub Windows runner (2 cores) | p99 / worst | **63 ms / 219 ms** | **0.04 ms / 0.13 ms** |
+
+First attempt, which did not work: return a stale copy of the last snapshot when the lock is busy. On the CI runner the
+copy aged past its limit and the reader then blocked anyway (that is where the 63 ms comes from). What works: readers
+announce themselves (`readersWaiting_`) and `submit()` steps aside while one is waiting, so a reader waits for at most
+one short critical section. Only `submit()` yields; the rare writers (press counts, pairing) are unchanged.
+
+Run `perf_bench` several times on your own machine before drawing conclusions: single outliers of 1-5 ms on a desktop
+are OS scheduling.
 
 ## Live loop timing
 

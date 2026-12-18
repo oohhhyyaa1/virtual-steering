@@ -77,6 +77,20 @@ class IconView(context: Context, private val name: String, var color: Int = Ui.A
                 c.drawLine(10.5f, 9f, 10.5f, 5f, p); c.drawLine(13.5f, 9f, 13.5f, 5f, p)
                 c.drawLine(12f, 17f, 12f, 21.5f, p)
             }
+            "star" -> {
+                path.reset()
+                for (i in 0 until 10) {
+                    val a = Math.toRadians(-90.0 + i * 36); val rad = if (i % 2 == 0) 9.5 else 4.2
+                    val x = (12 + rad * Math.cos(a)).toFloat(); val y = (12.6 + rad * Math.sin(a)).toFloat()
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                path.close(); c.drawPath(path, p)
+            }
+            "update" -> {
+                c.drawLine(12f, 4f, 12f, 14.5f, p)
+                c.drawLine(7.5f, 10.5f, 12f, 15f, p); c.drawLine(16.5f, 10.5f, 12f, 15f, p)
+                c.drawLine(5f, 19.5f, 19f, 19.5f, p)
+            }
             "wifi" -> {
                 for ((i, rad) in floatArrayOf(4f, 8f, 12f).withIndex()) {
                     r.set(12f - rad, 19f - rad, 12f + rad, 19f + rad)

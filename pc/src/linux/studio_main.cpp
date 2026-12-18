@@ -88,10 +88,12 @@ void setIcon(GLFWwindow* w) {
 
 int main(int argc, char** argv) {
     bool minimized = false;
+    std::string version = VS_VERSION;   // tests can pretend to be an older one
     std::string capture;   // tests: save the window as a .ppm picture after a moment, then quit
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--minimized")) minimized = true;
         else if (!std::strcmp(argv[i], "--capture") && i + 1 < argc) capture = argv[++i];
+        else if (!std::strcmp(argv[i], "--pretend-version") && i + 1 < argc) version = argv[++i];
         else if (!std::strcmp(argv[i], "--page") && i + 1 < argc) vs::setStudioPage(std::atoi(argv[++i]));
         else {
             std::printf("Virtual Steering Studio %s for Linux\n\nUsage: virtual-steering-studio [--minimized]\n"
@@ -233,10 +235,12 @@ int main(int argc, char** argv) {
     ImGui_ImplOpenGL3_Init("#version 130");
 
     std::vector<std::string> ips = vs::localIPv4Addresses();
+    vs::UpdateCheck update;
     vs::StudioContext studio{state, hub, profiles, detector, telemetry, ffb, padOk, pad.error(), workers,
-        invertPitch, rudderStick, outputMode, keyMap, keyMapMu, L"", saveActive, reloadActive, vs::hostName(), &ips, activity,
+        invertPitch, rudderStick, outputMode, keyMap, keyMapMu, L"", saveActive, reloadActive, vs::hostName(), &ips, activity, update,
         big, huge, smallFont, titleFont};
     activity.add("Virtual Steering Studio started");
+    update.start(version);
 
     if (minimized) glfwIconifyWindow(window);
     glfwShowWindow(window);
@@ -295,7 +299,7 @@ int main(int argc, char** argv) {
         }
         dd->DisplaySize = ImVec2(float(fw), float(fh));
         ImGui_ImplOpenGL3_RenderDrawData(dd);
-        if (!capture.empty() && ++frames == 90) {
+        if (!capture.empty() && ++frames == 90 + (version == VS_VERSION ? 0 : 600)) {
             std::vector<unsigned char> px(size_t(fw) * fh * 3);
             glPixelStorei(GL_PACK_ALIGNMENT, 1);
             glReadPixels(0, 0, fw, fh, GL_RGB, GL_UNSIGNED_BYTE, px.data());

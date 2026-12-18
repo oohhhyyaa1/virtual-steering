@@ -7,6 +7,7 @@
 #include "profiles/Profiles.h"
 #include "studio/Studio.h"
 #include "Screenshot.h"
+#include "Version.h"
 
 #include <winsock2.h>
 #include <windows.h>
@@ -292,11 +293,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
 
     std::vector<std::string> ips = vs::localIPv4Addresses();
     int ipRefresh = 0;
+    vs::UpdateCheck update;
     vs::StudioContext studio{state, hub, profiles, detector, telemetry, ffb, padOk, pad.error(),
         {{"Wi-Fi", &udp}, {"Discovery", &disc}, {"USB (adb)", &adb}, {"USB link", &tcp}, {"Bluetooth", &bt}},
-        invertPitch, rudderStick, outputMode, keyMap, keyMapMu, ini, saveActive, reloadActive, vs::hostName(), &ips, activity,
+        invertPitch, rudderStick, outputMode, keyMap, keyMapMu, ini, saveActive, reloadActive, vs::hostName(), &ips, activity, update,
         big, huge, smallFont, titleFont};
     activity.add("Virtual Steering Studio started");
+    update.start(VS_VERSION);
 
     bool done = false;
     std::chrono::steady_clock::time_point nextKeys{};

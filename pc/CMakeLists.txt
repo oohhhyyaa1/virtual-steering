@@ -75,6 +75,7 @@ if(NOT WIN32)
         src/linux/KeyboardLinux.cpp
         src/Keyboard.cpp
         src/Platform.cpp
+        src/Update.cpp
         src/profiles/Profiles.cpp
         src/studio/Studio.cpp
         ${imgui_SOURCE_DIR}/imgui.cpp
@@ -139,6 +140,7 @@ add_executable(VirtualSteering WIN32
     src/Gamepad.cpp
     src/Keyboard.cpp
     src/Platform.cpp
+    src/Update.cpp
     src/InputState.cpp
     src/net/Net.cpp
     src/net/UdpServer.cpp
@@ -154,7 +156,7 @@ add_executable(VirtualSteering WIN32
     src/Screenshot.cpp
     res/app.rc)
 target_include_directories(VirtualSteering PRIVATE src ${json_SOURCE_DIR}/include)
-target_link_libraries(VirtualSteering PRIVATE vigem imgui_lib ws2_32 iphlpapi winmm shell32 ole32 gdiplus)
+target_link_libraries(VirtualSteering PRIVATE vigem imgui_lib ws2_32 iphlpapi winmm shell32 ole32 gdiplus winhttp)
 if(MSVC)
 
     target_compile_options(VirtualSteering PRIVATE /utf-8 /W3 /wd4828)

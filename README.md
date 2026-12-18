@@ -28,7 +28,7 @@ Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.ex
 - **The game talks back.** Rumble reaches the phone, and supported games show speed, RPM, gear and lap times on a live dashboard.
 - **Cable, Wi-Fi or Bluetooth.** About 2 ms ping over USB. On weak Wi-Fi it holds your steering through short dropouts and replays button taps that got lost.
 - **Windows and Linux**, with the same app window on both.
-- **Free.** No ads, no account, no paid extras. It only talks to your own PC, and all the code is here to read.
+- **Free.** No ads, no account, no paid extras. The apps talk to each other, plus one look at GitHub a day for a new version, which you can turn off. All the code is here to read.
 
 It is not a replacement for a real force feedback wheel: the phone vibrates, it can't push back against your hands.
 
@@ -39,6 +39,7 @@ It is not a replacement for a real force feedback wheel: the phone vibrates, it 
 - **More buttons** in the GTA 5 and RDR2 presets: special ability, character wheel, phone, radio, whistle, satchel, journal, eagle eye.
 - **Key signs**: every control shows the Xbox button it sends (A, RB, D-pad...), or the keyboard key while the PC app is set to keyboard output. Can be turned off.
 - **Better on weak Wi-Fi**: the phone keeps its Wi-Fi awake while you play, short dropouts no longer let go of the controls, taps that got lost are replayed, and the phone finds the PC again if its address changes. In a test with about 30% of the packets lost, holding FIRE went from 5 interruptions in 12 seconds to none, and quick taps that arrived from 15 to 20 out of 25. Update both apps to get all of it.
+- **Update notes**: both apps tell you when a new version is out. Nothing is downloaded by itself.
 - **AMOLED mode**: pure black background that saves battery on AMOLED screens, with a tiny shift every minute against burn-in. Switch it on from the main menu or the settings.
 - **New square look** on the phone, Windows and Linux.
 - **Studio on Linux**: the same window as on Windows, with game profiles, automatic game detection and keyboard output.
@@ -114,6 +115,8 @@ It is not a replacement for a real force feedback wheel: the phone vibrates, it 
 <p align="center">
   <img src="assets/screenshots/phone-connect.png" width="60%" alt="Connect screen">
 </p>
+
+If you like it, a star on this repo helps other people find it.
 
 ## Setup
 1. **PC**: install the [ViGEmBus driver](https://github.com/nefarius/ViGEmBus/releases) (makes the virtual Xbox controller), then run `VirtualSteering.exe`.

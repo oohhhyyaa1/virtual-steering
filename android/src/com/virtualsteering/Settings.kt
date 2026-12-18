@@ -196,6 +196,22 @@ class Settings(context: Context) {
         get() = p.getBoolean("amoled", false)
         set(v) = p.edit().putBoolean("amoled", v).apply()
 
+    /** The "star the project" note on the menu: gone for good once answered. */
+    var starNoteDone: Boolean
+        get() = p.getBoolean("starNoteDone", false)
+        set(v) = p.edit().putBoolean("starNoteDone", v).apply()
+
+    // Update check, see Updates.kt
+    var checkUpdates: Boolean
+        get() = p.getBoolean("checkUpdates", true)
+        set(v) = p.edit().putBoolean("checkUpdates", v).apply()
+    var latestVersion: String
+        get() = p.getString("latestVersion", "") ?: ""
+        set(v) = p.edit().putString("latestVersion", v).apply()
+    var updateCheckedAt: Long
+        get() = p.getLong("updateCheckedAt", 0L)
+        set(v) = p.edit().putLong("updateCheckedAt", v).apply()
+
     /** Dashboard units. */
     var mph: Boolean
         get() = p.getBoolean("mph", false)

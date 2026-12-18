@@ -35,6 +35,7 @@ class MainActivity : Activity() {
     private var sender: Thread? = null
     @Volatile private var v2: V2Session? = null
     @Volatile private var dashboard: DashboardView? = null
+    private var firstStart = false
     private var attemptToken = 0   // bumped by every new connect attempt; stale auto-retries check it and stop
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,8 +45,10 @@ class MainActivity : Activity() {
         Ui.amoled = settings.amoled
         tilt = Tilt(this)
         state.mode = settings.mode
+        firstStart = Welcome.shouldShow(this)
         showConnect("")
-        if (Welcome.shouldShow(this)) Welcome.open(this)
+        if (firstStart) Welcome.open(this)
+        Updates.check(settings) { ui.post { if (control == null && !isFinishing) showConnect(status.text.toString()) } }
         // Always open on the main menu; "Reconnect" there is one tap. Auto-reconnect is for dropped links.
     }
 
@@ -151,10 +154,22 @@ class MainActivity : Activity() {
         }
         left.addView(section("DISPLAY"))
         look()
+        left.addView(section("UPDATES"))
+        left.addView(CheckBox(this).apply {
+            text = "Tell me about new versions (asks GitHub once a day)"
+            setTextColor(Ui.TEXT_DIM)
+            isChecked = settings.checkUpdates
+            setOnCheckedChangeListener { _, c -> settings.checkUpdates = c; if (c) Updates.check(settings) { ui.post { if (control == null) showConnect("") } } }
+        })
 
         // ----- right: status + connection cards -----
         status = Ui.text(this, message, 14f, Ui.WARN, bold = true).apply { setPadding(0, 0, 0, dp(8f).toInt()) }
         right.addView(status)
+        // At most one note: a new version first, otherwise the friendly ask for a star (not on the very first start).
+        val update = Updates.available(settings)
+        if (update != null) right.addView(note("update", "Version $update is out.", "Get it", "Later", { openWeb(Updates.RELEASE_PAGE) }) { Updates.later = true }, noteLp())
+        else if (!settings.starNoteDone && !firstStart) right.addView(
+            note("star", "Enjoying it? A star on GitHub would be great.", "Star", "No thanks", { openWeb(Updates.REPO) }) { settings.starNoteDone = true }, noteLp())
 
         right.addView(connCard("wifi", "Wi-Fi  ·  easiest", "Phone and PC on the same Wi-Fi. Finds your PC by itself.").apply {
             addView(Ui.pill(this@MainActivity, "Find my PC", primary = true) { searchWifi() }, Ui.lp(topDp = 10f, c = this@MainActivity))
@@ -200,6 +215,27 @@ class MainActivity : Activity() {
         Ui.enter(left, 0); Ui.enter(right, 70)
         hideSystemBars()
     }
+
+    private fun noteLp() = Ui.lp().apply { bottomMargin = dp(12f).toInt() }
+
+    /** One line on the menu with two buttons, never a pop-up. Both hide it; [done] remembers that. */
+    private fun note(icon: String, text: String, yes: String, no: String, open: () -> Unit, done: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = Ui.box(this@MainActivity, Ui.CARD, Ui.CARD_STROKE)
+        val p = dp(8f).toInt()
+        setPadding(p * 2, p, p, p)
+        fun button(t: String, color: Int, f: () -> Unit) = Ui.pill(this@MainActivity, t) { f(); done(); visibility = View.GONE }
+            .apply { textSize = 13f; setTextColor(color); setPadding(p * 2, p, p * 2, p) }
+        addView(IconView(this@MainActivity, icon), LinearLayout.LayoutParams(dp(22f).toInt(), dp(22f).toInt()).apply { rightMargin = p })
+        addView(Ui.text(this@MainActivity, text, 13f), LinearLayout.LayoutParams(0, -2, 1f))
+        addView(button(yes, Ui.TEAL, open), LinearLayout.LayoutParams(-2, -2).apply { leftMargin = p; rightMargin = p })
+        addView(button(no, Ui.TEXT_DIM) {})
+    }
+
+    private fun openWeb(url: String) = try {
+        startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+    } catch (_: Exception) { Toast.makeText(this, url, Toast.LENGTH_LONG).show() }
 
     private fun section(t: String) = Ui.text(this, t, 12f, Ui.TEXT_DIM, bold = true).apply {
         letterSpacing = 0.15f

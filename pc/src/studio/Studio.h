@@ -8,6 +8,7 @@
 #include "net/Session.h"
 #include "profiles/Profiles.h"
 #include "telemetry/Telemetry.h"
+#include "Update.h"
 
 #include <imgui.h>
 
@@ -54,6 +55,7 @@ struct StudioContext {
     std::string host;
     std::vector<std::string>* ips;
     ActivityLog& log;
+    UpdateCheck& update;
     ImFont* fontBig = nullptr;            // 34 px numbers
     ImFont* fontHuge = nullptr;           // 72 px speed / gear
     ImFont* fontSmall = nullptr;          // 13 px labels

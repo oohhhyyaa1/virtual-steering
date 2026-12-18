@@ -557,7 +557,40 @@ void getStarted(StudioContext& c, float W, float h) {
     endPanel();
 }
 
+// One line in the empty corner of the Home page: a new version, or else a friendly ask for a star on GitHub.
+// Never a pop-up. "Later" lasts until the app restarts, an answer to the star note lasts for good.
+void homeNote(StudioContext& c) {
+    static const std::filesystem::path seen = platform::configDir() / "star-note-done";
+    static bool star = [] { std::error_code ec; return !std::filesystem::exists(seen, ec); }();
+    static bool later = false;
+    const std::string version = later ? "" : c.update.available();
+    if (version.empty() && !star) return;
+    const bool isUpdate = !version.empty();
+    const std::string text = isUpdate ? "Version " + version + " is out." : "Enjoying it? A star on GitHub would be great.";
+    const char* yes = isUpdate ? "Get it" : "Star on GitHub";
+    const char* no = isUpdate ? "Later" : "No thanks";
+    const ImVec2 back = ImGui::GetCursorPos();
+    const float bw1 = ImGui::CalcTextSize(yes).x + 24, bw2 = ImGui::CalcTextSize(no).x + 24;
+    const float w = ImGui::CalcTextSize(text.c_str()).x + bw1 + bw2 + 24;
+    ImGui::SetCursorPos(ImVec2(back.x + ImGui::GetContentRegionAvail().x - w, back.y + 18));
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(isUpdate ? col::text : col::dim, "%s", text.c_str());
+    ImGui::SameLine(0, 16);
+    if (isUpdate) ImGui::PushStyleColor(ImGuiCol_Button, col::accent);
+    const bool a = ImGui::Button(yes, ImVec2(bw1, 0));
+    if (isUpdate) ImGui::PopStyleColor();
+    ImGui::SameLine(0, 8);
+    const bool b = ImGui::Button(no, ImVec2(bw2, 0));
+    ImGui::SetCursorPos(back);
+    if (a) platform::openUrl(isUpdate ? UpdateCheck::kReleasePage : "https://github.com/oohhhyyaa1/virtual-steering");
+    if (a || b) {
+        if (isUpdate) later = true;
+        else { star = false; std::ofstream(seen) << "1"; }
+    }
+}
+
 void pageOverview(StudioContext& c, const Live& L) {
+    homeNote(c);
     label("VIRTUAL STEERING STUDIO");
     if (g_big) ImGui::PushFont(g_big);
     ImGui::TextUnformatted("Home");
@@ -1207,7 +1240,7 @@ void pageSettings(StudioContext& c, const Live& L) {
     float W = ImGui::GetContentRegionAvail().x;
     float half = (W - 10) / 2;
 
-    beginPanel("s1", ImVec2(half, 350), "OUTPUT TO GAMES (active profile)");
+    beginPanel("s1", ImVec2(half, 410), "OUTPUT TO GAMES (active profile)");
     int om = c.outputMode;
     bool omChanged = ImGui::RadioButton("Xbox controller", &om, 0);
     ImGui::SameLine(); omChanged |= ImGui::RadioButton("Keyboard", &om, 1);
@@ -1219,10 +1252,12 @@ void pageSettings(StudioContext& c, const Live& L) {
     label("Sticks: steer/roll = left X, pitch = left Y, rudder = right X. Gas = RT, brake = LT.");
     endPanel();
     ImGui::SameLine();
-    beginPanel("s2", ImVec2(half, 350), "APPLICATION");
+    beginPanel("s2", ImVec2(half, 410), "APPLICATION");
     // Asking the system every frame would mean a registry or file read 60 times a second.
     static bool autostart = platform::autostart();
     if (toggle(platform::autostartLabel(), &autostart)) { platform::setAutostart(autostart); autostart = platform::autostart(); }
+    static bool updates = UpdateCheck::enabled();
+    if (toggle("Tell me about new versions (asks GitHub once a day)", &updates)) c.update.setEnabled(updates);
     label(platform::kWindows ? "Closing the window keeps Virtual Steering running in the tray."
                              : "Closing the window quits. Minimize it to keep playing.");
     ImGui::Spacing();
@@ -1234,6 +1269,7 @@ void pageSettings(StudioContext& c, const Live& L) {
     ImGui::Spacing();
     label("ABOUT");
     ImGui::Text("Virtual Steering Studio " VS_VERSION "  ·  protocol v2 (v1 compatible)");
+    if (std::string st = c.update.status(); !st.empty()) label(st.c_str());
     endPanel();
 
     if (c.outputMode != 0) {

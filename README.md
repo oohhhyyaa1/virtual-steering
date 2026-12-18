@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/logo.png" width="120" alt="Virtual Steering logo"></p>
 
-<h1 align="center">Virtual Steering 1.3.1</h1>
+<h1 align="center">Virtual Steering 1.3.2</h1>
 
 <p align="center"><i>Your phone. Your wheel. Your simulator.</i></p>
 
@@ -17,6 +17,9 @@ The PC sees a normal <b>Xbox 360 controller</b> (or keyboard keys), so it works 
 Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.exe (C++) ──► virtual Xbox 360 pad / keyboard ──► game
                    ◄── force feedback · game telemetry · profile ──
 ```
+
+## New in 1.3.2
+- **Linux fixes** (tested on Ubuntu 26.04 with XFCE, driving Slow Roads in Firefox): the app could not receive the phone after a restart once USB/adb had been used, and SHOT now works on XFCE.
 
 ## New in 1.3.1
 - **Lower Bluetooth lag**: fewer, bundled messages over Bluetooth (typical ping about 50 ms instead of 30–160 ms with spikes). USB and Wi-Fi are unchanged.

@@ -27,7 +27,7 @@ namespace {
 std::atomic<bool> g_quit{false};
 void onSignal(int) { g_quit = true; }
 
-const char* kVersion = "1.3.1";
+const char* kVersion = "1.3.2";
 
 void usage() {
     std::printf(

@@ -3,6 +3,7 @@
 #include <imgui_internal.h>
 
 #include "Platform.h"
+#include "analysis/Analyzer.h"
 #include "Version.h"
 
 #ifdef _WIN32
@@ -93,9 +94,10 @@ std::vector<std::pair<std::string, std::chrono::system_clock::time_point>> Activ
 
 namespace {
 
-enum Page { POverview, PProfiles, PDiagnostics, PGames, PDashboard, PFeedback, PSettings, PSessions, PCount };   // new pages go at the end: setStudioPage numbers stay stable
-const char* kPageNames[] = {"Overview", "Profiles", "Diagnostics", "Game Integrations", "Dashboard", "Force Feedback", "Settings", "Sessions"};
+enum Page { POverview, PProfiles, PDiagnostics, PGames, PDashboard, PFeedback, PSettings, PSessions, PAnalyzer, PCount };   // new pages go at the end: setStudioPage numbers stay stable
+const char* kPageNames[] = {"Overview", "Profiles", "Diagnostics", "Game Integrations", "Dashboard", "Force Feedback", "Settings", "Sessions", "Analyzer"};
 int g_page = POverview;
+std::filesystem::path g_analyzeRequest;   // set by the Sessions page or studioAnalyze(): open this recording
 
 // History for diagnostics graphs (sampled every frame, ~60 Hz).
 constexpr int kHist = 240;
@@ -962,6 +964,169 @@ void pageDiagnostics(StudioContext& c, const Live& L) {
     label("Gyroscope state and calibration are shown live on the phone: Settings > Steering Lab.");
 }
 
+// ---------- Analyzer: graphs, laps, comparison, metrics, coach for a recorded session ----------
+
+struct Series { const char* id; const char* label; const char* unit; uint32_t needs; float (*get)(const TelemetryFrame&); ImVec4 color; bool on; };
+float gSpeed(const TelemetryFrame& f) { return f.speedMps * 3.6f; } float gRpm(const TelemetryFrame& f) { return f.rpm; }
+float gThr(const TelemetryFrame& f) { return f.throttle * 100.f; } float gBrk(const TelemetryFrame& f) { return f.brake * 100.f; }
+float gSteer(const TelemetryFrame& f) { return f.steer * 100.f; } float gGear(const TelemetryFrame& f) { return f.gear; }
+float gFuel(const TelemetryFrame& f) { return f.fuelL; } float gEng(const TelemetryFrame& f) { return f.engineTempC; } float gOil(const TelemetryFrame& f) { return f.oilTempC; }
+float gT0(const TelemetryFrame& f) { return f.tyreTempC[0]; } float gT1(const TelemetryFrame& f) { return f.tyreTempC[1]; } float gT2(const TelemetryFrame& f) { return f.tyreTempC[2]; } float gT3(const TelemetryFrame& f) { return f.tyreTempC[3]; }
+
+void pageAnalyzer(StudioContext& c, const Live& L) {
+    (void)L;
+    pageHeader("Analyzer", "Look at a recorded session: graphs, laps, comparison. Everything comes from the recorded samples.");
+    if (!c.recorder) { label("Recording is not available in this build."); return; }
+    static Series series[] = {
+        {"speed", "Speed", "km/h", TvSpeed, gSpeed, ImVec4(0.14f, 0.66f, 1.f, 1), true}, {"rpm", "RPM", "rpm", TvRpm, gRpm, ImVec4(1.f, 0.67f, 0.21f, 1), true},
+        {"thr", "Throttle", "%", TvInputs, gThr, ImVec4(0.49f, 1.f, 0.42f, 1), true}, {"brk", "Brake", "%", TvInputs, gBrk, ImVec4(1.f, 0.25f, 0.29f, 1), true},
+        {"steer", "Steering", "%", TvInputs, gSteer, ImVec4(0.8f, 0.6f, 1.f, 1), false}, {"gear", "Gear", "", TvGear, gGear, ImVec4(0.9f, 0.9f, 0.5f, 1), false},
+        {"fuel", "Fuel", "L", TvFuel, gFuel, ImVec4(0.6f, 0.9f, 0.9f, 1), false}, {"eng", "Engine temp", "C", TvEngineTemp, gEng, ImVec4(1.f, 0.5f, 0.3f, 1), false},
+        {"oil", "Oil temp", "C", TvOilTemp, gOil, ImVec4(0.9f, 0.7f, 0.3f, 1), false},
+        {"t0", "Tyre FL", "C", TvTyreTemp, gT0, ImVec4(0.7f, 0.7f, 0.9f, 1), false}, {"t1", "Tyre FR", "C", TvTyreTemp, gT1, ImVec4(0.6f, 0.8f, 0.9f, 1), false},
+        {"t2", "Tyre RL", "C", TvTyreTemp, gT2, ImVec4(0.5f, 0.7f, 0.8f, 1), false}, {"t3", "Tyre RR", "C", TvTyreTemp, gT3, ImVec4(0.4f, 0.6f, 0.7f, 1), false},
+    };
+    static SessionInfo info; static std::vector<Sample> data; static std::vector<analysis::Lap> laps; static std::string loadMsg;
+    static double v0 = 0, v1 = 1; static int lapA = 0, lapB = 0; static bool haveCmp = false; static analysis::Comparison cmp;
+    static std::vector<analysis::Metric> mets; static double metV0 = -1, metV1 = -1; static std::vector<analysis::Note> notes;
+    static std::vector<SessionInfo> lib; static auto libAt = std::chrono::steady_clock::time_point{};
+    auto now = std::chrono::steady_clock::now();
+    if (libAt == std::chrono::steady_clock::time_point{} || now - libAt > std::chrono::seconds(4)) { lib = sessions::list(c.recorder->folder()); libAt = now; }
+    auto open = [&](const std::filesystem::path& p) {
+        data.clear(); laps.clear(); haveCmp = false; mets.clear(); notes.clear(); loadMsg.clear(); metV0 = metV1 = -1; lapA = lapB = 0;
+        if (!sessions::load(p, info, data)) { loadMsg = "Could not open: " + info.error; data.clear(); return; }
+        laps = analysis::findLaps(data); v0 = 0; v1 = data.empty() ? 1 : data.back().tMs + 1.0;
+        notes = analysis::coach(data, laps, 0, 0);
+        if (!info.complete) loadMsg = "This recording is INCOMPLETE (interrupted): the analysis covers what was saved." + (info.error.empty() ? std::string() : " " + info.error);
+    };
+    if (!g_analyzeRequest.empty()) { open(g_analyzeRequest); g_analyzeRequest.clear(); }
+
+    float W = ImGui::GetContentRegionAvail().x;
+    // session picker
+    {
+        std::string cur = data.empty() ? "Choose a recording..." : info.name;
+        ImGui::SetNextItemWidth(420);
+        if (ImGui::BeginCombo("##sess", cur.c_str())) {
+            for (auto& s : lib) if (ImGui::Selectable((s.name + (s.complete ? "" : "  (incomplete)") + "##" + s.path.string()).c_str(), !data.empty() && s.path == info.path)) open(s.path);
+            ImGui::EndCombo();
+        }
+        if (!loadMsg.empty()) { ImGui::SameLine(); ImGui::TextColored(col::orange, "%s", loadMsg.c_str()); }
+    }
+    if (data.empty()) { if (lib.empty()) label("No recordings yet. Record a session on the Sessions page first."); return; }
+
+    // ---- graph ----
+    beginPanel("graph", ImVec2(W, 330), "GRAPH");
+    ImGui::BeginGroup();
+    for (auto& s : series) { bool avail = (info.validMask & s.needs) == s.needs; if (!avail) ImGui::BeginDisabled(); ImGui::PushStyleColor(ImGuiCol_Text, u32(s.color)); ImGui::Checkbox(s.label, &s.on); ImGui::PopStyleColor(); if (!avail) ImGui::EndDisabled(); ImGui::SameLine(0, 14); }
+    ImGui::EndGroup();
+    ImVec2 pos = ImGui::GetCursorScreenPos(); ImVec2 sz(ImGui::GetContentRegionAvail().x - 4, 230);
+    ImGui::InvisibleButton("##plot", sz);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->AddRectFilled(pos, ImVec2(pos.x + sz.x, pos.y + sz.y), u32(col::bg2));
+    dl->AddRect(pos, ImVec2(pos.x + sz.x, pos.y + sz.y), u32(col::border));
+    const bool hovered = ImGui::IsItemHovered();
+    ImGuiIO& io = ImGui::GetIO();
+    double span = v1 - v0;
+    if (hovered) {
+        double mx = v0 + (io.MousePos.x - pos.x) / sz.x * span;
+        if (io.MouseWheel != 0) { double k = io.MouseWheel > 0 ? 0.8 : 1.25; double ns = std::clamp(span * k, 500.0, data.back().tMs + 1.0); double f = (mx - v0) / span; v0 = mx - f * ns; v1 = v0 + ns; }
+        if (ImGui::IsMouseDragging(ImGuiMouseButton_Left, 3.f)) { double d = -io.MouseDelta.x / sz.x * span; v0 += d; v1 += d; }
+        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) { v0 = 0; v1 = data.back().tMs + 1.0; }
+        span = v1 - v0; if (v0 < 0) { v1 -= v0; v0 = 0; } if (v1 > data.back().tMs + 1.0) { double o = v1 - (data.back().tMs + 1.0); v0 = std::max(0.0, v0 - o); v1 = data.back().tMs + 1.0; } span = v1 - v0;
+    }
+    auto lower = [&](double t) { return std::lower_bound(data.begin(), data.end(), t, [](const Sample& s, double x) { return s.tMs < x; }) - data.begin(); };
+    size_t a0 = lower(v0), a1 = lower(v1);
+    dl->PushClipRect(pos, ImVec2(pos.x + sz.x, pos.y + sz.y), true);
+    for (const analysis::Lap& l : laps) { float x = pos.x + float((l.startMs - v0) / span) * sz.x; if (x > pos.x && x < pos.x + sz.x) dl->AddLine(ImVec2(x, pos.y), ImVec2(x, pos.y + sz.y), u32(col::border)); }
+    for (auto& s : series) {
+        if (!s.on || (info.validMask & s.needs) != s.needs) continue;
+        float lo = 1e30f, hi = -1e30f;
+        for (size_t i = a0; i < a1 && i < data.size(); ++i) if ((data[i].f.valid & s.needs) == s.needs) { float v = s.get(data[i].f); lo = std::min(lo, v); hi = std::max(hi, v); }
+        if (lo > hi) continue; if (hi - lo < 1e-3f) { lo -= 1; hi += 1; }
+        auto Y = [&](float v) { return pos.y + sz.y - 6 - (v - lo) / (hi - lo) * (sz.y - 12); };
+        int cols = int(sz.x); ImVec2 prev(-1, 0); bool hasPrev = false;
+        for (int x = 0; x < cols; ++x) {
+            size_t i0 = lower(v0 + span * x / cols), i1 = lower(v0 + span * (x + 1) / cols); if (i1 <= i0) i1 = std::min(i0 + 1, data.size());
+            float mn = 1e30f, mxv = -1e30f, first = 0, last = 0; bool any = false;
+            for (size_t i = i0; i < i1 && i < data.size(); ++i) { if ((data[i].f.valid & s.needs) != s.needs) continue; float v = s.get(data[i].f); if (!any) first = v; last = v; mn = std::min(mn, v); mxv = std::max(mxv, v); any = true; }
+            if (!any) { hasPrev = false; continue; }
+            ImVec2 a(pos.x + x, Y(first)); if (hasPrev) dl->AddLine(prev, a, u32(s.color), 1.5f);
+            if (mxv > mn) dl->AddLine(ImVec2(pos.x + x, Y(mn)), ImVec2(pos.x + x, Y(mxv)), u32(s.color), 1.5f);
+            prev = ImVec2(pos.x + x, Y(last)); hasPrev = true;
+        }
+    }
+    dl->PopClipRect();
+    // time axis
+    for (int k = 0; k <= 6; ++k) { double t = v0 + span * k / 6; char b[24]; std::snprintf(b, sizeof b, "%.1fs", t / 1000.0); dl->AddText(ImVec2(pos.x + sz.x * k / 6 + (k == 6 ? -40 : 2), pos.y + sz.y - 16), u32(col::dim), b); }
+    // cursor and values
+    if (hovered) {
+        float x = io.MousePos.x; dl->AddLine(ImVec2(x, pos.y), ImVec2(x, pos.y + sz.y), u32(col::text, 0.5f));
+        double t = v0 + (x - pos.x) / sz.x * span; size_t i = std::min<size_t>(lower(t), data.size() - 1);
+        ImGui::BeginTooltip(); ImGui::Text("t = %.2f s  (sample %zu)", data[i].tMs / 1000.0, i);
+        for (auto& s : series) if (s.on && (data[i].f.valid & s.needs) == s.needs) { ImGui::TextColored(s.color, "%s", s.label); ImGui::SameLine(110); ImGui::Text("%.1f %s", s.get(data[i].f), s.unit); }
+        ImGui::EndTooltip();
+    }
+    label("Mouse wheel: zoom   drag: move   double-click: show everything.   Each line is scaled to its own range so shapes are easy to compare.");
+    endPanel();
+
+    // ---- metrics for the visible range ----
+    if (metV0 != v0 || metV1 != v1) { mets = analysis::metrics(data, a0, a1, laps); metV0 = v0; metV1 = v1; }
+    beginPanel("metrics", ImVec2(W / 2 - 6, 320), "SUMMARY OF WHAT IS SHOWN IN THE GRAPH");
+    if (ImGui::BeginTable("met", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY, ImVec2(0, 270))) {
+        for (auto& m : mets) { ImGui::TableNextRow(); ImGui::TableNextColumn(); ImGui::TextUnformatted(m.name.c_str()); if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", m.how.c_str());
+            ImGui::TableNextColumn(); ImGui::TextColored(m.available ? col::text : col::dim, "%s", m.value.c_str()); }
+        ImGui::EndTable();
+    }
+    endPanel(); ImGui::SameLine();
+
+    // ---- laps ----
+    beginPanel("laps", ImVec2(W / 2 - 6, 320), "LAPS");
+    if (laps.empty()) label("The game did not report lap numbers in this recording, so there are no laps to list.");
+    else {
+        uint32_t best = 0xFFFFFFFF; for (auto& l : laps) if (l.complete) best = std::min(best, l.timeMs);
+        if (ImGui::BeginTable("lp", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY, ImVec2(0, 200))) {
+            ImGui::TableSetupColumn("Lap"); ImGui::TableSetupColumn("Time"); ImGui::TableSetupColumn("Status"); ImGui::TableSetupColumn("A"); ImGui::TableSetupColumn("B"); ImGui::TableHeadersRow();
+            for (auto& l : laps) {
+                ImGui::TableNextRow(); ImGui::TableNextColumn();
+                if (ImGui::Selectable((std::to_string(l.number) + "##l" + std::to_string(l.startMs)).c_str(), false)) { v0 = l.startMs; v1 = l.endMs + 1.0; }
+                ImGui::TableNextColumn(); ImGui::TextColored(l.complete && l.timeMs == best ? col::green : col::text, "%s%s", analysis::lapTimeText(l.timeMs).c_str(), l.timeFromGame ? "" : "*");
+                ImGui::TableNextColumn(); ImGui::TextColored(l.complete ? col::dim : col::orange, "%s", l.complete ? "complete" : "partial");
+                ImGui::TableNextColumn(); if (ImGui::RadioButton(("##a" + std::to_string(l.startMs)).c_str(), lapA == l.number)) { lapA = l.number; haveCmp = false; }
+                ImGui::TableNextColumn(); if (ImGui::RadioButton(("##b" + std::to_string(l.startMs)).c_str(), lapB == l.number)) { lapB = l.number; haveCmp = false; }
+            }
+            ImGui::EndTable();
+        }
+        label("Click a lap number to show it in the graph. * = time measured from the samples (the game gave no lap time).");
+        if (lapA && lapB && lapA != lapB) {
+            if (!haveCmp) { const analysis::Lap *A = nullptr, *B = nullptr; for (auto& l : laps) { if (l.number == lapA) A = &l; if (l.number == lapB) B = &l; } if (A && B) { cmp = analysis::compareLaps(data, *A, *B); notes = analysis::coach(data, laps, lapA, lapB); haveCmp = true; } }
+            if (haveCmp && !cmp.comparable) ImGui::TextColored(col::orange, "Cannot compare lap %d and lap %d: %s", lapA, lapB, cmp.reason.c_str());
+            else if (haveCmp) ImGui::Text("Lap %d vs lap %d: %+.3f s (distance along the lap, aligned by distance driven)", lapB, lapA, cmp.lapDeltaMs / 1000.0);
+        } else label("Pick lap A (reference) and lap B to compare them.");
+    }
+    endPanel();
+
+    // ---- comparison plot ----
+    if (haveCmp && cmp.comparable) {
+        beginPanel("cmp", ImVec2(W, 250), "LAP COMPARISON (by distance driven; solid = lap B, dim = lap A)");
+        ImVec2 p = ImGui::GetCursorScreenPos(); ImVec2 s2(ImGui::GetContentRegionAvail().x - 4, 170); ImGui::InvisibleButton("##cmp", s2);
+        ImDrawList* d2 = ImGui::GetWindowDrawList(); d2->AddRectFilled(p, ImVec2(p.x + s2.x, p.y + s2.y), u32(col::bg2)); d2->AddRect(p, ImVec2(p.x + s2.x, p.y + s2.y), u32(col::border));
+        auto plot = [&](const std::vector<float>& v, float lo, float hi, ImVec4 colr, float thick) { if (v.size() < 2 || hi <= lo) return; for (size_t i = 1; i < v.size(); ++i) d2->AddLine(ImVec2(p.x + s2.x * (i - 1) / (v.size() - 1), p.y + s2.y - 6 - (v[i - 1] - lo) / (hi - lo) * (s2.y - 12)), ImVec2(p.x + s2.x * i / (v.size() - 1), p.y + s2.y - 6 - (v[i] - lo) / (hi - lo) * (s2.y - 12)), u32(colr), thick); };
+        float lo = 1e9f, hi = -1e9f; for (float x : cmp.speedA) { lo = std::min(lo, x); hi = std::max(hi, x); } for (float x : cmp.speedB) { lo = std::min(lo, x); hi = std::max(hi, x); }
+        plot(cmp.speedA, lo, hi, ImVec4(0.14f, 0.66f, 1.f, 0.45f), 1.5f); plot(cmp.speedB, lo, hi, ImVec4(0.14f, 0.66f, 1.f, 1.f), 2.f);
+        if (!cmp.brakeA.empty()) { plot(cmp.brakeA, 0, 1, ImVec4(1.f, 0.25f, 0.29f, 0.4f), 1.f); plot(cmp.brakeB, 0, 1, ImVec4(1.f, 0.25f, 0.29f, 1.f), 1.5f); plot(cmp.throttleA, 0, 1, ImVec4(0.49f, 1.f, 0.42f, 0.4f), 1.f); plot(cmp.throttleB, 0, 1, ImVec4(0.49f, 1.f, 0.42f, 1.f), 1.5f); }
+        float dlo = 1e9f, dhi = -1e9f; for (float x : cmp.deltaS) { dlo = std::min(dlo, x); dhi = std::max(dhi, x); } if (dhi - dlo < 0.05f) { dlo -= 0.05f; dhi += 0.05f; }
+        plot(cmp.deltaS, dlo, dhi, ImVec4(1.f, 0.8f, 0.2f, 1.f), 2.f);
+        for (auto& h : cmp.hotspots) d2->AddRectFilled(ImVec2(p.x + s2.x * h.from, p.y), ImVec2(p.x + s2.x * h.to, p.y + s2.y), u32(col::orange, 0.12f));
+        ImGui::TextColored(ImVec4(0.14f, 0.66f, 1.f, 1), "speed"); ImGui::SameLine(); ImGui::TextColored(ImVec4(0.49f, 1.f, 0.42f, 1), "throttle"); ImGui::SameLine(); ImGui::TextColored(ImVec4(1.f, 0.25f, 0.29f, 1), "brake"); ImGui::SameLine(); ImGui::TextColored(ImVec4(1.f, 0.8f, 0.2f, 1), "time difference (B - A): %+.2f s at the end, scale %.2f..%.2f s", cmp.deltaS.back(), dlo, dhi); ImGui::SameLine(); label("   shaded: the 3 places where the speeds differ most");
+        endPanel();
+    }
+
+    // ---- coach ----
+    beginPanel("coach", ImVec2(W, std::max(180.f, ImGui::GetContentRegionAvail().y - 8)), "WHAT THE DATA SHOWS (rule-based; observations first, recommendations are suggestions to review, not instructions)");
+    for (auto& n : notes) { if (n.recommendation) ImGui::TextColored(col::orange, "Possible recommendation: %s", n.text.c_str()); else ImGui::TextWrapped("Observation: %s", n.text.c_str()); }
+    endPanel();
+}
+
 // ---------- Sessions: telemetry recording and the session library ----------
 std::string fmtDuration(uint32_t ms) { char b[24]; uint32_t s = ms / 1000; if (s >= 3600) std::snprintf(b, sizeof b, "%u:%02u:%02u", s / 3600, (s / 60) % 60, s % 60); else std::snprintf(b, sizeof b, "%u:%02u", s / 60, s % 60); return b; }
 std::string fmtBytes(uint64_t n) { char b[24]; if (n >= 1048576) std::snprintf(b, sizeof b, "%.1f MB", n / 1048576.0); else std::snprintf(b, sizeof b, "%.0f KB", n / 1024.0); return b; }
@@ -1031,6 +1196,7 @@ void pageSessions(StudioContext& c, const Live& L) {
             std::filesystem::path out = s.path; out.replace_extension(".csv"); std::string err;
             msg = sessions::exportCsv(s.path, out, err) ? "Exported " + platform::utf8(out) : "Export failed: " + err;
         }
+        ImGui::SameLine(); if (ImGui::Button("Open in Analyzer")) { g_analyzeRequest = s.path; g_page = PAnalyzer; }
         ImGui::SameLine(); if (ImGui::Button("Open folder")) platform::openPath(rec.folder());
         ImGui::SameLine();
         if (!confirmDelete) { if (ImGui::Button("Delete")) confirmDelete = true; }
@@ -1469,6 +1635,18 @@ void pageSettings(StudioContext& c, const Live& L) {
 
 void setStudioPage(int page) { g_page = std::clamp(page, 0, PCount - 1); }
 
+bool studioOpenPage(const char* name) {
+    std::string n = name ? name : "";
+    for (auto& ch : n) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    for (int i = 0; i < PCount; ++i) {
+        std::string k = kPageNames[i];
+        for (auto& ch : k) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        if (k == n) { g_page = i; return true; }
+    }
+    return false;
+}
+void studioAnalyze(const std::string& path) { g_analyzeRequest = path; g_page = PAnalyzer; }
+
 void drawStudio(StudioContext& c) {
     g_big = c.fontBig; g_huge = c.fontHuge; g_small = c.fontSmall; g_title = c.fontTitle;
     Live L;
@@ -1517,6 +1695,7 @@ void drawStudio(StudioContext& c) {
     case PFeedback: pageFeedback(c, L); break;
     case PSettings: pageSettings(c, L); break;
     case PSessions: pageSessions(c, L); break;
+    case PAnalyzer: pageAnalyzer(c, L); break;
     }
     ImGui::EndChild();
     ImGui::End();

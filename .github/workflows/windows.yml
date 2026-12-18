@@ -19,6 +19,9 @@ jobs:
         run: pc\build\Release\protocol_test.exe
       - name: Recording tests
         run: pc\build\Release\recorder_test.exe
+
+      - name: Analyzer tests (laps, metrics, comparison, coach)
+        run: pc\build\Release\analyzer_test.exe
       - name: Performance baseline (prints numbers, never fails)
         run: pc\build\Release\perf_bench.exe
       - name: App starts and keeps running

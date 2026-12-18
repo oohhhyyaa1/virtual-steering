@@ -55,6 +55,10 @@ if(NOT WIN32)
     target_include_directories(recorder_test PRIVATE src)
     target_link_libraries(recorder_test PRIVATE Threads::Threads)
 
+    add_executable(analyzer_test tools/analyzer_test.cpp src/analysis/Analyzer.cpp src/telemetry/Recorder.cpp)
+    target_include_directories(analyzer_test PRIVATE src)
+    target_link_libraries(analyzer_test PRIVATE Threads::Threads)
+
     add_executable(session_tool tools/session_tool.cpp src/telemetry/Recorder.cpp)
     target_include_directories(session_tool PRIVATE src)
     target_link_libraries(session_tool PRIVATE Threads::Threads)
@@ -93,6 +97,7 @@ if(NOT WIN32)
         src/Update.cpp
         src/profiles/Profiles.cpp
         src/studio/Studio.cpp
+        src/analysis/Analyzer.cpp
         ${imgui_SOURCE_DIR}/imgui.cpp
         ${imgui_SOURCE_DIR}/imgui_draw.cpp
         ${imgui_SOURCE_DIR}/imgui_tables.cpp
@@ -170,6 +175,7 @@ add_executable(VirtualSteering WIN32
     src/telemetry/Telemetry.cpp src/telemetry/Recorder.cpp
     src/feedback/ForceFeedback.cpp
     src/studio/Studio.cpp
+    src/analysis/Analyzer.cpp
     src/Screenshot.cpp
     res/app.rc)
 target_include_directories(VirtualSteering PRIVATE src ${json_SOURCE_DIR}/include)
@@ -201,6 +207,13 @@ target_include_directories(recorder_test PRIVATE src)
 target_link_libraries(recorder_test PRIVATE ws2_32)
 if(MSVC)
     target_compile_options(recorder_test PRIVATE /utf-8)
+endif()
+
+add_executable(analyzer_test tools/analyzer_test.cpp src/analysis/Analyzer.cpp src/telemetry/Recorder.cpp)
+target_include_directories(analyzer_test PRIVATE src)
+target_link_libraries(analyzer_test PRIVATE ws2_32)
+if(MSVC)
+    target_compile_options(analyzer_test PRIVATE /utf-8)
 endif()
 
 add_executable(session_tool tools/session_tool.cpp src/telemetry/Recorder.cpp)

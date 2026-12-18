@@ -65,6 +65,10 @@ struct StudioContext {
 };
 
 void applyStudioTheme();
+// Opens the Studio on a page by name ("analyzer", "sessions", ...). Returns false for an unknown name. For scripting and checks.
+bool studioOpenPage(const char* name);
+// Asks the Analyzer page to open this recording.
+void studioAnalyze(const std::string& path);
 void drawStudio(StudioContext& c);
 void setStudioPage(int page);   // 0 Overview .. 6 Settings, 7 Sessions
 

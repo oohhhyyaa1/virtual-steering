@@ -30,6 +30,9 @@ jobs:
         run: ./build/protocol_test
       - name: Recording tests
         run: ./build/recorder_test
+
+      - name: Analyzer tests (laps, metrics, comparison, coach)
+        run: ./build/analyzer_test
       - name: Virtual controller end-to-end test
         run: |
           sudo modprobe uinput
@@ -41,7 +44,7 @@ jobs:
           cat app.log
       - name: Studio window opens and draws
         run: |
-          for p in 0 6 7; do
+          for p in 0 6 7 8; do
             LIBGL_ALWAYS_SOFTWARE=1 timeout 60 xvfb-run -a -s "-screen 0 1366x768x24" ./build/virtual-steering-studio --capture studio-$p.ppm --page $p
             test "$(tail -c +20 studio-$p.ppm | od -An -v -tx1 -w3 | sort -u | wc -l)" -gt 100   # a real picture, not one flat color
           done

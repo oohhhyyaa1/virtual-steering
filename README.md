@@ -33,6 +33,10 @@ Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.ex
 It is not a replacement for a real force feedback wheel: the phone vibrates, it can't push back against your hands.
 
 ## New in 1.3.7
+
+- **Custom dashboards** (phone): build your own dashboards from widgets (speed, gauges, bars, shift lights, gear, tyres, lap times, status lights), move and resize them, save several, set one per game profile, copy/paste to share. The original dashboard stays as the factory layout. Tested with synthetic data on a phone; not yet with a live game.
+- **Telemetry recording and session library** (PC Studio > Sessions): record manually or automatically while driving, keep the sessions locally, rename, delete, export CSV. Tested with synthetic OutGauge data only.
+- **Session analyzer** (PC Studio > Analyzer): graphs with zoom, laps, a two-lap comparison aligned by distance, summary numbers with their formulas, and a rule-based coach that separates observations from suggestions. Tested on synthetic circuits; not yet on recordings from a real game.
 Engineering pass on reliability, safety and accuracy. Built and unit-tested in CI; most of it is not yet tried on real games, so treat it as a preview.
 - **Safer failsafe**: when the link stalls, buttons and gas let go first, the steering is held a moment and then eased to center instead of snapping.
 - **No stuck inputs**: a cancelled touch, losing focus or rotating the phone releases every control, the weapon wheel included. Only one finger drives the camera in shooter mode.

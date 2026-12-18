@@ -314,3 +314,24 @@ Files live in `<config folder>/sessions` (Windows `%APPDATA%\VirtualSteering\ses
 - **Library**: Studio > Sessions lists recordings from their header and end marker only (fast with many large files), renames
   (a `.name` file beside the recording), exports CSV (empty cell = not provided), deletes. `session_tool list|info|csv` does the same
   from a script.
+
+### 2.14 Session analyzer (PC only, reads `.vsr` files)
+Studio > Analyzer (or "Open in Analyzer" on a recording; `VirtualSteering.exe --analyze=<file.vsr>` opens one at start). The logic is
+`pc/src/analysis/Analyzer.*`, pure functions over the recorded samples, tested by `pc/tools/analyzer_test`.
+- **Graph**: any series the recording actually contains (a series whose validity bit was never set is greyed out, not drawn as zero).
+  Zoom with the wheel, drag to pan, double-click to show everything; the cursor shows the value of every visible series at that sample.
+  Each line is scaled to its own range in the visible window; the time axis is real time.
+- **Laps** come only from the game's lap counter. A lap is complete when both boundaries were recorded; the first lap of a recording that
+  began mid-lap, the lap in progress at the end, and anything after the counter goes backwards are "partial". Laps under 5 s are ignored.
+  The lap time is the game's own last-lap value when it agrees with the sample clock within 2 s, otherwise the measured time (marked `*`).
+  No lap numbers in the recording means no laps; nothing is invented.
+- **Comparison** aligns two laps by distance driven (speed integrated over time, pauses over 1 s not counted), at 200 points. It refuses with
+  a stated reason when a lap is partial, speed was not reported for 95 % of a lap, a lap is under 50 m, or the distances differ by more than
+  3 %. There is no track position or sector data in the telemetry and none is assumed. Shown: speed, throttle, brake, the running time
+  difference, and the three 5 %-of-lap windows where the speeds differ most.
+- **Metrics** say how they are calculated (hover a row): time-weighted averages, share of time above thresholds, least-squares temperature slope,
+  lap-time spread. A metric whose input was not provided reads "not available".
+- **Coach**: rule-based. Each note is an *observation* (a number from the recording) or a *possible recommendation* (something to review);
+  it never says earlier or later braking is better. Rules: lap-time spread over 1.5 %, three slower laps in a row, engine temperature over a
+  threshold, lap A vs B time difference, same top speed but slower lap, biggest speed difference window, braking and full-throttle share.
+- `session_tool synth <out.vsr>` writes a made-up 5.5-lap circuit (metadata says "synthetic") for trying the Analyzer without a game.

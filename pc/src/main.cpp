@@ -208,6 +208,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
         }
         if (wcsstr(cmdLine, L"--require-pairing")) trust.setRequirePairing(true);
         if (wcsstr(cmdLine, L"--allow-unpaired")) trust.setRequirePairing(false);
+        // `--page=analyzer` opens that Studio page; `--analyze=<file.vsr>` opens a recording in the Analyzer (scripting and checks).
+        if (const wchar_t* pg = wcsstr(cmdLine, L"--page=")) { std::wstring w(pg + 7); w = w.substr(0, w.find(L' ')); vs::studioOpenPage(std::string(w.begin(), w.end()).c_str()); }
+        if (const wchar_t* an = wcsstr(cmdLine, L"--analyze=")) {
+            std::wstring w(an + 10);
+            if (!w.empty() && w[0] == L'"') { w.erase(0, 1); w = w.substr(0, w.find(L'"')); } else w = w.substr(0, w.find(L' '));
+            vs::studioAnalyze(std::filesystem::path(w).string());
+        }
     }
     telemetry.start();
 

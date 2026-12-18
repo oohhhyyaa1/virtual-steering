@@ -6,7 +6,37 @@ Status: **partial**. Read so far: `InputState`, `Session`, `UdpServer`, `Adb` (b
 Phone touch/sensors -> `ControlView` -> `Packet` (v1 frame, v2 messages beside it) -> `Links` (UDP/TCP-over-ADB/RFCOMM) -> `UdpServer`/`TcpServer`/`BtServer` -> `InputState::submit` -> output loop reads `InputState::snapshot()` -> ViGEm (Win) / uinput (Linux).
 Feedback: game rumble -> `InputState::setRumble` -> `Session::outgoing` -> `ForceFeedback::mix` (+ telemetry) -> `FEEDBACK2` -> phone vibrator.
 
-## Confirmed bugs
+## Status (updated after the Phase 1-4 engineering pass)
+CI is green on Linux, Android and Windows. "Fixed" means implemented, unit-tested and built; very little has been exercised on real games or a
+real PC-phone session yet. See `AGENTS.md` "Known gaps" for what is unverified.
+
+| # | Problem | Status |
+|---|---------|--------|
+| 1 | ADB timeout did not cover pipe reads (Windows and Linux) | Fixed (no hang regression test: `runCapture` is not unit-testable yet) |
+| 2 | ACTION_CANCEL left wheel/aim/throttle fingers stuck | Fixed: `ControlView.releaseAll()` + `TouchOwnership` / `WeaponWheelState`, tested |
+| 3 | Aim and fire fingers shared camera state | Fixed: single camera owner, `ShooterAim`, tested |
+| 4 | No cleanup on rotation / focus loss / detach | Fixed (`releaseAll()` from all of them) |
+| 5 | Two taps between packets invisible to 1-bit parity | Fixed for new phones: PRESS_COUNTS; old phones keep parity |
+| 6 | Phone restart reusing seq within the failsafe window dropped | Open (narrow) |
+| 7 | One failsafe timeout for everything | Fixed: per-input policy with ease-out, tested |
+| 8 | Unchecked uinput ioctls / writes | Fixed (Linux CI builds and runs the pad test) |
+| 9 | Detached screenshot threads | Fixed: owned `ShotWorker` |
+| 10 | No v2 message sequence checks, endless screenshot retries | Fixed (stale/duplicate dropped, 30-round cap) |
+| 11 | Output loop could starve behind the network thread | Fixed: reader priority (measured on CI, `docs/PERFORMANCE.md`) |
+| 12 | Collision detection depended on sample rate; AC ABS/TC never set; Forza max rpm 0 reported valid | Fixed, tested with synthetic data (not real games) |
+| 13 | Vibration restarted every 100 ms, cutting patterns | Fixed: `HapticPlan` |
+| 14 | Screenshot burst traffic, no chunk/JPEG validation, total-time deadlines | Fixed (pacing, `ShotAssembler`, stall timeouts) |
+| 15 | Sender dropped to 60 Hz on one slow ping | Fixed: `SendRatePolicy` (95th percentile + hysteresis) |
+
+## Security
+- **Wi-Fi had no authentication.** Now optional pairing (SPEC-v2.md 2.10): signed input, trusted-phone list, "Require pairing" refuses unsigned input and unauthenticated screenshot requests and stops a stranger replacing a driving phone. Default stays open so older phones work. Not done: encryption, QR entry, multi-PC phones, an audited crypto library (portable HMAC-SHA256 checked against NIST/RFC vectors and Java).
+- Bluetooth and USB: unchanged. USB is localhost only; Bluetooth relies on OS pairing.
+
+## Still open
+Phone restart seq edge case (6); virtual mouse output; more telemetry adapters (ACC, iRacing); wheel-slip data; on-screen yoke accuracy; splitting the rest of `ControlView.kt` (drawing, layout) and `Studio.cpp`; adaptive input frequency for Bluetooth; telemetry recording and dashboards; community preset sharing; live-session performance numbers (battery, GC, rendering); real-game verification of everything above.
+
+## Original audit (kept for history)
+### Confirmed bugs (as found)
 | # | Where | Problem | Status |
 |---|-------|---------|--------|
 | 1 | `pc/src/net/Adb.cpp` `runCapture` (Win), `linux/AdbLinux.cpp` (popen) | Timeout only covered the process wait, after a blocking read to EOF. A hung adb blocked the USB thread forever. | **Fixed** (Windows build + protocol_test pass; Linux uncompiled) |

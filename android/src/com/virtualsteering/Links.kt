@@ -22,26 +22,49 @@ interface Link {
     fun close()
 }
 
-/** Wi-Fi: one UDP datagram per packet. */
+/** Wi-Fi: one UDP datagram per packet. A weak network may fail for a moment; only [GIVE_UP_MS] of it ends the link. */
 class UdpLink(private val host: String) : Link {
     override val label = "Wi-Fi ($host)"
-    private var socket: DatagramSocket? = null
-    private lateinit var address: InetAddress
+    @Volatile private var socket: DatagramSocket? = null
+    @Volatile private var address: InetAddress? = null
+    private var failingSince = 0L
 
     override fun connect() {
         address = InetAddress.getByName(host)
-        socket = DatagramSocket().apply { soTimeout = 500 }
+        socket = DatagramSocket().apply {
+            soTimeout = 500
+            // "Expedited" traffic: Wi-Fi sends it ahead of downloads and video. Networks that don't care ignore it.
+            try { trafficClass = 0xB8 } catch (_: Exception) {}
+        }
     }
+
+    /** The PC got a new address (router restart, other network): keep playing there. */
+    fun retarget(ip: String) { address = InetAddress.getByName(ip) }
 
     override fun send(packet: ByteArray) {
-        socket?.send(DatagramPacket(packet, packet.size, address, Protocol.DATA_PORT))
+        val s = socket ?: return
+        try {
+            s.send(DatagramPacket(packet, packet.size, address ?: return, Protocol.DATA_PORT))
+            failingSince = 0L
+        } catch (e: java.io.IOException) {   // Wi-Fi roaming or reconnecting: the next packets may get through again
+            if (s.isClosed) throw e
+            val now = System.currentTimeMillis()
+            if (failingSince == 0L) failingSince = now
+            if (now - failingSince > GIVE_UP_MS) throw e
+        }
     }
 
-    override fun read(buf: ByteArray): Int = try {
-        val p = DatagramPacket(buf, buf.size)
-        socket?.receive(p) ?: return 0
-        p.length
-    } catch (_: SocketTimeoutException) { 0 }
+    override fun read(buf: ByteArray): Int {
+        val s = socket ?: return 0
+        return try {
+            val p = DatagramPacket(buf, buf.size)
+            s.receive(p)
+            p.length
+        } catch (_: SocketTimeoutException) { 0 }
+        catch (e: java.io.IOException) { if (s.isClosed) throw e; Thread.sleep(50); 0 }
+    }
+
+    private companion object { const val GIVE_UP_MS = 10_000L }
 
     override fun close() { socket?.close() }
 }

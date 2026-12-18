@@ -88,12 +88,10 @@ void setIcon(GLFWwindow* w) {
 
 int main(int argc, char** argv) {
     bool minimized = false;
-    int theme = 0;
     std::string capture;   // tests: save the window as a .ppm picture after a moment, then quit
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "--minimized")) minimized = true;
         else if (!std::strcmp(argv[i], "--capture") && i + 1 < argc) capture = argv[++i];
-        else if (!std::strcmp(argv[i], "--theme") && i + 1 < argc) { theme = std::atoi(argv[++i]); vs::setStudioTheme(theme); }
         else if (!std::strcmp(argv[i], "--page") && i + 1 < argc) vs::setStudioPage(std::atoi(argv[++i]));
         else {
             std::printf("Virtual Steering Studio %s for Linux\n\nUsage: virtual-steering-studio [--minimized]\n"
@@ -220,8 +218,7 @@ int main(int argc, char** argv) {
     static const ImWchar ranges[] = {0x0020, 0x00FF, 0x2022, 0x2022, 0x25CF, 0x25CF, 0};
     ImFontConfig fc;
     fc.OversampleH = 3; fc.OversampleV = 2;
-    std::string regular = findFont(false), semibold = findFont(true);
-    if (theme == 1) { regular = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"; semibold = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf"; }
+    const std::string regular = findFont(false), semibold = findFont(true);
     auto font = [&](const std::string& file, float px) -> ImFont* {
         return file.empty() ? nullptr : io.Fonts->AddFontFromFileTTF(file.c_str(), std::round(px * ui), &fc, ranges);
     };

@@ -14,7 +14,8 @@ All numbers little-endian. The phone sends one **24-byte packet** about 120 time
 | 12 | u16 | throttle | 0 .. 65535 |
 | 14 | u16 | brake | 0 .. 65535 |
 | 16 | u32 | buttons | bit mask, see below |
-| 20 | u32 | reserved | 0 |
+| 20 | i16 | aimY | shooter: look up/down, otherwise 0 |
+| 22 | u16 | presses | since 1.3.4: one bit per button (bit 14 = LT, 15 = RT, shooter only) that flips with every press; 0 from older phones. If a bit flipped but no press was received, the packets of a tap were lost and the PC plays the tap back |
 
 ## Buttons → Xbox 360
 | Bit | Xbox | Car | Plane |
@@ -59,5 +60,5 @@ Sent back on the same link (UDP: to the address the phone's packets came from), 
 Only the link that is currently live gets feedback. Stream links resync on the magic bytes.
 
 ## Failsafe
-If no valid packet arrives for 300 ms, the PC centers sticks and releases triggers and buttons.
+If no valid packet arrives for 300 ms (700 ms over Wi-Fi), the PC centers sticks and releases triggers and buttons.
 Packets whose `seq` is older than the last one (within half the wrap range) are dropped.

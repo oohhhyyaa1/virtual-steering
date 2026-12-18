@@ -1,6 +1,8 @@
 // Protocol v2 robustness tests: CRC, framing, stream splitting with noise, partial reads and corrupt frames.
 // Build target protocol_test; exits non-zero on the first failure.
+#include "InputState.h"
 #include "Protocol.h"
+#include <thread>
 #include "net/ProtocolV2.h"
 #include "net/Session.h"
 
@@ -41,7 +43,7 @@ int main() {
         vs::Packet sp;
         CHECK(vs::decode(raw, sizeof raw, sp));
         CHECK(sp.mode == 2 && sp.steer == 0x10 && sp.pitch == 0x20 && sp.rudder == 0x30 && sp.throttle == 0xFFFF);
-        CHECK(sp.buttons == 1 && sp.aimY == -16384 && sp.reserved == 0);
+        CHECK(sp.buttons == 1 && sp.aimY == -16384 && sp.presses == 0);
         // an older phone (car mode) leaves the slot zero: nothing changes for it
         raw[3] = 0; raw[20] = 0; raw[21] = 0;
         CHECK(vs::decode(raw, sizeof raw, sp) && sp.mode == 0 && sp.aimY == 0);
@@ -92,6 +94,35 @@ int main() {
     for (int i = 0; i < 100000; ++i) { uint8_t b = static_cast<uint8_t>(rng()); g.feed(&b, 1, [&](const vs::Packet&) { ++junk; }, [&](const vs::v2::Message&) { ++junk; }); }
     std::printf("garbage: %d false frames\n", junk);
     CHECK(junk == 0);
+
+    // Weak Wi-Fi: a tap whose packets were all lost is played back once; an older phone (presses = 0) is untouched.
+    {
+        auto count = [](bool newPhone) {
+            vs::InputState st;
+            vs::Packet p = vs::neutralPacket();
+            int seen = 0; bool last = false;
+            auto run = [&](int ms) {
+                for (int t = 0; t < ms; t += 4) {
+                    bool d = st.snapshot().packet.buttons & vs::BtnA;
+                    if (d && !last) ++seen;
+                    last = d;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(4));
+                }
+            };
+            auto send = [&](bool down) { p.seq++; p.buttons = down ? vs::BtnA : 0; st.submit(p, vs::Source::WiFi, "test"); };
+            auto press = [&] { if (newPhone) p.presses ^= vs::BtnA; };
+            send(false); run(20);
+            press(); send(true); run(40); send(false); run(60);          // received normally
+            press(); p.seq += 10; send(false); run(200);                 // press and release both lost
+            press(); send(true); run(40);                                // held...
+            press(); p.seq += 10; send(true); run(120); send(false); run(60);   // ...release + press lost
+            return seen;
+        };
+        int now = count(true), old = count(false);
+        std::printf("lost taps: new phone %d/4, older phone %d/2\n", now, old);
+        CHECK(now == 4);
+        CHECK(old == 2);
+    }
 
     std::printf(g_fail ? "%d FAILED\n" : "ALL PASSED\n", g_fail);
     return g_fail ? 1 : 0;

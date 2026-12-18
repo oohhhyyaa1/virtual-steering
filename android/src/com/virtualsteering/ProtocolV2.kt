@@ -179,13 +179,19 @@ class V2Session(private val state: ControlState, private val ping: () -> Float =
     private var frameWindow = System.nanoTime()
     @Volatile private var pending: Triple<String, String, Int>? = null
     private var pendingSince = 0L
+    private var applied: Triple<String, String, Int>? = null
 
     /** Sender thread, ~120 Hz. */
     fun tick() {
         val now = System.nanoTime()
-        if (!negotiated && helloTries < 3 && now >= nextHello) {   // old PCs never answer: give up after 3 tries
+        // The PC app was restarted, or the network was gone for a while: introduce ourselves again.
+        if (negotiated && caps and V2.CAP_HEARTBEAT != 0 && pcHeartbeatAt != 0L && now - pcHeartbeatAt > 4_000_000_000L) {
+            negotiated = false; helloTries = 0; nextHello = now
+        }
+        // Quickly at first (a weak network drops some), then every 5 s in case the PC app starts later.
+        if (!negotiated && now >= nextHello) {
             helloTries++
-            nextHello = now + 2_000_000_000L
+            nextHello = now + if (helloTries < 6) 700_000_000L else 5_000_000_000L
             outbox += V2.frame(V2.HELLO, V2.Writer().u8(2).u8(0).u32(V2.PHONE_CAPS).str(V2.APP_VERSION)
                 .str(android.os.Build.MODEL ?: "Android").bytes())
         }
@@ -204,7 +210,8 @@ class V2Session(private val state: ControlState, private val ping: () -> Float =
             pending = null
             pendingSince = 0L
             profileName = p.second
-            onProfile(p.first, p.second, p.third)
+            // The same profile again after a reconnect must not reset the screen under the player's fingers.
+            if (p != applied) { applied = p; onProfile(p.first, p.second, p.third) }
             outbox += V2.frame(V2.PROFILE_ACK, V2.Writer().str(p.first).u8(0).bytes())
         }
     }
@@ -218,6 +225,7 @@ class V2Session(private val state: ControlState, private val ping: () -> Float =
                 if (!r.ok || ver < 2 || role != 1) return
                 caps = c and V2.PHONE_CAPS
                 pcVersion = app
+                pcHeartbeatAt = System.nanoTime()
                 negotiated = true
             }
             V2.FEEDBACK2 -> {

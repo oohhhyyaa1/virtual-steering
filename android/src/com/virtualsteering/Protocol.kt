@@ -51,6 +51,10 @@ class ControlState {
 class PacketEncoder {
     private val buf = ByteBuffer.allocate(Protocol.PACKET_SIZE).order(ByteOrder.LITTLE_ENDIAN)
     private var seq = 0
+    /** One bit per button (14 = LT, 15 = RT in shooter mode) that flips with every press, so the PC notices taps
+     *  whose packets all got lost and plays them anyway. */
+    private var pressBits = 0
+    private var wasDown = 0
     /** Seq of the packet encode() just built. */
     var lastSeq = 0
         private set
@@ -72,7 +76,11 @@ class PacketEncoder {
         buf.putShort(pedal(s.brake))
         buf.putInt(s.buttons)
         buf.putShort(axis(s.aimY))     // was reserved: old PCs ignore it
-        buf.putShort(0)
+        val down = (s.buttons and 0x3FFF) or
+            (if (s.mode == Protocol.MODE_SHOOTER) (if (s.brake > 0.5f) 1 shl 14 else 0) or (if (s.throttle > 0.5f) 1 shl 15 else 0) else 0)
+        pressBits = pressBits xor (down and wasDown.inv())
+        wasDown = down
+        buf.putShort(pressBits.toShort())   // was reserved: old PCs ignore it
         return buf.array().copyOf()
     }
 }

@@ -57,9 +57,9 @@ class DashboardView(
 
     private fun pill(c: Canvas, r: RectF, label: String, active: Boolean = false) {
         fill.color = if (active) Ui.ACCENT_DARK else Ui.CARD
-        c.drawRoundRect(r, 6 * dp, 6 * dp, fill)
+        c.drawRect(r, fill)
         stroke.color = Ui.CARD_STROKE; stroke.strokeWidth = 1.2f * dp
-        c.drawRoundRect(r, 6 * dp, 6 * dp, stroke)
+        c.drawRect(r, stroke)
         t(12f, Color.WHITE)
         c.drawText(label, r.centerX(), r.centerY() + 4.5f * dp, text)
     }
@@ -98,7 +98,7 @@ class DashboardView(
                 val col = when { i < 5 -> Ui.GAS; i < 10 -> Ui.WARN; else -> Ui.BRAKE }
                 val lit = if (ratio > 0.97f) flash else ratio >= th
                 fill.color = col; fill.alpha = if (lit) 255 else 34
-                c.drawCircle(x0 + lw * (i + 0.5f), 66 * dp, lw * 0.3f, fill)
+                c.drawRect(x0 + lw * (i + 0.12f), 60 * dp, x0 + lw * (i + 0.88f), 72 * dp, fill)
             }
             fill.alpha = 255
         }

@@ -119,7 +119,7 @@ object Dialogs {
         slider("${if (plane) gasName else "Brake"} response (100 = linear)", 50, 250, (s.brakeCurve * 100).roundToInt(), "") { s.brakeCurve = it / 100f }
         if (!plane) slider("Speed-sensitive steering (less steering at speed; needs game telemetry)", 0, 60,
             (s.speedSteer * 100).roundToInt(), "%") { s.speedSteer = it / 100f }
-        keyHintPicker(a, col, s)
+        displaySettings(a, col, s)
         col.addView(CheckBox(a).apply {
             text = "Cockpit mode: dim the utility buttons and hide the status line while driving"
             isChecked = s.cockpitMode
@@ -167,7 +167,7 @@ object Dialogs {
             val out = s.shape(tilt.wheelDeg / s.range)
             val bx = ph * 1.15f; val bw = w - bx - 8 * dp; val by = h * 0.12f
             p.color = Color.argb(60, 255, 255, 255)
-            r.set(bx, by, bx + bw, by + 12 * dp); c.drawRoundRect(r, 6 * dp, 6 * dp, p)
+            r.set(bx, by, bx + bw, by + 12 * dp); c.drawRect(r, p)
             p.color = Ui.ACCENT
             val mid = bx + bw / 2
             r.set(minOf(mid, mid + out * bw / 2), by, maxOf(mid, mid + out * bw / 2), by + 12 * dp); c.drawRect(r, p)
@@ -225,7 +225,7 @@ object Dialogs {
         col.addView(CheckBox(a).apply { text = "AIM button: tap to aim, tap again to stop (off = hold)"; isChecked = s.adsToggle; setOnCheckedChangeListener { _, c -> s.adsToggle = c } })
         col.addView(CheckBox(a).apply { text = "Second FIRE button on the left"; isChecked = s.leftFire; setOnCheckedChangeListener { _, c -> s.leftFire = c } })
         col.addView(CheckBox(a).apply { text = "Weapon wheel: tap to keep it open, tap again to close (off = hold)"; isChecked = s.wheelLatch; setOnCheckedChangeListener { _, c -> s.wheelLatch = c } })
-        keyHintPicker(a, col, s)
+        displaySettings(a, col, s)
         slider("Move stick dead zone", 0, 20, (s.deadzone * 100).roundToInt(), "%") { s.deadzone = it / 100f }
         col.addView(CheckBox(a).apply { text = "Rumble: vibrate when the game shakes the controller"; isChecked = s.rumbleOn; setOnCheckedChangeListener { _, c -> s.rumbleOn = c } })
         slider("Rumble strength", 20, 150, (s.rumbleStrength * 100).roundToInt(), "%") { s.rumbleStrength = it / 100f }
@@ -330,8 +330,12 @@ object Dialogs {
     private fun both(bits: Int): String = (0..17).map { 1 shl it }.filter { bits and it != 0 }
         .let { l -> if (l.size < 2) "" else l.joinToString(" + ") { xboxName(it).removeSuffix(" click") } }
 
-    /** Which sign the controls show for what they send. */
-    private fun keyHintPicker(a: Activity, col: LinearLayout, s: Settings) {
+    /** Display choices both settings windows share: AMOLED mode and key signs. */
+    private fun displaySettings(a: Activity, col: LinearLayout, s: Settings) {
+        col.addView(CheckBox(a).apply {
+            text = "AMOLED mode: pure black background, saves battery and shifts slightly against burn-in"
+            isChecked = s.amoled; setOnCheckedChangeListener { _, c -> s.amoled = c; Ui.amoled = c }
+        })
         col.addView(TextView(a).apply { text = "Key signs on the buttons"; textSize = 15f; setPadding(0, 16, 0, 0) })
         col.addView(android.widget.RadioGroup(a).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -447,7 +451,7 @@ object Dialogs {
 
         override fun onDraw(c: Canvas) {
             paint.color = Color.rgb(40, 44, 52)
-            c.drawRoundRect(24f, 24f, width - 24f, height - 24f, 32f, 32f, paint)
+            c.drawRect(24f, 24f, width - 24f, height - 24f, paint)
             paint.color = Color.rgb(64, 196, 255)
             c.drawCircle(width / 2f, height / 2f, current * 0.8f, paint)
             paint.color = Color.WHITE

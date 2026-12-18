@@ -45,10 +45,13 @@ class ControlView(
         val rect = RectF()
         var opacity = 1f
         var rotation = 0f             // degrees, buttons only
-        var round = false             // shooter: drawn as a circle
+        var block = false             // shooter: square block next to FIRE / AIM
         var wheel = false             // shooter: opens the game's radial menu
         @Volatile var value = 0f      // pedals / sliders
         @Volatile var pressed = false
+        /** Set by every press, cleared once sent: a tap that starts and ends between two packets still counts. */
+        @Volatile var tapped = false
+        fun down(): Boolean { val t = tapped; tapped = false; return t || pressed }
         var bg: Shader? = null        // cached gradients, rebuilt on layout
         var fill: Shader? = null
     }
@@ -88,11 +91,11 @@ class ControlView(
     @Volatile private var wheelX = 0f
     @Volatile private var wheelY = 0f
     @Volatile private var wheelBits = 0
-    private fun wheelR() = height * 0.31f
+    private fun wheelR() = height * 0.29f
     private fun wheelCx() = width / 2f
     private fun wheelCy() = height * 0.60f
     private fun wheelKeys(): List<Triple<String, RectF, Int>> {
-        val r = 34 * dp; val off = wheelR() + 56 * dp; val cx = wheelCx(); val cy = wheelCy()
+        val r = 34 * dp; val off = wheelR() + 42 * dp; val cx = wheelCx(); val cy = wheelCy()
         fun at(x: Float, y: Float) = RectF(x - r, y - r, x + r, y + r)
         val l = ArrayList<Triple<String, RectF, Int>>()
         if (settings.wheelPrev != 0) l += Triple("PREV", at(cx - off, cy), settings.wheelPrev)
@@ -241,8 +244,8 @@ class ControlView(
         for (c in list) {
             val isBtn = c.kind == Kind.BUTTON
             c.bg = LinearGradient(0f, c.rect.top, 0f, c.rect.bottom,
-                if (isBtn) Color.rgb(30, 35, 44) else Color.rgb(24, 28, 36),
-                if (isBtn) Color.rgb(19, 22, 28) else Color.rgb(13, 15, 20), Shader.TileMode.CLAMP)
+                if (Ui.amoled) Color.BLACK else if (isBtn) Color.rgb(30, 35, 44) else Color.rgb(24, 28, 36),
+                if (Ui.amoled) Color.BLACK else if (isBtn) Color.rgb(19, 22, 28) else Color.rgb(13, 15, 20), Shader.TileMode.CLAMP)
             c.fill = when (c.kind) {
                 // gauge glow: bright at the level line, fading toward the bottom
                 Kind.GAS -> LinearGradient(0f, c.rect.top, 0f, c.rect.bottom,
@@ -254,7 +257,7 @@ class ControlView(
         }
         // dusk sky -> deep navy, like a night-drive dashboard
         background = LinearGradient(0f, 0f, 0f, h.toFloat(),
-            intArrayOf(Ui.BG_TOP, Color.rgb(12, 14, 18), Ui.BG_BOTTOM), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+            intArrayOf(Ui.BG_TOP, if (Ui.amoled) Color.BLACK else Color.rgb(12, 14, 18), Ui.BG_BOTTOM), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
         val r = wheelRadius()
         centerGlow = RadialGradient(center.centerX(), center.centerY(), r * 1.6f,
             Color.argb(70, 36, 168, 255), Color.argb(0, 36, 168, 255), Shader.TileMode.CLAMP)
@@ -281,29 +284,30 @@ class ControlView(
     private fun buildShooter(list: ArrayList<Ctl>, extra: List<Pair<ButtonDef, String>>, w: Int, h: Int, top: Float, m: Float) {
         val bottom = h - m
         val avail = bottom - top
-        val fr = min(58 * dp, avail * 0.26f)
-        val br = fr * 0.6f
-        val fx = w - m - fr - 6 * dp; val fy = bottom - fr - 4 * dp
-        fun circle(c: Ctl, x: Float, y: Float, r: Float) = c.apply { rect.set(x - r, y - r, x + r, y + r); round = true }
-        list += circle(Ctl(Kind.FIRE, "FIRE", id = "fire"), fx, fy, fr)
+        val fr = min(56 * dp, avail * 0.25f)   // half sizes: FIRE, the action blocks, AIM
+        val br = fr * 0.62f
         val ar = br * 1.1f
-        val ax = fx - fr - ar - 10 * dp; val ay = fy + fr * 0.25f
-        list += circle(Ctl(Kind.ADS, "AIM", id = "ads"), ax, ay, ar)
+        val g = 8 * dp
+        val fx = w - m - fr - 4 * dp; val fy = bottom - fr - 4 * dp
+        fun block(c: Ctl, x: Float, y: Float, r: Float) = c.apply { rect.set(x - r, y - r, x + r, y + r); block = true }
+        list += block(Ctl(Kind.FIRE, "FIRE", id = "fire"), fx, fy, fr)
+        val ax = fx - fr - ar - g; val ay = fy + fr - ar
+        list += block(Ctl(Kind.ADS, "AIM", id = "ads"), ax, ay, ar)
         val spots = listOf(
-            floatArrayOf(fx, fy - fr - br - 12 * dp),                    // above FIRE
-            floatArrayOf(ax - ar - br - 10 * dp, ay + br * 0.3f),       // left of AIM
-            floatArrayOf(fx - fr - br * 0.6f, fy - fr - br * 0.2f),     // between
+            floatArrayOf(fx + fr - br, fy - fr - br - g),         // above FIRE
+            floatArrayOf(ax - ar - br - g, fy + fr - br),         // left of AIM
+            floatArrayOf(ax + ar - br, ay - ar - br - g),         // above AIM
         )
         val split = w * 0.42f
         var spot = 0
         for ((def, label) in extra) {
             val c = Ctl(Kind.BUTTON, label, settings.buttonBit(def), "btn." + def.id)
-            if (def.slot == 1 && spot < spots.size) { circle(c, spots[spot][0], spots[spot][1], br); spot++ }
+            if (def.slot == 1 && spot < spots.size) { block(c, spots[spot][0], spots[spot][1], br); spot++ }
             else if (def.slot == 2) c.rect.set(m, top + 8 * dp, m + 92 * dp, top + 52 * dp)
             else continue
             list += c
         }
-        if (settings.leftFire) list += circle(Ctl(Kind.FIRE, "FIRE", id = "fire_left"), split - 56 * dp, top + 48 * dp, 40 * dp)
+        if (settings.leftFire) list += block(Ctl(Kind.FIRE, "FIRE", id = "fire_left"), split - 56 * dp, top + 48 * dp, 40 * dp)
         moveHome[0] = m + (split - m) * 0.45f; moveHome[1] = top + avail * 0.64f
         moveOrigin[0] = moveHome[0]; moveOrigin[1] = moveHome[1]
         center.set(split, top, w - m, bottom)
@@ -446,8 +450,8 @@ class ControlView(
         stroke.color = if (selWheel) Ui.ACCENT else Color.argb(80, 255, 255, 255)
         cv.drawRect(center, stroke)
         (selected?.rect ?: if (selWheel) center else null)?.let { r ->
-            drawGlow(cv, r, Ui.ACCENT, 0.6f, 4 * dp)
-            fill.color = Ui.ACCENT; cv.drawCircle(r.right, r.bottom, 10 * dp, fill)   // resize handle
+            drawGlow(cv, r, Ui.ACCENT, 0.6f)
+            fill.color = Ui.ACCENT; cv.drawRect(r.right - 9 * dp, r.bottom - 9 * dp, r.right + 9 * dp, r.bottom + 9 * dp, fill)   // resize handle
             val sel = selected
             val info = if (sel != null) "${sel.label.ifEmpty { sel.id }}  ·  ${(sel.opacity * 100).toInt()}%  ·  ${sel.rotation.toInt()}°" else "WHEEL AREA"
             val infoY = if (r.top > 48 * dp) r.top - 8 * dp else r.bottom + 18 * dp
@@ -467,9 +471,9 @@ class ControlView(
             val r = RectF(x, y, x + bw, y + bh)
             tools += (if (n.startsWith("SNAP")) "SNAP" else n) to r
             fill.color = if (n == "SAVE") Ui.ACCENT_DARK else Color.argb(230, 13, 18, 28)
-            cv.drawRoundRect(r, 6 * dp, 6 * dp, fill)
+            cv.drawRect(r, fill)
             stroke.color = Color.argb(140, 36, 168, 255); stroke.strokeWidth = 1.2f * dp
-            cv.drawRoundRect(r, 6 * dp, 6 * dp, stroke)
+            cv.drawRect(r, stroke)
             label(cv, n, r.centerX(), r.centerY() + 4 * dp, bw - 6 * dp, 11f)
             x += bw + gap
         }
@@ -508,7 +512,7 @@ class ControlView(
             Kind.BRAKE -> brake = c.value
             Kind.THROTTLE -> throttle = c.value
             Kind.RUDDER -> rudder = c.value
-            Kind.BUTTON -> if (c.pressed) bits = bits or c.bit
+            Kind.BUTTON -> if (c.down()) bits = bits or c.bit
             else -> {}
         }
         if (bits and Protocol.RT != 0) { gas = 1f; throttle = 1f }
@@ -535,6 +539,7 @@ class ControlView(
         lastAimTick = tickNow
         wheelCtl?.let { w ->   // weapon wheel: the stick points at the slot, the camera stays put
             aimVX = 0f; aimVY = 0f; bankX = 0f; bankY = 0f
+            w.tapped = false   // counted here; must not press again after the wheel closes
             val b = w.bit or wheelBits
             state.rudder = wheelX; state.aimY = wheelY
             state.throttle = if (b and Protocol.RT != 0) 1f else 0f
@@ -588,8 +593,8 @@ class ControlView(
         state.aimY = if (settings.invertPitch) -aimVY else aimVY
         var bits = 0; var fire = false
         for (c in controls) when (c.kind) {
-            Kind.FIRE -> if (c.pressed) fire = true
-            Kind.BUTTON -> if (c.pressed) bits = bits or c.bit
+            Kind.FIRE -> if (c.down()) fire = true
+            Kind.BUTTON -> if (c.down()) bits = bits or c.bit
             else -> {}
         }
         if (runLock) Layouts.shooter.firstOrNull { it.id == "run" }?.let { bits = bits or settings.buttonBit(it) }
@@ -636,6 +641,7 @@ class ControlView(
                 byPointer[id] = c
                 if (c.wheel) openWheel(c, id, e.getX(i), e.getY(i))
                 c.pressed = true
+                c.tapped = true
                 if (c.kind == Kind.THROTTLE) dragStart[id] = e.getY(i) to c.value
                 if (c.kind == Kind.BUTTON || c.kind == Kind.CENTER) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 if (c.kind == Kind.CENTER) { tilt.center(); touchSteer = 0f; touchPitch = 0f }
@@ -783,14 +789,20 @@ class ControlView(
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER }
     private val bold = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-    private val rad = 8 * dp
 
     override fun onDraw(canvas: Canvas) {
         fill.shader = background
         canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
-        fill.shader = centerGlow
-        canvas.drawCircle(center.centerX(), center.centerY(), wheelRadius() * 1.6f, fill)
+        if (!Ui.amoled) {
+            fill.shader = centerGlow
+            canvas.drawCircle(center.centerX(), center.centerY(), wheelRadius() * 1.6f, fill)
+        }
         fill.shader = null
+        canvas.save()
+        if (Ui.amoled && !editing) {   // creep by a pixel or two every minute, so fixed buttons don't burn in
+            val step = (System.currentTimeMillis() / 60_000 % 8).toInt()
+            canvas.translate(intArrayOf(0, 1, 2, 2, 2, 1, 0, 0)[step] * dp * 0.7f, intArrayOf(0, 0, 0, 1, 2, 2, 2, 1)[step] * dp * 0.7f)
+        }
         if (!plane && !shooter) drawRoad(canvas)
         springBack()
         if (shooter) drawShooterBack(canvas) else if (plane) drawYoke(canvas) else drawWheel(canvas)
@@ -802,9 +814,9 @@ class ControlView(
                 Kind.GAS, Kind.BRAKE -> drawPedal(canvas, c)
                 Kind.THROTTLE -> drawThrottle(canvas, c)
                 Kind.RUDDER -> drawRudder(canvas, c)
-                Kind.BUTTON -> if (c.round) drawRound(canvas, c, c.pressed, Ui.ACCENT) else drawButton(canvas, c)
-                Kind.FIRE -> drawRound(canvas, c, c.pressed, Ui.BRAKE)
-                Kind.ADS -> drawRound(canvas, c, adsOn, Ui.TEAL)
+                Kind.BUTTON -> if (c.block) drawBlock(canvas, c, c.pressed, Ui.ACCENT) else drawButton(canvas, c)
+                Kind.FIRE -> drawBlock(canvas, c, c.pressed, Ui.BRAKE)
+                Kind.ADS -> drawBlock(canvas, c, adsOn, Ui.TEAL)
                 Kind.MOVE -> drawMove(canvas, c)
                 Kind.AIM -> drawAimPad(canvas, c)
                 Kind.WHEEL -> drawTouchHint(canvas, c)
@@ -812,7 +824,7 @@ class ControlView(
             }
             canvas.restore()
         }
-        if (editing) { drawEditor(canvas); postInvalidateOnAnimation(); return }
+        if (editing) { drawEditor(canvas); canvas.restore(); postInvalidateOnAnimation(); return }
         if (wheelCtl != null) drawWeaponWheel(canvas)
         setText(12.5f, Ui.TEXT_DIM)
         text.textAlign = Paint.Align.RIGHT
@@ -826,6 +838,7 @@ class ControlView(
             canvas.drawCircle(width - 16 * dp - text.measureText(st) - 9 * dp, statusY - 4 * dp, 4 * dp, fill)
         }
         text.textAlign = Paint.Align.CENTER
+        canvas.restore()
         postInvalidateOnAnimation()
     }
 
@@ -843,14 +856,13 @@ class ControlView(
     }
 
     /** Glassy navy panel: gradient, dot grid, soft lavender rim. */
-    private fun panel(cv: Canvas, c: Ctl, corner: Float = rad) {
+    private fun panel(cv: Canvas, c: Ctl) {
         fill.shader = c.bg
-        cv.drawRoundRect(c.rect, corner, corner, fill)
-        fill.shader = dots
-        cv.drawRoundRect(c.rect, corner, corner, fill)
+        cv.drawRect(c.rect, fill)
+        if (!Ui.amoled) { fill.shader = dots; cv.drawRect(c.rect, fill) }
         fill.shader = null
-        stroke.color = Color.argb(30, 255, 255, 255); stroke.strokeWidth = 1.2f * dp
-        cv.drawRoundRect(c.rect, corner, corner, stroke)
+        stroke.color = Color.argb(if (Ui.amoled) 78 else 42, 255, 255, 255); stroke.strokeWidth = 1.2f * dp
+        cv.drawRect(c.rect, stroke)
     }
 
     /** Faint road receding toward the horizon behind the wheel. */
@@ -872,13 +884,13 @@ class ControlView(
         }
     }
 
-    private fun drawGlow(cv: Canvas, r: RectF, color: Int, amount: Float, corner: Float = rad) {
+    private fun drawGlow(cv: Canvas, r: RectF, color: Int, amount: Float) {
         if (amount <= 0.01f) return
         glow.color = color
         glow.alpha = (120 + 135 * amount).toInt().coerceAtMost(255)
         glow.strokeWidth = 2 * dp
         glow.setShadowLayer(6 * dp + 18 * dp * amount, 0f, 0f, color)
-        cv.drawRoundRect(r, corner, corner, glow)
+        cv.drawRect(r, glow)
     }
 
     /** Pedal drawn like a dashboard gauge: a glow that rises with the amount, a bright level line, a big number. */
@@ -890,18 +902,18 @@ class ControlView(
         if (c.value > 0.005f) {
             cv.save(); cv.clipRect(r.left, top, r.right, r.bottom)
             fill.shader = c.fill
-            cv.drawRoundRect(r, rad, rad, fill)
+            cv.drawRect(r, fill)
             fill.shader = null
             cv.restore()
             // bright level line with glow
             glow.color = color; glow.alpha = 255; glow.strokeWidth = 3 * dp
             glow.setShadowLayer(10 * dp, 0f, 0f, color)
-            val inset = if (top < r.top + rad || top > r.bottom - rad) rad else 4 * dp
+            val inset = 4 * dp
             cv.drawLine(r.left + inset, top, r.right - inset, top, glow)
             // edge light on the screen-edge side, like the gauge in a car cluster
             val ex = if (r.centerX() > width / 2f) r.right - 2 * dp else r.left + 2 * dp
             glow.strokeWidth = 3 * dp
-            cv.drawLine(ex, max(top, r.top + rad), ex, r.bottom - rad, glow)
+            cv.drawLine(ex, top, ex, r.bottom, glow)
             drawGlow(cv, r, color, c.value)
         }
         // label, big number, unit
@@ -948,7 +960,7 @@ class ControlView(
         setText(s / dp * 0.62f, fg, true)
         val half = max(s * 0.6f, text.measureText(t) / 2 + s * 0.3f)
         fill.shader = null; fill.color = bg
-        cv.drawRoundRect(cx - half, cy - s / 2, cx + half, cy + s / 2, s * 0.28f, s * 0.28f, fill)
+        cv.drawRoundRect(cx - half, cy - s / 2, cx + half, cy + s / 2, s * 0.12f, s * 0.12f, fill)
         cv.drawText(t, cx, cy + s * 0.22f, text)
     }
 
@@ -1022,9 +1034,9 @@ class ControlView(
         for ((name, rect, bit) in wheelKeys()) {
             val on = wheelFingers.containsValue(name)
             fill.color = if (on) Ui.ACCENT_DARK else Color.argb(235, 24, 28, 36)
-            cv.drawCircle(rect.centerX(), rect.centerY(), rect.width() / 2, fill)
+            cv.drawRect(rect, fill)
             stroke.color = if (on) Ui.ACCENT else Color.argb(90, 255, 255, 255); stroke.strokeWidth = 1.5f * dp
-            cv.drawCircle(rect.centerX(), rect.centerY(), rect.width() / 2, stroke)
+            cv.drawRect(rect, stroke)
             label(cv, name, rect.centerX(), rect.centerY(), rect.width() - 10 * dp, 12f)
             badge(cv, bit, rect.centerX(), rect.centerY() + 15 * dp, 14 * dp)
         }
@@ -1034,7 +1046,7 @@ class ControlView(
         val r = c.rect
         if (c.pressed || lit) {
             fill.shader = c.fill
-            cv.drawRoundRect(r, rad, rad, fill)
+            cv.drawRect(r, fill)
             fill.shader = null
             drawGlow(cv, r, Ui.ACCENT, 1f)
         } else panel(cv, c)
@@ -1044,16 +1056,16 @@ class ControlView(
         badge(cv, c.bit, r.centerX(), r.centerY() + s * 0.5f + 5 * dp, s)
     }
 
-    /** Round shooter button: dark glass, lit ring and fill while pressed / on. */
-    private fun drawRound(cv: Canvas, c: Ctl, on: Boolean, color: Int) {
+    /** Square shooter button: dark glass, lit ring and fill while pressed / on. */
+    private fun drawBlock(cv: Canvas, c: Ctl, on: Boolean, color: Int) {
         val r = c.rect; val cx = r.centerX(); val cy = r.centerY(); val rad0 = r.width() / 2
         fill.shader = null
-        fill.color = if (on) color else Color.argb(200, 24, 28, 36)
+        fill.color = if (on) color else if (Ui.amoled) Color.BLACK else Color.argb(200, 24, 28, 36)
         if (on) fill.alpha = 150
-        cv.drawCircle(cx, cy, rad0, fill)
+        cv.drawRect(r, fill)
         stroke.color = if (on) color else Color.argb(60, 255, 255, 255); stroke.strokeWidth = (if (on) 2.5f else 1.4f) * dp
         if (on) stroke.setShadowLayer(12 * dp, 0f, 0f, color)
-        cv.drawCircle(cx, cy, rad0 - stroke.strokeWidth / 2, stroke)
+        cv.drawRect(r, stroke)
         stroke.clearShadowLayer()
         if (c.kind == Kind.FIRE) {   // small crosshair above the label
             stroke.color = if (on) Color.WHITE else color; stroke.strokeWidth = 2 * dp
@@ -1071,7 +1083,7 @@ class ControlView(
 
     /** Faint crosshair in the aim area. */
     private fun drawShooterBack(cv: Canvas) {
-        val cx = center.centerX(); val cy = center.top + center.height() * 0.42f
+        val cx = center.left + center.width() * 0.3f; val cy = center.top + center.height() * 0.42f
         stroke.color = Color.argb(34, 255, 255, 255); stroke.strokeWidth = 1.5f * dp
         val s = 22 * dp
         cv.drawCircle(cx, cy, s, stroke)
@@ -1100,16 +1112,16 @@ class ControlView(
 
     private fun drawAimPad(cv: Canvas, c: Ctl) {
         if (c.pressed) return
-        label(cv, if (settings.lookStick) "HOLD AND DRAG TO LOOK" else "SWIPE HERE TO LOOK", center.centerX(), c.rect.top + 18 * dp, c.rect.width() * 0.6f, 11f, Ui.TEXT_DIM, false)
+        label(cv, if (settings.lookStick) "HOLD AND DRAG TO LOOK" else "SWIPE HERE TO LOOK", center.left + center.width() * 0.3f, c.rect.top + 18 * dp, c.rect.width() * 0.6f, 11f, Ui.TEXT_DIM, false)
     }
 
     private fun drawUtility(cv: Canvas, c: Ctl) {
         val r = c.rect
         val rr = r.height() / 2
-        fill.color = if (c.pressed) Ui.TEAL_DARK else Color.argb(210, 24, 28, 36)
-        cv.drawRoundRect(r, rr, rr, fill)
+        fill.color = if (c.pressed) Ui.TEAL_DARK else if (Ui.amoled) Color.BLACK else Color.argb(210, 24, 28, 36)
+        cv.drawRect(r, fill)
         stroke.color = if (c.pressed) Ui.TEAL else Color.argb(36, 255, 255, 255); stroke.strokeWidth = 1.2f * dp
-        cv.drawRoundRect(r, rr, rr, stroke)
+        cv.drawRect(r, stroke)
         label(cv, c.label, r.centerX(), r.centerY() + 4.5f * dp, r.width() - 10 * dp, 12f)
     }
 
@@ -1265,19 +1277,19 @@ class ControlView(
         }
         // slot, lit below the lever
         fill.color = Color.rgb(12, 14, 19)
-        cv.drawRoundRect(x - 6 * dp, slotTop, x + 6 * dp, slotBottom, 6 * dp, 6 * dp, fill)
+        cv.drawRect(x - 6 * dp, slotTop, x + 6 * dp, slotBottom, fill)
         val ky = slotBottom - (slotBottom - slotTop) * c.value
         fill.color = Ui.ACCENT
-        cv.drawRoundRect(x - 4 * dp, ky, x + 4 * dp, slotBottom, 4 * dp, 4 * dp, fill)
+        cv.drawRect(x - 4 * dp, ky, x + 4 * dp, slotBottom, fill)
         // lever knob
         val kw = r.width() * 0.34f
         tmp.set(x - kw, ky - 22 * dp, x + kw, ky + 22 * dp)
         fill.shader = LinearGradient(0f, tmp.top, 0f, tmp.bottom, Color.rgb(70, 77, 90), Color.rgb(20, 23, 28), Shader.TileMode.CLAMP)
-        cv.drawRoundRect(tmp, 12 * dp, 12 * dp, fill)
+        cv.drawRect(tmp, fill)
         fill.shader = null
         stroke.color = Color.argb(60, 255, 255, 255); stroke.strokeWidth = 2 * dp
         for (g in -1..1) cv.drawLine(tmp.left + 14 * dp, ky + g * 8 * dp, tmp.right - 14 * dp, ky + g * 8 * dp, stroke)
-        if (c.pressed) drawGlow(cv, tmp, Ui.ACCENT, 0.8f, 12 * dp)
+        if (c.pressed) drawGlow(cv, tmp, Ui.ACCENT, 0.8f)
 
         label(cv, c.label, x, r.top + 28 * dp, r.width() - 16 * dp, 15f)
         setText(22f, Color.WHITE, true)

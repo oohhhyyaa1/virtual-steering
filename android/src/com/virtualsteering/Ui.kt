@@ -13,11 +13,13 @@ import android.widget.TextView
 object Ui {
     // Virtual Steering 2.0 palette (same as Studio): midnight surfaces, electric blue / cyan accents,
     // green = healthy / gas, orange = warnings / RPM, red = brake / critical.
-    val BG_TOP = Color.rgb(16, 19, 25)          // #101319 near-black, faint blue
-    val BG_BOTTOM = Color.rgb(8, 10, 13)        // #080A0D
-    val CARD = Color.rgb(20, 24, 31)            // #14181F
-    val RAISED = Color.rgb(29, 34, 43)          // #1D222B
-    val CARD_STROKE = Color.argb(28, 255, 255, 255)
+    /** AMOLED mode: surfaces are pure black (pixels off) and only outlines, text and accents light up. */
+    @Volatile var amoled = false
+    val BG_TOP get() = if (amoled) Color.BLACK else Color.rgb(16, 19, 25)          // #101319 near-black, faint blue
+    val BG_BOTTOM get() = if (amoled) Color.BLACK else Color.rgb(8, 10, 13)        // #080A0D
+    val CARD get() = if (amoled) Color.BLACK else Color.rgb(20, 24, 31)            // #14181F
+    val RAISED get() = if (amoled) Color.BLACK else Color.rgb(29, 34, 43)          // #1D222B
+    val CARD_STROKE get() = if (amoled) Color.argb(72, 255, 255, 255) else Color.argb(42, 255, 255, 255)
     val TEAL = Color.rgb(16, 185, 138)          // #10B98A selection / primary action
     val TEAL_DARK = Color.rgb(11, 150, 112)
     val SELECTED_FILL = Color.argb(34, 16, 185, 138)
@@ -31,9 +33,9 @@ object Ui {
 
     fun dp(c: Context, v: Float) = (v * c.resources.displayMetrics.density)
 
-    fun rounded(c: Context, fill: Int, stroke: Int = 0, radiusDp: Float = 16f, strokeDp: Float = 1f) =
+    /** Flat box with an optional hairline border. Square corners everywhere, like the Studio. */
+    fun box(c: Context, fill: Int, stroke: Int = 0, strokeDp: Float = 1f) =
         GradientDrawable().apply {
-            cornerRadius = dp(c, radiusDp)
             setColor(fill)
             if (stroke != 0) setStroke(dp(c, strokeDp).toInt(), stroke)
         }
@@ -62,9 +64,7 @@ object Ui {
 
     fun card(c: Context) = LinearLayout(c).apply {
         orientation = LinearLayout.VERTICAL
-        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.rgb(25, 30, 38), CARD)).apply {
-            cornerRadius = dp(c, 18f); setStroke(dp(c, 1f).toInt(), CARD_STROKE)
-        }
+        background = box(c, CARD, CARD_STROKE)
         val p = dp(c, 16f).toInt()
         setPadding(p, p, p, p)
     }
@@ -76,7 +76,7 @@ object Ui {
         if (bold) typeface = Typeface.DEFAULT_BOLD
     }
 
-    /** Flat rounded button. primary = filled accent, otherwise outlined. */
+    /** Flat square button. primary = filled accent, otherwise outlined. */
     fun pill(c: Context, t: String, primary: Boolean = false, onClick: () -> Unit) = TextView(c).apply {
         text = t
         textSize = 15f
@@ -85,10 +85,9 @@ object Ui {
         setTextColor(Color.WHITE)
         val h = dp(c, 12f).toInt()
         setPadding(h * 2, h, h * 2, h)
-        val normal = if (primary) GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(TEAL_DARK, TEAL))
-                         .apply { cornerRadius = dp(c, 14f) }
-                     else rounded(c, RAISED, CARD_STROKE, 14f, 1f)
-        val pressed = rounded(c, if (primary) TEAL else Color.rgb(40, 47, 59), 0, 14f)
+        val normal = if (primary) box(c, TEAL_DARK)
+                     else box(c, RAISED, CARD_STROKE)
+        val pressed = box(c, if (primary) TEAL else Color.rgb(40, 47, 59))
         background = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_pressed), pressed)
             addState(intArrayOf(), normal)

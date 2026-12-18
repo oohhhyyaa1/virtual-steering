@@ -191,6 +191,11 @@ class Settings(context: Context) {
         get() = p.getBoolean("cockpitMode", false)
         set(v) = p.edit().putBoolean("cockpitMode", v).apply()
 
+    /** Pure black backgrounds for AMOLED screens, where black pixels are off. */
+    var amoled: Boolean
+        get() = p.getBoolean("amoled", false)
+        set(v) = p.edit().putBoolean("amoled", v).apply()
+
     /** Dashboard units. */
     var mph: Boolean
         get() = p.getBoolean("mph", false)

@@ -11,12 +11,26 @@ The PC sees a normal <b>Xbox 360 controller</b> (or keyboard keys), so it works 
   <img src="assets/screenshots/phone-car.png" width="49%" alt="Car mode">
   <img src="assets/screenshots/phone-plane.png" width="49%" alt="Plane mode">
 </p>
-<p align="center"><img src="assets/screenshots/phone-shooter.png" width="70%" alt="Shooter mode"></p>
+<p align="center">
+  <img src="assets/screenshots/phone-shooter.png" width="49%" alt="Shooter mode with the Xbox button on every control">
+  <img src="assets/screenshots/phone-weapon-wheel.png" width="49%" alt="Weapon wheel">
+</p>
 
 ```
 Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.exe (C++) ──► virtual Xbox 360 pad / keyboard ──► game
                    ◄── force feedback · game telemetry · profile ──
 ```
+
+## Why this one?
+- **Three controllers in one app.** A wheel with pedals, a flight yoke with throttle and rudder, and a shooter layout with swipe aiming. Each has its own screen instead of one generic gamepad.
+- **Made for the game you play.** Presets for GTA 5, Red Dead Redemption 2, Forza, BeamNG.drive, Assetto Corsa, Call of Duty and more name every button by what it does, and show the Xbox button it sends. GTA 5, RDR2 and Watch Dogs switch between driving (or riding) and walking with one tap.
+- **It feels analog.** Press a pedal harder for more gas, turn a touch wheel up to 540° each way, or tilt with a 200 Hz gyro filter.
+- **The game talks back.** Rumble reaches the phone, and supported games show speed, RPM, gear and lap times on a live dashboard.
+- **Cable, Wi-Fi or Bluetooth.** About 2 ms ping over USB. On weak Wi-Fi it holds your steering through short dropouts and replays button taps that got lost.
+- **Windows and Linux**, with the same app window on both.
+- **Free.** No ads, no account, no paid extras. It only talks to your own PC, and all the code is here to read.
+
+It is not a replacement for a real force feedback wheel: the phone vibrates, it can't push back against your hands.
 
 ## New in 1.3.4
 - **Weapon wheel** (GTA 5, Red Dead Redemption 2, Watch Dogs): hold WEAPONS and a wheel opens on the phone. Slide to a slot, or tap it with the other hand, and use PREV / NEXT (and PAGE in RDR2) to change the weapon inside it.
@@ -24,6 +38,9 @@ Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.ex
 - **Faster camera**: the same swipe turns the camera more than twice as far, quick flicks are no longer cut short, and Aim speed now goes up to 400%. New options: look like a stick, separate speed while aiming.
 - **More buttons** in the GTA 5 and RDR2 presets: special ability, character wheel, phone, radio, whistle, satchel, journal, eagle eye.
 - **Key signs**: every control shows the Xbox button it sends (A, RB, D-pad...), or the keyboard key while the PC app is set to keyboard output. Can be turned off.
+- **Better on weak Wi-Fi**: the phone keeps its Wi-Fi awake while you play, short dropouts no longer let go of the controls, taps that got lost are replayed, and the phone finds the PC again if its address changes. In a test with about 30% of the packets lost, holding FIRE went from 5 interruptions in 12 seconds to none, and quick taps that arrived from 15 to 20 out of 25. Update both apps to get all of it.
+- **AMOLED mode**: pure black background that saves battery on AMOLED screens, with a tiny shift every minute against burn-in. Switch it on from the main menu or the settings.
+- **New square look** on the phone, Windows and Linux.
 - **Studio on Linux**: the same window as on Windows, with game profiles, automatic game detection and keyboard output.
 
 ## New in 1.3.3
@@ -73,6 +90,10 @@ Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.ex
   <img src="assets/screenshots/pc-app.png" width="70%" alt="Virtual Steering Studio">
 </p>
 <p align="center">
+  <img src="assets/screenshots/phone-horse.png" width="49%" alt="RDR2 horse setup">
+  <img src="assets/screenshots/phone-amoled.png" width="49%" alt="AMOLED mode">
+</p>
+<p align="center">
   <img src="assets/screenshots/phone-dashboard.png" width="49%" alt="Phone dashboard">
   <img src="assets/screenshots/phone-presets.png" width="49%" alt="Presets">
 </p>
@@ -87,7 +108,7 @@ Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.ex
 - **Keyboard mode** for games without controller support, with a key-mapping editor. Partial steering pulses the key (40% steer = key held 40% of the time).
 - **Smooth tilt**: gyro-fused sensor at 200 Hz with an adaptive filter, adjustable smoothing, dead zone and response curve (with a live graph).
 - **Customizable layout**: show/hide/rename buttons, swap sides, resize pedals.
-- **Failsafe**: if the link drops for 0.3 s everything returns to center, so nothing stays stuck.
+- **Failsafe**: if the link drops for 0.3 s (0.7 s on Wi-Fi) everything returns to center, so nothing stays stuck.
 - PC app lives in the **system tray**: closing the window keeps it running.
 
 <p align="center">

@@ -116,7 +116,7 @@ object PresetsMenu {
         val pd = dp(a, 12f)
         setPadding(pd, pd, pd, pd)
         val isActive = s.activePreset == p.name
-        background = Ui.rounded(a, if (isActive) Ui.SELECTED_FILL else Ui.CARD, if (isActive) Ui.TEAL else Ui.CARD_STROKE, 18f, if (isActive) 1.5f else 1f)
+        background = Ui.box(a, if (isActive) Ui.SELECTED_FILL else Ui.CARD, if (isActive) Ui.TEAL else Ui.CARD_STROKE, if (isActive) 1.5f else 1f)
         val top = LinearLayout(a).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         top.addView(IconView(a, when (p.mode) { Protocol.MODE_PLANE -> "plane"; Protocol.MODE_SHOOTER -> "shooter"; else -> "car" }), LinearLayout.LayoutParams(dp(a, 26f), dp(a, 26f)).apply { rightMargin = dp(a, 10f) })
         top.addView(Ui.text(a, p.name, 15f, Ui.TEXT, bold = true), LinearLayout.LayoutParams(0, -2, 1f))

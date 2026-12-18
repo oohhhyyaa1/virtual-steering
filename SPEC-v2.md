@@ -7,7 +7,7 @@ Nothing here changes the code yet. v1 (see `PROTOCOL.md`) stays valid and unchan
 1. The 24-byte v1 input packet **is** the v2 INPUT message. The hot path (phone 120 Hz → PC 250 Hz → ViGEm) does not change at all.
 2. All new traffic uses a separate envelope with its own magic, so an old receiver skips it the same way it skips noise (old stream decoders resync on `'V''S'`; old UDP code drops datagrams with the wrong magic).
 3. v2 is used only after both sides send HELLO. Until then each side speaks pure v1.
-4. Telemetry, profile and settings messages are **never** needed for steering. The 300 ms input failsafe stays exactly as it is.
+4. Telemetry, profile and settings messages are **never** needed for steering. The input failsafe (300 ms, 700 ms over Wi-Fi since 1.3.4) does not depend on them.
 5. Little-endian everywhere. Strings are UTF-8, length-prefixed (`u8 len` + bytes), never NUL-terminated.
 
 ## 1. Message envelope (everything except INPUT and v1 FEEDBACK)

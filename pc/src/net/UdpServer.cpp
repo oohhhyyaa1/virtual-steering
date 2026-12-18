@@ -16,6 +16,9 @@ void UdpServer::run() {
         if (s != INVALID_SOCKET) closesocket(s);
         return;
     }
+    // Ask the network to put replies ahead of downloads (Windows ignores this unless a policy allows it).
+    int tos = 0xB8;
+    setsockopt(s, IPPROTO_IP, IP_TOS, reinterpret_cast<const char*>(&tos), sizeof tos);
     setStatus("Listening on UDP 28777", true);
 
     uint8_t buf[2048];

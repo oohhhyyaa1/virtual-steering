@@ -33,6 +33,7 @@ class Feedback(context: Context, private val settings: Settings) {
     fun run(link: Link, running: () -> Boolean) {
         val buf = ByteArray(2048)   // a UDP datagram must fit whole (screenshot chunks are ~1 KB)
         val pending = java.io.ByteArrayOutputStream()
+        lastFrameAt = System.nanoTime()   // start the clock: a PC that never answers must show up as silent too
         try {
             while (running()) {
                 val n = link.read(buf)

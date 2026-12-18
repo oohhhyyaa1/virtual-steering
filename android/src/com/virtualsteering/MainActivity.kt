@@ -41,6 +41,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         settings = Settings(this)
+        Ui.amoled = settings.amoled
         tilt = Tilt(this)
         state.mode = settings.mode
         showConnect("")
@@ -132,6 +133,12 @@ class MainActivity : Activity() {
         left.addView(presetPill)
         refreshChoices()
 
+        fun look() = left.addView(CheckBox(this).apply {
+            text = "AMOLED mode: pure black, saves battery"
+            setTextColor(Ui.TEXT_DIM)
+            isChecked = settings.amoled
+            setOnCheckedChangeListener { _, c -> settings.amoled = c; Ui.amoled = c; showConnect("") }
+        })
         if (settings.lastLink.isNotEmpty()) {
             left.addView(section("LAST CONNECTION"))
             left.addView(Ui.pill(this, "Reconnect · ${settings.lastLinkName.ifEmpty { if (settings.lastLink == "usb") "USB cable" else settings.lastLink }}", primary = true) { reconnect(tries = 1) })
@@ -142,6 +149,8 @@ class MainActivity : Activity() {
                 setOnCheckedChangeListener { _, c -> settings.autoReconnect = c }
             })
         }
+        left.addView(section("DISPLAY"))
+        look()
 
         // ----- right: status + connection cards -----
         status = Ui.text(this, message, 14f, Ui.WARN, bold = true).apply { setPadding(0, 0, 0, dp(8f).toInt()) }
@@ -212,8 +221,8 @@ class MainActivity : Activity() {
     }
 
     private fun styleChoice(v: LinearLayout, selected: Boolean) {
-        v.background = if (selected) Ui.rounded(this, Ui.SELECTED_FILL, Ui.TEAL, 18f, 1.5f)
-                       else Ui.rounded(this, Ui.CARD, Ui.CARD_STROKE, 18f)
+        v.background = if (selected) Ui.box(this, Ui.SELECTED_FILL, Ui.TEAL, 1.5f)
+                       else Ui.box(this, Ui.CARD, Ui.CARD_STROKE)
     }
 
     private fun setMode(m: Int) {
@@ -484,6 +493,7 @@ class MainActivity : Activity() {
         tilt.smoothing = settings.smoothing
         tilt.driftComp = settings.driftComp
         tilt.start()
+        holdWifi(l is UdpLink)
         sending = true
         val enc = PacketEncoder()
         // Bluetooth: every small write is its own radio packet, and RFCOMM flow control queues them, which is what
@@ -491,7 +501,15 @@ class MainActivity : Activity() {
         // every 50 ms), and each round goes out as one write. USB and Wi-Fi keep 120 Hz.
         val bt = l is BluetoothLink
         val stream = l is StreamLink
-        val period = if (bt) 16_666_667L else 8_333_333L
+        // Wi-Fi: 120 Hz normally, 60 Hz once replies turn slow, because on a crowded network fewer packets arrive
+        // sooner. Back to 120 Hz after 5 good seconds. Lost packets alone don't slow it down: every packet carries
+        // the whole state, so more of them is what gets through interference.
+        val wifi = l is UdpLink
+        var weak = false
+        var goodSince = 0L
+        var nextSearch = 0L
+        var period = if (bt) 16_666_667L else 8_333_333L
+        val taps = TapHold(if (wifi || bt) 50_000_000L else 30_000_000L)
         val last = IntArray(8)
         var lastSentAt = 0L
         sender = Thread {
@@ -506,6 +524,24 @@ class MainActivity : Activity() {
                     batch.reset()
                     v2?.let { s -> s.tick(); while (true) { val f = s.outbox.poll() ?: break; if (stream) batch.write(f) else l.send(f) } }
                     val now = System.nanoTime()
+                    if (state.mode == Protocol.MODE_SHOOTER) {   // FIRE and AIM are triggers, pressed or not: hold those too
+                        val b = taps.hold(state.buttons or (if (state.throttle > 0.5f) Protocol.RT else 0) or (if (state.brake > 0.5f) Protocol.LT else 0), now)
+                        state.buttons = b and Protocol.WIRE_BITS
+                        if (b and Protocol.RT != 0) state.throttle = 1f
+                        if (b and Protocol.LT != 0) state.brake = 1f
+                    } else state.buttons = taps.hold(state.buttons, now)
+                    if (wifi) {
+                        val bad = feedback.pingMs > 60f
+                        if (bad) { goodSince = now; weak = true }
+                        else if (weak && now - goodSince > 5_000_000_000L) weak = false
+                        period = if (weak) 16_666_667L else 8_333_333L
+                        // Nothing back for 3 s: the PC may have a new address. Look for it by name while we keep sending.
+                        val heard = feedback.lastFrameAt
+                        if (heard != 0L && now - heard > 3_000_000_000L && now > nextSearch) {
+                            nextSearch = now + 8_000_000_000L
+                            findAgain(l as UdpLink)
+                        }
+                    }
                     val cur = intArrayOf((state.steer * 32767).toInt(), (state.pitch * 32767).toInt(), (state.rudder * 32767).toInt(),
                         (state.throttle * 65535).toInt(), (state.brake * 65535).toInt(), state.buttons, (state.aimY * 32767).toInt(), state.mode)
                     if (!bt || !cur.contentEquals(last) || now - lastSentAt > 50_000_000L || batch.size() > 0) {
@@ -519,14 +555,42 @@ class MainActivity : Activity() {
                     val wait = next - System.nanoTime()
                     if (wait > 0) Thread.sleep(wait / 1_000_000, (wait % 1_000_000).toInt()) else next = System.nanoTime()
                 }
+                // Leaving the controls: let go of everything at once instead of waiting for the PC's failsafe.
+                ControlState().let { n -> n.mode = state.mode; repeat(3) { l.send(enc.encode(n)) } }
             } catch (e: Exception) {
                 if (sending) ui.post { disconnect("Connection lost: ${e.message ?: "PC closed the link"}", retry = true) }
             }
         }.apply { name = "sender"; start() }
     }
 
+    /** Wi-Fi went quiet: search for the same PC (by name) and follow it if its address changed. */
+    private fun findAgain(l: UdpLink) {
+        val name = settings.lastLinkName.substringAfter('(', "").substringBeforeLast(')')
+        Thread {
+            val pc = try { Discovery.search() } catch (_: Exception) { emptyList() }.firstOrNull { it.second == name } ?: return@Thread
+            if (link !== l || "wifi:${pc.first}" == settings.lastLink) return@Thread
+            l.retarget(pc.first)
+            settings.lastLink = "wifi:${pc.first}"
+        }.apply { isDaemon = true; start() }
+    }
+
+    // While playing over Wi-Fi the radio must not nap between packets: power saving adds up to 100+ ms of lag.
+    private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
+    private fun holdWifi(on: Boolean) {
+        if (!on) { wifiLock?.let { if (it.isHeld) it.release() }; wifiLock = null; return }
+        if (wifiLock != null) return
+        try {
+            val wm = applicationContext.getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager
+            @Suppress("DEPRECATION")
+            val mode = if (Build.VERSION.SDK_INT >= 29) android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                       else android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF
+            wifiLock = wm.createWifiLock(mode, "VirtualSteering:play").apply { setReferenceCounted(false); acquire() }
+        } catch (_: Exception) { wifiLock = null }   // not allowed on this phone: play without it
+    }
+
     private fun stopControl() {
         sending = false
+        holdWifi(false)
         feedback.stop()
         tilt.stop()
         sender?.join(200)

@@ -307,10 +307,10 @@ object Presets {
      * already using one gets the new version once; an edited preset is left alone.
      */
     fun refreshOnce(s: Settings) {
-        if (s.mode != Protocol.MODE_SHOOTER || s.presetRev >= REV) return
+        if (s.presetRev >= REV) return
         s.presetRev = REV
         val cur = current(s) ?: return
-        if (cur.id in setOf("gta5_foot", "rdr2", "watchdogs") && !isEdited(s, cur.id)) apply(s, cur)
+        if (cur.id in setOf("gta5", "gta5_foot", "rdr2", "watchdogs") && !isEdited(s, cur.id)) apply(s, cur)
     }
 
     // ---------- storage ----------

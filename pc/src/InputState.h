@@ -22,6 +22,8 @@ struct Snapshot {
 class InputState {
 public:
     static constexpr auto kFailsafe = std::chrono::milliseconds(300);
+    // Weak Wi-Fi often stalls for up to half a second; letting go of the wheel each time is worse than holding it.
+    static constexpr auto kFailsafeWifi = std::chrono::milliseconds(700);
 
     // Called by transport threads for every decoded packet.
     void submit(const Packet& p, Source src, const std::string& peer);
@@ -40,6 +42,14 @@ public:
 
 private:
     using Clock = std::chrono::steady_clock;
+    // Taps whose packets were all lost: noticed through Packet::presses and played back for the game.
+    struct Replay { int presses = 0; bool on = false; Clock::time_point until{}; };
+    static uint32_t signals(const Packet& p);   // what is down, in the bit order of Packet::presses
+    void noticeLost(const Packet& prev, const Packet& next);
+    void applyReplay(Packet& p, Clock::time_point now);
+    Replay replay_[16];
+
+    auto failsafe() const { return source_ == Source::WiFi ? kFailsafeWifi : kFailsafe; }
     std::mutex mu_;
     Packet last_ = neutralPacket();
     Source source_ = Source::None;

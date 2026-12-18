@@ -26,7 +26,7 @@ struct Packet {
     uint16_t brake;
     uint32_t buttons;
     int16_t aimY;      // shooter: aim up/down (right stick Y). Older phones send 0 here (was reserved).
-    uint16_t reserved;
+    uint16_t presses;  // one bit per button (14 LT, 15 RT in shooter mode), flipped by every press. Older phones: 0.
 };
 #pragma pack(pop)
 static_assert(sizeof(Packet) == kPacketSize, "packet must be 24 bytes");

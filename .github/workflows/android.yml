@@ -98,6 +98,10 @@ jobs:
         run: |
           kotlinc android/src/com/virtualsteering/V2Wire.kt android/src/com/virtualsteering/Telemetry.kt android/src/com/virtualsteering/JsonLite.kt android/src/com/virtualsteering/TelemetryFields.kt android/src/com/virtualsteering/DashboardModel.kt android/src/com/virtualsteering/DashboardTemplates.kt android/src/com/virtualsteering/DashboardRepository.kt android/test/DashboardModelTest.kt -include-runtime -nowarn -d dash.jar
           java -jar dash.jar
+      - name: Custom actions (model, JSON, storage, behaviours)
+        run: |
+          kotlinc android/src/com/virtualsteering/V2Wire.kt android/src/com/virtualsteering/Telemetry.kt android/src/com/virtualsteering/JsonLite.kt android/src/com/virtualsteering/TelemetryFields.kt android/src/com/virtualsteering/DashboardModel.kt android/src/com/virtualsteering/DashboardTemplates.kt android/src/com/virtualsteering/DashboardRepository.kt android/src/com/virtualsteering/CustomActions.kt android/test/CustomActionsTest.kt -include-runtime -nowarn -d actions.jar
+          java -jar actions.jar
       - uses: actions/upload-artifact@v4
         with:
           name: virtual-steering-apk-unsigned

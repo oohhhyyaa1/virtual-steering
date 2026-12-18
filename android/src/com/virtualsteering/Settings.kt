@@ -257,6 +257,13 @@ class Settings(context: Context) {
         })
     }
 
+    /** Custom actions of the current game profile and mode (their own key, so no existing setting is touched). */
+    fun actions(): ActionRepository = ActionRepository(object : KeyValueStore {
+        override fun get(key: String): String? = p.getString(key, null)
+        override fun put(key: String, value: String) { p.edit().putString(key, value).apply() }
+        override fun remove(key: String) { p.edit().remove(key).apply() }
+    }, k("actions.v1"))
+
     /** Dashboard units. */
     var mph: Boolean
         get() = p.getBoolean("mph", false)

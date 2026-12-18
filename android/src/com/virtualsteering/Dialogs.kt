@@ -433,6 +433,10 @@ object Dialogs {
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         })
 
+        col.addView(Button(a).apply {
+            text = "Custom actions: make your own buttons"
+            setOnClickListener { ActionDialogs.manage(a, s) { /* the screen rebuilds when this window closes */ } }
+        })
         if (s.mode != Protocol.MODE_SHOOTER) col.addView(CheckBox(a).apply {
             text = if (plane) "Swap sides (throttle on the right, brakes on the left)"
                    else if (s.touchSteering) "Swap sides (pedals on the left, touch wheel on the right)"

@@ -52,6 +52,10 @@ class ControlView(
         /** Set by every press, cleared once sent: a tap that starts and ends between two packets still counts. */
         @Volatile var tapped = false
         fun down(): Boolean { val t = tapped; tapped = false; return t || pressed }
+        /** Custom actions (CustomActions.kt) decide their own bits; every other button sends its bit while pressed. */
+        var runtime: ActionRuntime? = null
+        fun outBits(now: Long): Int = runtime?.bits(now) ?: if (down()) bit else 0
+        fun lit(): Boolean = pressed || runtime?.isLatched == true
         var bg: Shader? = null        // cached gradients, rebuilt on layout
         var fill: Shader? = null
     }
@@ -160,6 +164,14 @@ class ControlView(
             buttons.forEachIndexed { i, b -> val l = m + i * (bw + gap); b.rect.set(l, m, l + bw, m + btnH) }
         }
         list += buttons
+        // The user's own actions: placed by their stored position (the layout editor can still move and resize them), and added before
+        // the touch zones below so they win the touch like every other button.
+        for (a in settings.actions().forMode(settings.mode)) {
+            list += Ctl(Kind.BUTTON, a.name, a.bit, "act." + a.id).apply {
+                rect.set(a.x * w, a.y * h, (a.x + a.w) * w, (a.y + a.h) * h)
+                block = a.shape == Shape.ROUND; opacity = a.opacity; runtime = ActionRuntime(a)
+            }
+        }
         val rowBottom = if (buttons.isEmpty()) m else m + btnH
 
         // Utility row
@@ -355,6 +367,7 @@ class ControlView(
             "HIDE" -> if (c != null && c.kind == Kind.BUTTON) {
                 snapshot()
                 Layouts.buttons(settings.mode).firstOrNull { "btn." + it.id == c.id }?.let { settings.setButtonShown(it, false) }
+                if (c.id.startsWith("act.")) settings.actions().let { r -> r.list().firstOrNull { "act." + it.id == c.id }?.let { a -> r.update(a.copy(enabled = false)) } }
                 settings.layout = layoutJson(); buildControls(width, height); selected = null
             }
             "RESET" -> { snapshot(); restore("") }
@@ -477,13 +490,14 @@ class ControlView(
         val speed = if (plane) null else speedMps()
         val speedFactor = if (speed != null && settings.speedSteer > 0f) 1f - settings.speedSteer * (speed / 40f).coerceIn(0f, 1f) else 1f
         state.steer = settings.shape(steerDeg() / settings.range) * speedFactor
+        val now = android.os.SystemClock.uptimeMillis()
         var gas = 0f; var brake = 0f; var throttle = 0f; var rudder = 0f; var bits = 0
         for (c in controls) when (c.kind) {
             Kind.GAS -> gas = c.value
             Kind.BRAKE -> brake = c.value
             Kind.THROTTLE -> throttle = c.value
             Kind.RUDDER -> rudder = c.value
-            Kind.BUTTON -> if (c.down()) bits = bits or c.bit
+            Kind.BUTTON -> bits = bits or c.outBits(now)
             else -> {}
         }
         if (bits and Protocol.RT != 0) { gas = 1f; throttle = 1f }
@@ -525,10 +539,11 @@ class ControlView(
         aim.step(dt, aimParams)
         state.rudder = aim.outX
         state.aimY = if (settings.invertPitch) -aim.outY else aim.outY
+        val now = android.os.SystemClock.uptimeMillis()
         var bits = 0; var fire = false
         for (c in controls) when (c.kind) {
             Kind.FIRE -> if (c.down()) fire = true
-            Kind.BUTTON -> if (c.down()) bits = bits or c.bit
+            Kind.BUTTON -> bits = bits or c.outBits(now)
             else -> {}
         }
         if (runLock) Layouts.shooter.firstOrNull { it.id == "run" }?.let { bits = bits or settings.buttonBit(it) }
@@ -567,6 +582,7 @@ class ControlView(
                 if (c.wheel) openWheel(c, id, e.getX(i), e.getY(i))
                 c.pressed = true
                 c.tapped = true
+                c.runtime?.touchDown(android.os.SystemClock.uptimeMillis())
                 if (c.kind == Kind.THROTTLE) dragStart[id] = e.getY(i) to c.value
                 if (c.kind == Kind.BUTTON || c.kind == Kind.CENTER) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 if (c.kind == Kind.CENTER) { tilt.center(); touchSteer = 0f; touchPitch = 0f }
@@ -686,7 +702,7 @@ class ControlView(
         touches.clearAim()
         aim.clearAll()
         if (!settings.adsToggle) adsOn = false
-        for (c in controls) c.pressed = false
+        for (c in controls) { c.pressed = false; c.runtime?.release() }   // also clears toggles: a latched action never survives a cancel, focus loss or relayout
         invalidate()
     }
 
@@ -710,6 +726,7 @@ class ControlView(
         val c = touches.up(pointerId) ?: return
         if (touches.holds(c)) return  // another finger still on it
         c.pressed = false
+        c.runtime?.touchUp(android.os.SystemClock.uptimeMillis(), cancelled = !fire)
         when (c.kind) {
             Kind.GAS, Kind.BRAKE, Kind.RUDDER -> { c.value = 0f; pedalFilters[c]?.reset() }   // springs back
             Kind.MOVE -> if (runLock) { moveX = 0f; moveY = 1f } else { moveX = 0f; moveY = 0f; moveOrigin[0] = moveHome[0]; moveOrigin[1] = moveHome[1] }
@@ -754,7 +771,7 @@ class ControlView(
                 Kind.GAS, Kind.BRAKE -> drawPedal(canvas, c)
                 Kind.THROTTLE -> drawThrottle(canvas, c)
                 Kind.RUDDER -> drawRudder(canvas, c)
-                Kind.BUTTON -> if (c.block) drawBlock(canvas, c, c.pressed, Ui.ACCENT) else drawButton(canvas, c)
+                Kind.BUTTON -> if (c.block) drawBlock(canvas, c, c.lit(), Ui.ACCENT) else drawButton(canvas, c, c.lit())
                 Kind.FIRE -> drawBlock(canvas, c, c.pressed, Ui.BRAKE)
                 Kind.ADS -> drawBlock(canvas, c, adsOn, Ui.TEAL)
                 Kind.MOVE -> drawMove(canvas, c)

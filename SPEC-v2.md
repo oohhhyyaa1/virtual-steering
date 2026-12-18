@@ -352,3 +352,17 @@ swipe keeps its direction; the pixel speed is capped by `maxRate`; a stall longe
   checked; if it cannot be created the Studio logs why and the rest keeps working). The terminal-only Linux app has no profiles and no mouse output.
 - **Limits**: injected mouse input is ignored by some games and blocked by some anti-cheat systems; a game running as administrator ignores it unless
   Virtual Steering does too. Windows pointer settings ("Enhance pointer precision") change how far a relative move goes on screen. Not verified in a game.
+
+### 2.16 Custom actions (phone only, no protocol change)
+Settings > Customize layout > Custom actions. An action is a button the user makes: name, shape, size, opacity, the modes it appears in, and what it
+sends. It sends one or more of the 14 Xbox button bits (several = pressed together); the PC's existing per-profile key map and mouse-button mapping turn
+those bits into keys or mouse buttons, so an action can end up as a keyboard or mouse action without a new message. Behaviours: **hold** (bits while the
+finger is down), **tap** (one 60 ms pulse when the finger lifts), **toggle** (each lift flips a latch; bits while latched), **long press** (a short tap
+sends one target, a press longer than 250-1500 ms sends another; never both). Rules (`CustomActions.kt`, tested with an injected clock):
+- A cancelled touch (ACTION_CANCEL, a lift flagged FLAG_CANCELED) fires and flips nothing.
+- `releaseAll()` (cancel, window focus lost, detach, relayout, rotation) clears every latch and pulse; a toggle never survives it, and does not come back.
+- Actions are stored per game profile and mode (`actions.v1`, JSON, max 24, versioned, entries that send nothing are dropped, unknown versions refused),
+  can be copied to the clipboard and pasted back (added next to the existing ones, never replacing).
+- They are placed by the saved position and can then be moved, resized, faded and hidden in the layout editor like any other button.
+- Limit: an action can only send the 14 Xbox buttons. Targets that are not one of those (an arbitrary key without an Xbox button mapped to it) would need
+  a new optional capability; that is not built.

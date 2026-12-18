@@ -119,7 +119,9 @@ int main(int argc, char** argv) {
     // Output loop: 250 Hz, neutral when the phone goes quiet (InputState's failsafe).
     std::thread output([&] {
         while (!g_quit) {
+            state.outputLoop.begin();
             pad.update(state.snapshot().packet, mapping);
+            state.outputLoop.end();
             std::this_thread::sleep_for(std::chrono::milliseconds(4));
         }
         pad.update(vs::neutralPacket(), mapping);

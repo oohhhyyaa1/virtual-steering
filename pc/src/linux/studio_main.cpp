@@ -161,12 +161,14 @@ int main(int argc, char** argv) {
     std::thread output([&] {
         vs::KeyboardOut keys;
         while (!g_quit) {
+            state.outputLoop.begin();
             vs::Snapshot s = state.snapshot();
             auto mode = static_cast<vs::OutputMode>(outputMode.load());
             if (padOk) pad.update(mode != vs::OutputMode::Keyboard ? s.packet : vs::neutralPacket(), {invertPitch, rudderStick});
             vs::KeyMap km;
             { std::lock_guard lock(keyMapMu); km = keyMap; }
             keys.update(s.packet, km, mode != vs::OutputMode::Controller && s.live);
+            state.outputLoop.end();
             std::this_thread::sleep_for(std::chrono::milliseconds(4));
         }
         keys.releaseAll();

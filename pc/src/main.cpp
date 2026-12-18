@@ -235,6 +235,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
         timeBeginPeriod(1);
         vs::KeyboardOut keys;
         while (!quit) {
+            state.outputLoop.begin();
             vs::Snapshot s = state.snapshot();
             auto mode = static_cast<vs::OutputMode>(outputMode.load());
             bool usePad = mode != vs::OutputMode::Keyboard;
@@ -243,6 +244,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
             vs::KeyMap km;
             { std::lock_guard lock(keyMapMu); km = keyMap; }
             keys.update(s.packet, km, useKeys && s.live);
+            state.outputLoop.end();
             Sleep(4);
         }
         keys.releaseAll();

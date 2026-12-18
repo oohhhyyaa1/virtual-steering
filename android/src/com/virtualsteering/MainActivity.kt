@@ -560,8 +560,11 @@ class MainActivity : Activity() {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY)
             var next = System.nanoTime()
             val batch = java.io.ByteArrayOutputStream(256)
+            val probe = LoopProbe().also { Perf.sender = it }
+            var nextLog = System.nanoTime() + 10_000_000_000L
             try {
                 while (sending) {
+                    probe.begin()
                     if (dashboard != null) {
                         state.steer = 0f; state.pitch = 0f; state.rudder = 0f; state.throttle = 0f; state.brake = 0f; state.buttons = 0; state.aimY = 0f
                     } else control?.updateState()
@@ -596,6 +599,12 @@ class MainActivity : Activity() {
                         val counts = enc.pressFrame(now, v2?.pressCounts() == true)
                         if (stream) { batch.write(bytes); counts?.let { batch.write(it) }; l.send(batch.toByteArray()) }
                         else { l.send(if (wifi) (v2?.wrapInput(bytes) ?: bytes) else bytes); counts?.let { l.send(it) } }
+                    }
+                    probe.end()
+                    if (System.nanoTime() > nextLog) {   // one line every 10 s: adb logcat -s VSPerf
+                        nextLog += 10_000_000_000L
+                        val st = probe.stats()
+                        android.util.Log.i("VSPerf", "sender %.0f Hz, gap p99 %.1f ms max %.1f ms, work mean %.3f ms max %.2f ms".format(st.hz, st.periodP99Ms, st.periodMaxMs, st.workMeanMs, st.workMaxMs))
                     }
                     next += period
                     val wait = next - System.nanoTime()

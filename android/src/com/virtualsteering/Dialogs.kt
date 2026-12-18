@@ -50,7 +50,7 @@ object Dialogs {
         col.addView(TextView(a).apply { text = "STEERING LAB"; textSize = 13f; alpha = 0.7f; letterSpacing = 0.15f; setPadding(0, 24, 0, 4) })
         if (!s.touchSteering) {
             val d = a.resources.displayMetrics.density
-            col.addView(LabView(a, s, tilt), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (d * 200).toInt()))
+            col.addView(LabView(a, s, tilt), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (d * 235).toInt()))
             col.addView(ResponseCurveView(a, s, tilt), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (d * 110).toInt()))
             col.addView(Button(a).apply {
                 text = if (s.calibAt == 0L) "Guided calibration (centre, range, dead zone)" else "Recalibrate steering"
@@ -195,6 +195,7 @@ object Dialogs {
                 "Output ${(out * 100).roundToInt()}%",
                 "Raw ${"%.1f".format(tilt.rawCenteredWheel)}° → filtered ${"%.1f".format(tilt.wheelDeg)}°  ·  pitch ${"%.1f".format(tilt.pitchDeg)}°",
                 "Turning ${tilt.rateDps.roundToInt()}°/s  ·  drift corrected ${"%.2f".format(tilt.driftOffset)}° (${if (tilt.driftComp) "on" else "off"})",
+                Perf.sender?.stats()?.takeIf { it.hz > 0 }?.let { "Sender ${it.hz.roundToInt()} Hz · gap 99% ${"%.1f".format(it.periodP99Ms)} ms (max ${"%.0f".format(it.periodMaxMs)})" } ?: "Sender idle",
                 if (s.calibAt == 0L) "Not calibrated yet" else "Calibrated: hand shake ${"%.1f".format(s.calibJitter)}°, " +
                     java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT).format(java.util.Date(s.calibAt)),
                 if (tilt.updatesPerSec > 0) "${tilt.sensorName} · ${tilt.updatesPerSec} Hz" else "Sensor idle",

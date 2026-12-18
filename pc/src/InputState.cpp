@@ -192,7 +192,17 @@ InputState::Diag InputState::diag() {
 }
 
 Snapshot InputState::snapshot() {
-    std::lock_guard lock(mu_);
+    // The output loop must never wait behind the network thread: with a flood of packets the mutex is handed straight back
+    // to the writer and a reader can starve for milliseconds (measured 5 ms worst case with tools/perf_bench). If the lock is
+    // busy, answer with the previous snapshot (at most 20 ms old) instead of blocking; only after that block as before.
+    std::unique_lock lock(mu_, std::try_to_lock);
+    if (!lock.owns_lock()) {
+        {
+            std::lock_guard c(cacheMu_);
+            if (cacheValid_ && Clock::now() - cacheAt_ < std::chrono::milliseconds(20)) return cache_;
+        }
+        lock.lock();
+    }
     auto now = Clock::now();
     double secs = std::chrono::duration<double>(now - rateStart_).count();
     if (secs >= 1.0) {
@@ -216,6 +226,10 @@ Snapshot InputState::snapshot() {
         s.packet.mode = last_.mode;  // keep showing the last mode, everything else neutral
     }
     s.packetsPerSec = rate_;
+    {
+        std::lock_guard c(cacheMu_);
+        cache_ = s; cacheAt_ = now; cacheValid_ = true;
+    }
     return s;
 }
 

@@ -46,6 +46,10 @@ if(NOT WIN32)
     target_include_directories(protocol_test PRIVATE src)
     target_link_libraries(protocol_test PRIVATE Threads::Threads)
 
+    add_executable(perf_bench tools/perf_bench.cpp src/InputState.cpp src/net/Session.cpp src/net/Crypto.cpp src/net/Trust.cpp src/telemetry/Telemetry.cpp src/feedback/ForceFeedback.cpp)
+    target_include_directories(perf_bench PRIVATE src)
+    target_link_libraries(perf_bench PRIVATE Threads::Threads)
+
     add_executable(linux_pad_test tools/linux_pad_test.cpp)
     target_include_directories(linux_pad_test PRIVATE src)
 
@@ -179,6 +183,14 @@ target_include_directories(protocol_test PRIVATE src)
 target_link_libraries(protocol_test PRIVATE ws2_32 bcrypt)
 if(MSVC)
     target_compile_options(protocol_test PRIVATE /utf-8)
+endif()
+
+# Hot-path timing baseline (prints numbers, never fails).
+add_executable(perf_bench tools/perf_bench.cpp src/InputState.cpp src/net/Session.cpp src/net/Crypto.cpp src/net/Trust.cpp src/telemetry/Telemetry.cpp src/feedback/ForceFeedback.cpp)
+target_include_directories(perf_bench PRIVATE src)
+target_link_libraries(perf_bench PRIVATE ws2_32 bcrypt)
+if(MSVC)
+    target_compile_options(perf_bench PRIVATE /utf-8)
 endif()
 
 # ETS2 / ATS telemetry plugin: users copy VirtualSteeringScs.dll into <game>\bin\win_x64\plugins

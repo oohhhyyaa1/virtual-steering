@@ -1,5 +1,6 @@
 #pragma once
 // Latest input from whichever transport the phone is using, shared between threads.
+#include "LoopProbe.h"
 #include "Protocol.h"
 #include <atomic>
 #include <chrono>
@@ -52,6 +53,7 @@ public:
     // packets, in ms; a steady 120 Hz stream is near 0, a weak Wi-Fi link is several ms). Age = time since the last packet.
     struct Diag { double jitterMs = 0, meanGapMs = 0, lastPacketAgeMs = -1; double uptimeSec = 0; uint64_t packets = 0; };
     Diag diag();
+    LoopProbe outputLoop;   // timing of the output loop (the thread that feeds the virtual controller); see Diagnostics
 
     // Protocol v2 PRESS_COUNTS: the phone's running count of presses per button (mod 256), taken right after packet `seq`.
     // Replaces the 1-bit parity guess for phones that send it: any number of lost taps is recovered exactly.
@@ -76,6 +78,13 @@ private:
     uint8_t base_[kSignals] = {};
     int obs_[kSignals] = {};
     Pending pend_;
+
+    // Last snapshot handed out, for readers that find mu_ busy (see snapshot()). Guarded by its own lock, which the network
+    // threads never take.
+    std::mutex cacheMu_;
+    Snapshot cache_;
+    Clock::time_point cacheAt_{};
+    bool cacheValid_ = false;
 
     auto failsafe() const { return source_ == Source::WiFi ? kFailsafeWifi : kFailsafe; }
     std::mutex mu_;

@@ -913,6 +913,10 @@ void pageDiagnostics(StudioContext& c, const Live& L) {
     ImGui::Text("Latency        %s", L.phone.pingMs >= 0 ? (std::to_string(L.phone.pingMs) + " ms round trip").c_str() : "n/a");
     if (L.phone.p95Ms >= 0) ImGui::Text("  spread        median %d · 95%% %d · 99%% %d ms", L.phone.p50Ms, L.phone.p95Ms, L.phone.p99Ms);
     else if (L.phone.v2) label("  spread: needs phone app 1.4 or newer");
+    {   // the thread that feeds the virtual controller: should run ~200+ times a second with tiny work per pass
+        LoopStats ls = c.state.outputLoop.stats();
+        if (ls.hz > 0) ImGui::Text("Output loop    %.0f Hz · gap 99%% %.1f ms (max %.1f) · work %.2f ms (max %.2f)", ls.hz, ls.periodP99Ms, ls.periodMaxMs, ls.workMeanMs, ls.workMaxMs);
+    }
     InputState::Diag dg = c.state.diag();
     ImGui::Text("Jitter         %.1f ms (gap between packets, steady link is near 0)", dg.jitterMs);
     {   // feedback frames the PC sends per second, measured over the last second

@@ -48,7 +48,15 @@ object Dialogs {
         addPairButton(a, col, s)
         // ----- Steering Lab -----
         col.addView(TextView(a).apply { text = "STEERING LAB"; textSize = 13f; alpha = 0.7f; letterSpacing = 0.15f; setPadding(0, 24, 0, 4) })
-        if (!s.touchSteering) col.addView(LabView(a, s, tilt), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (a.resources.displayMetrics.density * 170).toInt()))
+        if (!s.touchSteering) {
+            val d = a.resources.displayMetrics.density
+            col.addView(LabView(a, s, tilt), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (d * 200).toInt()))
+            col.addView(ResponseCurveView(a, s, tilt), LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, (d * 110).toInt()))
+            col.addView(Button(a).apply {
+                text = if (s.calibAt == 0L) "Guided calibration (centre, range, dead zone)" else "Recalibrate steering"
+                setOnClickListener { dialog?.dismiss(); calibrateSteering(a, s, tilt, plane) { settings(a, s, tilt, onClose) } }
+            })
+        }
         col.addView(TextView(a).apply { text = "Steering feel"; textSize = 15f; setPadding(0, 12, 0, 0) })
         col.addView(LinearLayout(a).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -185,8 +193,10 @@ object Dialogs {
             r.set(minOf(mid, mid + out * bw / 2), by, maxOf(mid, mid + out * bw / 2), by + 12 * dp); c.drawRect(r, p)
             val lines = listOf(
                 "Output ${(out * 100).roundToInt()}%",
-                "Wheel ${"%.1f".format(tilt.wheelDeg)}°  ·  Pitch ${"%.1f".format(tilt.pitchDeg)}°",
-                "Drift corrected ${"%.2f".format(tilt.driftOffset)}°",
+                "Raw ${"%.1f".format(tilt.rawCenteredWheel)}° → filtered ${"%.1f".format(tilt.wheelDeg)}°  ·  pitch ${"%.1f".format(tilt.pitchDeg)}°",
+                "Turning ${tilt.rateDps.roundToInt()}°/s  ·  drift corrected ${"%.2f".format(tilt.driftOffset)}° (${if (tilt.driftComp) "on" else "off"})",
+                if (s.calibAt == 0L) "Not calibrated yet" else "Calibrated: hand shake ${"%.1f".format(s.calibJitter)}°, " +
+                    java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT).format(java.util.Date(s.calibAt)),
                 if (tilt.updatesPerSec > 0) "${tilt.sensorName} · ${tilt.updatesPerSec} Hz" else "Sensor idle",
                 "CENTER on the drive screen recenters")
             var y = by + 34 * dp
@@ -200,6 +210,100 @@ object Dialogs {
             postInvalidateOnAnimation()
         }
     }
+
+    /** The response curve as it is now: dead zone shaded, the live wheel position as a dot. Pass explicit values to preview a result. */
+    @SuppressLint("ViewConstructor")
+    private class ResponseCurveView(context: Context, private val s: Settings, private val tilt: Tilt?,
+                            private val dz: Float? = null, private val range: Float? = null) : View(context) {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val dp = context.resources.displayMetrics.density
+        override fun onDraw(c: Canvas) {
+            val w = width.toFloat(); val h = height.toFloat(); val pad = 10 * dp
+            val x0 = pad; val x1 = w - pad; val y0 = h - pad; val y1 = pad
+            val dead = dz ?: s.deadzone; val rng = range ?: s.range
+            p.style = Paint.Style.FILL; p.color = Color.argb(40, 255, 255, 255)
+            c.drawRect(x0 + (x1 - x0) * (0.5f - dead / 2), y1, x0 + (x1 - x0) * (0.5f + dead / 2), y0, p)   // dead zone
+            p.style = Paint.Style.STROKE; p.strokeWidth = 1 * dp; p.color = Color.argb(90, 255, 255, 255)
+            c.drawLine(x0, (y0 + y1) / 2, x1, (y0 + y1) / 2, p); c.drawLine((x0 + x1) / 2, y0, (x0 + x1) / 2, y1, p)
+            p.strokeWidth = 2.5f * dp; p.color = Ui.ACCENT
+            val path = android.graphics.Path()
+            for (i in 0..100) {
+                val x = -1f + i / 50f
+                val y = FlightMath.shape(x, dead, s.expo, s.curveType)
+                val px = x0 + (x + 1) / 2 * (x1 - x0); val py = y0 - (y + 1) / 2 * (y0 - y1)
+                if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+            }
+            c.drawPath(path, p)
+            if (tilt != null) {   // where the wheel is right now
+                val x = (tilt.wheelDeg / rng).coerceIn(-1f, 1f)
+                val y = FlightMath.shape(x, dead, s.expo, s.curveType)
+                p.style = Paint.Style.FILL; p.color = Color.WHITE
+                c.drawCircle(x0 + (x + 1) / 2 * (x1 - x0), y0 - (y + 1) / 2 * (y0 - y1), 4 * dp, p)
+                postInvalidateOnAnimation()
+            }
+        }
+    }
+
+    /**
+     * Guided calibration: hold still (measures shake), turn fully left, fully right (plane: pitch too), then apply the
+     * suggested range and dead zone. The steps live in [Calibration] so they can be tested without a phone.
+     */
+    private fun calibrateSteering(a: Activity, s: Settings, tilt: Tilt, plane: Boolean, onDone: () -> Unit) {
+        val cal = Calibration(plane)
+        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 24, 48, 0) }
+        val text = TextView(a).apply { textSize = 15f }
+        val live = TextView(a).apply { textSize = 13f; alpha = 0.8f; setPadding(0, 12, 0, 0) }
+        val preview = FrameLayoutHolder(a)
+        col.addView(text); col.addView(live); col.addView(preview)
+        var started = false
+        val handler = android.os.Handler(android.os.Looper.getMainLooper())
+        lateinit var dialog: AlertDialog
+        fun refresh() {
+            val next = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            when (cal.step) {
+                Calibration.Step.CENTER -> if (!started) { text.text = "Hold the phone the way you drive, as still as you can, then tap Start."; next.text = "Start"; next.isEnabled = true }
+                    else { text.text = "Keep still…"; live.text = "${cal.samples} readings"; next.text = "Next"; next.isEnabled = cal.samples >= Calibration.MIN_STILL }
+                Calibration.Step.LEFT -> { text.text = "Turn the phone LEFT as far as is comfortable, then tap Next."; live.text = "Reached ${cal.reached.roundToInt()}°"; next.isEnabled = cal.reached >= Calibration.MIN_TURN }
+                Calibration.Step.RIGHT -> { text.text = "Now turn it RIGHT as far as is comfortable, then tap Next."; live.text = "Reached ${cal.reached.roundToInt()}°"; next.isEnabled = cal.reached >= Calibration.MIN_TURN }
+                Calibration.Step.FORWARD -> { text.text = "Tilt the top edge AWAY from you (push forward), then tap Next."; live.text = "Reached ${cal.reached.roundToInt()}°"; next.isEnabled = cal.reached >= Calibration.MIN_TURN }
+                Calibration.Step.BACK -> { text.text = "Tilt the top edge TOWARD you (pull back), then tap Next."; live.text = "Reached ${cal.reached.roundToInt()}°"; next.isEnabled = cal.reached >= Calibration.MIN_TURN }
+                Calibration.Step.DONE -> {
+                    val r = cal.result()
+                    text.text = "Full turn ${r.range.roundToInt()}°" + (r.pitchRange?.let { ", full pitch ${it.roundToInt()}°" } ?: "") +
+                        ", dead zone ${(r.deadzone * 100).roundToInt()}% (your hand shakes about ${"%.1f".format(r.jitterDeg)}°). Tap Apply to use it."
+                    live.text = ""; next.text = "Apply"; next.isEnabled = true
+                    preview.removeAllViews(); preview.addView(ResponseCurveView(a, s, null, r.deadzone, r.range), android.view.ViewGroup.LayoutParams(-1, (a.resources.displayMetrics.density * 110).toInt()))
+                }
+            }
+        }
+        val tick = object : Runnable {
+            override fun run() {
+                if (!dialog.isShowing) return
+                if (started || cal.step != Calibration.Step.CENTER) cal.feed(tilt.rawCenteredWheel, tilt.rawCenteredPitch)
+                refresh()
+                handler.postDelayed(this, 20)
+            }
+        }
+        dialog = AlertDialog.Builder(a).setTitle("Calibrate steering").setView(col)
+            .setPositiveButton("Start", null).setNegativeButton("Cancel") { _, _ -> onDone() }
+            .setOnCancelListener { onDone() }.create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                if (cal.step == Calibration.Step.CENTER && !started) { tilt.center(); started = true }
+                else if (cal.step == Calibration.Step.DONE) {
+                    val r = cal.result()
+                    s.range = r.range; s.deadzone = r.deadzone
+                    r.pitchRange?.let { s.pitchRange = it }
+                    s.calibJitter = r.jitterDeg; s.calibAt = System.currentTimeMillis()
+                    dialog.dismiss(); onDone()
+                } else cal.next()
+            }
+            handler.post(tick)
+        }
+        dialog.show()
+    }
+
+    private class FrameLayoutHolder(context: Context) : android.widget.FrameLayout(context)
 
     private fun addSlider(a: Activity, col: LinearLayout, label: String, min: Int, max: Int, value: Int, unit: String, set: (Int) -> Unit) {
         val t = TextView(a).apply { textSize = 15f; setPadding(0, 16, 0, 0) }

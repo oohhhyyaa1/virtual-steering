@@ -58,6 +58,10 @@ jobs:
         run: |
           kotlinc android/src/com/virtualsteering/WheelMath.kt android/test/WheelMathTest.kt -include-runtime -nowarn -d wheel.jar
           java -jar wheel.jar
+      - name: Steering calibration
+        run: |
+          kotlinc android/src/com/virtualsteering/Calibration.kt android/test/CalibrationTest.kt -include-runtime -nowarn -d cal.jar
+          java -jar cal.jar
       - uses: actions/upload-artifact@v4
         with:
           name: virtual-steering-apk-unsigned

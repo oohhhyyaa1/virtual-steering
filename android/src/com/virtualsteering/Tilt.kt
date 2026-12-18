@@ -31,6 +31,9 @@ class Tilt(private val context: Context) : SensorEventListener {
     @Volatile var driftOffset = 0f; private set
     @Volatile var rawWheelDeg = 0f; private set
     @Volatile var rawPitchDeg = 0f; private set
+    /** Unfiltered angles measured from the centered hold (used by calibration and the Steering Lab). */
+    @Volatile var rawCenteredWheel = 0f; private set
+    @Volatile var rawCenteredPitch = 0f; private set
     @Volatile var rateDps = 0f; private set      // how fast the wheel is turning, deg/s
     @Volatile var updatesPerSec = 0; private set
     /** Plane mode: aircraft bank / pitch instead of the steering wheel angle. Needs the gyro fusion sensor. */
@@ -131,12 +134,14 @@ class Tilt(private val context: Context) : SensorEventListener {
             if (planeCenter) { planeCenter = false; attitude.center() }
             attitude.update(m, if (lastT == 0L) 0.005 else ((t - lastT) / 1e9).coerceIn(1e-4, 0.1))
             lastT = t
+            rawCenteredWheel = attitude.bankDeg; rawCenteredPitch = attitude.pitchDeg
             wheelDeg = wheelFilter.filter(attitude.bankDeg.toDouble(), t).toFloat()
             pitchDeg = pitchFilter.filter(attitude.pitchDeg.toDouble(), t).toFloat()
             lastWheel = wheelDeg
             countUpdate(t)
             return
         }
+        rawCenteredWheel = wrap(rawWheel - centerWheel); rawCenteredPitch = rawPitch - centerPitch
         val w = wheelFilter.filterAngle(wrap(rawWheel - centerWheel).toDouble(), e.timestamp).toFloat()
         if (lastT != 0L) {
             val dt = ((t - lastT) / 1e9f).coerceIn(1e-4f, 0.1f)

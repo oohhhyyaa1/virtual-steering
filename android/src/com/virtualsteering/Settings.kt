@@ -24,6 +24,13 @@ class Settings(context: Context) {
     var pairCode: String
         get() = p.getString("pairCode", "") ?: ""
         set(v) = p.edit().putString("pairCode", v).apply()
+    /** Result of the last guided calibration (shown in the Steering Lab): hand shake in degrees, and when it was done. */
+    var calibJitter: Float
+        get() = p.getFloat(k("calibJitter"), -1f)
+        set(v) = p.edit().putFloat(k("calibJitter"), v).apply()
+    var calibAt: Long
+        get() = p.getLong(k("calibAt"), 0L)
+        set(v) = p.edit().putLong(k("calibAt"), v).apply()
     fun pairKey(): Pairing.Key? = pairCode.takeIf { it.isNotEmpty() }?.let { Pairing.parse(it) }
 
     var lastLink: String  // "usb", "wifi:<ip>", "bt:<address>"

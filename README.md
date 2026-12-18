@@ -113,7 +113,7 @@ echo uinput | sudo tee /etc/modules-load.d/uinput.conf
 sudo modprobe uinput && sudo udevadm control --reload && sudo udevadm trigger
 ./build/virtual-steering              # --help for options
 ```
-If a firewall is on, allow UDP 28777–28778 for Wi-Fi. SHOT uses `grim` (Wayland), `spectacle`, `scrot` or ImageMagick, whichever is installed. Every push is built and tested on Ubuntu by GitHub Actions (`.github/workflows/linux.yml`), including a check that a game sees the controller and that rumble reaches the phone.
+If a firewall is on, allow UDP 28777–28778 for Wi-Fi. SHOT uses `grim` (Wayland), `spectacle`, `scrot`, ImageMagick or `xfce4-screenshooter`, whichever is installed. Every push is built and tested on Ubuntu by GitHub Actions (`.github/workflows/linux.yml`), including a check that a game sees the controller and that rumble reaches the phone.
 
 ## Build
 Everything builds without Android Studio or Gradle.

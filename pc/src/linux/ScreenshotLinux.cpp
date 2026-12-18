@@ -36,6 +36,7 @@ bool captureScreenshot(std::vector<uint8_t>& jpeg, std::string& fileName, std::w
     else if (have("spectacle")) cmd = "spectacle -b -n -f -o " + o;
     else if (std::getenv("DISPLAY") && have("scrot")) cmd = "scrot -o -q 85 " + o;
     else if (std::getenv("DISPLAY") && have("import")) cmd = "import -window root -quality 85 " + o;
+    else if (std::getenv("DISPLAY") && have("xfce4-screenshooter")) cmd = "xfce4-screenshooter -f -s " + o;
     else if (have("gnome-screenshot") && have("convert")) {
         fs::path png = dir / ".vs-shot.png";
         cmd = "gnome-screenshot -f " + quote(png.string()) + " && convert " + quote(png.string()) + " -quality 85 " + o +

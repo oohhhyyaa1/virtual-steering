@@ -1,7 +1,9 @@
 #include "net/Servers.h"
 
 #include <windows.h>
+#include <algorithm>
 #include <filesystem>
+#include <vector>
 #include <sstream>
 
 namespace fs = std::filesystem;
@@ -68,10 +70,30 @@ std::string runCapture(const std::wstring& cmdLine, DWORD timeoutMs = 5000) {
     CloseHandle(wr);
     std::string out;
     if (ok) {
+        // The deadline covers reading as well as waiting: a child that hangs while holding the pipe open (or an adb
+        // server daemon that inherited it) would otherwise block a plain ReadFile forever. Poll instead of blocking.
+        const ULONGLONG deadline = GetTickCount64() + timeoutMs;
         char buf[512];
-        DWORD n;
-        while (ReadFile(rd, buf, sizeof buf, &n, nullptr) && n) out.append(buf, n);
-        WaitForSingleObject(pi.hProcess, timeoutMs);
+        bool timedOut = false;
+        for (;;) {
+            DWORD avail = 0;
+            if (!PeekNamedPipe(rd, nullptr, 0, nullptr, &avail, nullptr)) break;   // pipe closed: child is done
+            if (avail) {
+                DWORD n = 0;
+                if (!ReadFile(rd, buf, static_cast<DWORD>(std::min<size_t>(sizeof buf, avail)), &n, nullptr) || !n) break;
+                out.append(buf, n);
+                continue;
+            }
+            if (WaitForSingleObject(pi.hProcess, 0) == WAIT_OBJECT_0) {
+                // Exited: one last drain happens on the next loop turn if bytes remain, otherwise stop.
+                if (!PeekNamedPipe(rd, nullptr, 0, nullptr, &avail, nullptr) || !avail) break;
+                continue;
+            }
+            if (GetTickCount64() >= deadline) { timedOut = true; break; }
+            Sleep(10);
+        }
+        if (timedOut) TerminateProcess(pi.hProcess, 1);   // never leave a hung adb behind
+        WaitForSingleObject(pi.hProcess, 1000);
         CloseHandle(pi.hProcess);
         CloseHandle(pi.hThread);
     }

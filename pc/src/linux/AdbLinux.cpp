@@ -1,9 +1,14 @@
 // Linux: keeps `adb reverse tcp:28777 tcp:28777` set up for every USB phone, like net/Adb.cpp does on Windows.
 #include "net/Servers.h"
 
-#include <array>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <cerrno>
 #include <chrono>
-#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <sstream>
@@ -28,13 +33,49 @@ std::string findAdb() {
     return "";
 }
 
-std::string runCapture(const std::string& cmd) {
+// Runs `sh -c cmd` and returns stdout. The deadline covers reading as well as waiting (popen+fgets would block forever on
+// a child that hangs with the pipe open); on timeout the whole process group is killed and reaped.
+std::string runCapture(const std::string& cmd, int timeoutMs = 5000) {
     std::string out;
-    FILE* f = popen((cmd + " 2>/dev/null").c_str(), "r");
-    if (!f) return out;
-    std::array<char, 512> buf;
-    while (fgets(buf.data(), static_cast<int>(buf.size()), f)) out += buf.data();
-    pclose(f);
+    int fds[2];
+    if (pipe(fds) != 0) return out;
+    pid_t pid = fork();
+    if (pid < 0) { close(fds[0]); close(fds[1]); return out; }
+    if (pid == 0) {
+        setsid();                                   // own process group so a timeout can kill adb and its helpers
+        dup2(fds[1], STDOUT_FILENO);
+        int devnull = open("/dev/null", O_RDWR);
+        if (devnull >= 0) { dup2(devnull, STDERR_FILENO); dup2(devnull, STDIN_FILENO); }
+        close(fds[0]); close(fds[1]);
+        execl("/bin/sh", "sh", "-c", cmd.c_str(), static_cast<char*>(nullptr));
+        _exit(127);
+    }
+    close(fds[1]);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    bool timedOut = false;
+    char buf[512];
+    for (;;) {
+        auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
+        if (left <= 0) { timedOut = true; break; }
+        pollfd p{fds[0], POLLIN, 0};
+        int r = poll(&p, 1, static_cast<int>(left));
+        if (r < 0) { if (errno == EINTR) continue; break; }
+        if (r == 0) { timedOut = true; break; }
+        ssize_t n = read(fds[0], buf, sizeof buf);
+        if (n > 0) out.append(buf, static_cast<size_t>(n));
+        else if (n == 0 || errno != EINTR) break;     // EOF: child closed its end
+    }
+    close(fds[0]);
+    if (timedOut) kill(-pid, SIGKILL);
+    int status = 0;
+    if (!timedOut) {
+        // EOF came; the child is normally gone. If it lingers, kill only that process (not the group: the adb
+        // server it may have started must keep running).
+        for (int i = 0; i < 100 && waitpid(pid, &status, WNOHANG) == 0; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        if (waitpid(pid, &status, WNOHANG) == 0) kill(pid, SIGKILL);
+    }
+    waitpid(pid, &status, 0);                         // always reap: no zombies
     return out;
 }
 

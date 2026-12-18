@@ -3,6 +3,7 @@
 //                   [--dup 0.02] [--seed 1] [--tap-ms 400]
 // Defaults: 127.0.0.1, 10 s, a clean network. The options send everything through the network simulator (tools/NetSim.h),
 // so a bad Wi-Fi can be reproduced exactly: the same seed gives the same lost, late, reordered and doubled packets.
+// --shooter-aim sends shooter-mode packets with the aim stick half-way right, nothing pressed (to watch the virtual mouse move).
 // --tap-ms N presses button A for 50 ms every N ms (with the press counter), to watch taps survive the loss.
 #include "NetSim.h"
 #include "Protocol.h"
@@ -17,7 +18,7 @@
 
 int main(int argc, char** argv) {
     const char* ip = "127.0.0.1";
-    int seconds = 10, tapMs = 0, positional = 0;
+    int seconds = 10, tapMs = 0, positional = 0; bool shooterAim = false;
     vs::sim::NetProfile prof;
     for (int i = 1; i < argc; ++i) {
         auto next = [&](const char* name) { if (i + 1 >= argc) { std::printf("%s needs a value\n", name); std::exit(2); } return argv[++i]; };
@@ -29,6 +30,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--dup")) prof.duplicate = std::atof(next("--dup"));
         else if (!std::strcmp(argv[i], "--seed")) prof.seed = static_cast<uint32_t>(std::atoi(next("--seed")));
         else if (!std::strcmp(argv[i], "--tap-ms")) tapMs = std::atoi(next("--tap-ms"));
+        else if (!std::strcmp(argv[i], "--shooter-aim")) shooterAim = true;   // shooter mode, aim stick held to the right (no fire, no buttons)
         else if (positional == 0) { ip = argv[i]; ++positional; }
         else if (positional == 1) { seconds = std::atoi(argv[i]); ++positional; }
     }
@@ -68,6 +70,7 @@ int main(int argc, char** argv) {
         p.throttle = static_cast<uint16_t>(32767 + 32767 * std::sin(t));
         p.brake = static_cast<uint16_t>(32767 + 32767 * std::cos(t));
         p.buttons = 1u << (static_cast<int>(t * 2) % 14);
+        if (shooterAim) { p.mode = 2; p.steer = 0; p.pitch = 0; p.rudder = 16384; p.aimY = 0; p.throttle = 0; p.brake = 0; p.buttons = 0; }
         if (tapMs > 0) {   // a 50 ms press of A every tapMs
             bool want = (static_cast<int>(t * 1000) % tapMs) < 50;
             if (want && !down) parity ^= vs::BtnA;

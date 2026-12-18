@@ -1,5 +1,6 @@
 #pragma once
 // Game profiles (JSON files in %APPDATA%\VirtualSteering\profiles) and the game detector. See SPEC-v2.md §4-5.
+#include "MouseOut.h"
 #include "feedback/ForceFeedback.h"
 
 #include <nlohmann/json.hpp>
@@ -21,6 +22,7 @@ struct Profile {
     int outputMode = 0;              // 0 controller, 1 keyboard, 2 both
     bool invertPitch = false;
     bool rudderOnRightStick = true;
+    MouseSettings mouse;             // virtual mouse for shooter mode (off unless the profile enables it)
     uint8_t gameId = 0;
     std::string adapterType = "none";   // ac_shm, outgauge, forza, none
     int adapterPort = 0;                 // 0 = adapter default

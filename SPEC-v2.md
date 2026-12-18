@@ -335,3 +335,20 @@ Studio > Analyzer (or "Open in Analyzer" on a recording; `VirtualSteering.exe --
   it never says earlier or later braking is better. Rules: lap-time spread over 1.5 %, three slower laps in a row, engine temperature over a
   threshold, lap A vs B time difference, same top speed but slower lap, biggest speed difference window, braking and full-throttle share.
 - `session_tool synth <out.vsr>` writes a made-up 5.5-lap circuit (metadata says "synthetic") for trying the Analyzer without a game.
+
+### 2.15 Virtual mouse output (shooter mode, PC only)
+No protocol change: the packet already carries what a mouse needs. In shooter mode `rudder` / `aimY` are the right-stick aim (the output of the phone's
+ShooterAim pipeline: curve, smoothing, flick bank) and `throttle` / `brake` are fire and aim-down-sights. `MouseDriver` (`pc/src/MouseOut.*`, pure, tested
+by `pc/tools/mouse_test`) treats the aim stick as a velocity: pixels = deflection x speed x elapsed time, with the sub-pixel remainder carried over, so
+it does not depend on the update rate. The 2-D deflection is shaped as one vector (dead zone, curve, acceleration, then the per-axis speeds), so a diagonal
+swipe keeps its direction; the pixel speed is capped by `maxRate`; a stall longer than 50 ms is not caught up.
+- **Buttons**: fire = left (press at 50 %, release below 30 %), aim = right, and up to three Xbox buttons can be mapped to middle / side 1 / side 2.
+- **Safe release**: everything is released when the phone sends neutral (a cancelled touch does this), when the link is lost or stalls (the PC failsafe),
+  when the packet is not shooter mode, when the setting is switched off, and at shutdown. A release is sent once; nothing is pressed on cancel.
+- **Profile** (`output.mouse` in the profile JSON, off by default): `enabled`, `speedX`, `speedY` (px/s at full deflection), `invertY`, `deadzone`,
+  `curve`, `accel`, `smoothingMs`, `maxRate`, `extra: {middle, x1, x2}` (Xbox button names). Missing keys keep their defaults, wrong types are ignored,
+  values are clamped, unknown keys are preserved. It is independent of `output.mode`: choose Keyboard or Both if the game should not also see a controller.
+- **Backends**: Windows `SendInput` (relative move and button events); Linux a second uinput device "Virtual Steering mouse" (every ioctl and write
+  checked; if it cannot be created the Studio logs why and the rest keeps working). The terminal-only Linux app has no profiles and no mouse output.
+- **Limits**: injected mouse input is ignored by some games and blocked by some anti-cheat systems; a game running as administrator ignores it unless
+  Virtual Steering does too. Windows pointer settings ("Enhance pointer precision") change how far a relative move goes on screen. Not verified in a game.

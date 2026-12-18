@@ -4,6 +4,7 @@
 
 #include "Platform.h"
 #include "analysis/Analyzer.h"
+#include "MouseOut.h"
 #include "Version.h"
 
 #ifdef _WIN32
@@ -794,6 +795,32 @@ void pageProfiles(StudioContext& c, const Live& L) {
     changed |= ImGui::Combo("Output", &pr.outputMode, "Xbox controller\0Keyboard\0Both\0");
     changed |= toggle("Invert pitch", &pr.invertPitch);
     ImGui::SameLine(); changed |= toggle("Rudder on right stick (off = LB/RB)", &pr.rudderOnRightStick);
+    sectionTitle("MOUSE (SHOOTER MODE)");
+    changed |= toggle("Mouse output: aim moves the mouse, fire = left button, aim down sights = right button", &pr.mouse.enabled);
+    if (pr.mouse.enabled) {
+        MouseSettings& m = pr.mouse;
+        ImGui::SetNextItemWidth(360); changed |= slider("Horizontal speed (pixels/s at full swipe)", &m.speedX, 100, 6000, "%.0f");
+        ImGui::SetNextItemWidth(360); changed |= slider("Vertical speed (pixels/s at full swipe)", &m.speedY, 100, 6000, "%.0f");
+        changed |= toggle("Invert vertical", &m.invertY);
+        ImGui::SetNextItemWidth(360); changed |= slider("Dead zone", &m.deadzone, 0, 0.3f, "%.2f");
+        ImGui::SetNextItemWidth(360); changed |= slider("Response curve (1 = linear, higher = finer near the centre)", &m.curve, 0.5f, 3.f, "%.2f");
+        ImGui::SetNextItemWidth(360); changed |= slider("Acceleration (extra speed at full swipe)", &m.accel, 0, 3.f, "%.2f");
+        ImGui::SetNextItemWidth(360); changed |= slider("Smoothing (ms, 0 = off)", &m.smoothingMs, 0, 200.f, "%.0f");
+        ImGui::SetNextItemWidth(360); changed |= slider("Maximum speed (pixels/s)", &m.maxRate, 500, 20000.f, "%.0f");
+        static const char* const labels[3] = {"Middle button", "Side button 1", "Side button 2"};
+        for (int i = 0; i < 3; ++i) {
+            int cur = 0;
+            for (int b = 0; b < kXboxButtonCount; ++b) if (m.extra[i] == (1u << b)) cur = b + 1;
+            ImGui::SetNextItemWidth(160);
+            if (ImGui::BeginCombo(labels[i], cur ? kXboxButtonNames[cur - 1] : "none")) {
+                if (ImGui::Selectable("none", cur == 0)) { m.extra[i] = 0; changed = true; }
+                for (int b = 0; b < kXboxButtonCount; ++b) if (ImGui::Selectable(kXboxButtonNames[b], cur == b + 1)) { m.extra[i] = 1u << b; changed = true; }
+                ImGui::EndCombo();
+            }
+        }
+        label("Uses the phone's shooter aim as it is (its own curve and smoothing apply first). Choose Keyboard or Both above if the game should not also see a controller.");
+        label("Injected mouse input does not work in every game: some ignore it, and anti-cheat may block it. A game run as administrator needs this app run as administrator too.");
+    }
     sectionTitle("GAME TELEMETRY");
     int at = pr.adapterType == "ac_shm" ? 1 : pr.adapterType == "outgauge" ? 2 : pr.adapterType == "forza" ? 3 : pr.adapterType == "scs" ? 4 : 0;
     ImGui::SetNextItemWidth(260);
@@ -1143,7 +1170,7 @@ void pageSessions(StudioContext& c, const Live& L) {
     if (libAt == std::chrono::steady_clock::time_point{} || now - libAt > std::chrono::seconds(3)) refresh();
 
     float W = ImGui::GetContentRegionAvail().x;
-    beginPanel("rec", ImVec2(W, 150), "RECORDING");
+    beginPanel("rec", ImVec2(W, 215), "RECORDING");   // tall enough for the status, the button, the toggle and an error line
     auto st = rec.status();
     if (st.recording) {
         dot(col::red); ImGui::TextColored(col::red, "Recording %s", st.autoStarted ? "(started automatically)" : "");

@@ -55,6 +55,9 @@ if(NOT WIN32)
     target_include_directories(recorder_test PRIVATE src)
     target_link_libraries(recorder_test PRIVATE Threads::Threads)
 
+    add_executable(mouse_test tools/mouse_test.cpp src/MouseOut.cpp)
+    target_include_directories(mouse_test PRIVATE src)
+
     add_executable(analyzer_test tools/analyzer_test.cpp src/analysis/Analyzer.cpp src/telemetry/Recorder.cpp)
     target_include_directories(analyzer_test PRIVATE src)
     target_link_libraries(analyzer_test PRIVATE Threads::Threads)
@@ -92,6 +95,8 @@ if(NOT WIN32)
     add_executable(virtual-steering-studio ${VS_SOURCES}
         src/linux/studio_main.cpp
         src/linux/KeyboardLinux.cpp
+        src/linux/MouseLinux.cpp
+        src/MouseOut.cpp
         src/Keyboard.cpp
         src/Platform.cpp
         src/Update.cpp
@@ -159,6 +164,8 @@ add_executable(VirtualSteering WIN32
     src/main.cpp
     src/Gamepad.cpp
     src/Keyboard.cpp
+    src/MouseOut.cpp
+    src/MouseWin.cpp
     src/Platform.cpp
     src/Update.cpp
     src/InputState.cpp
@@ -207,6 +214,12 @@ target_include_directories(recorder_test PRIVATE src)
 target_link_libraries(recorder_test PRIVATE ws2_32)
 if(MSVC)
     target_compile_options(recorder_test PRIVATE /utf-8)
+endif()
+
+add_executable(mouse_test tools/mouse_test.cpp src/MouseOut.cpp)
+target_include_directories(mouse_test PRIVATE src)
+if(MSVC)
+    target_compile_options(mouse_test PRIVATE /utf-8)
 endif()
 
 add_executable(analyzer_test tools/analyzer_test.cpp src/analysis/Analyzer.cpp src/telemetry/Recorder.cpp)

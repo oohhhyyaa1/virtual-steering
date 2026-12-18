@@ -6,6 +6,7 @@
 #include "net/Session.h"
 #include "profiles/Profiles.h"
 #include "studio/Studio.h"
+#include "MouseOut.h"
 #include "Platform.h"
 #include "Screenshot.h"
 #include "Version.h"
@@ -222,12 +223,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     std::atomic<bool> invertPitch = general.invertPitch;
     std::atomic<bool> rudderStick = general.rudderOnRightStick;
     std::atomic<int> outputMode = general.outputMode;
+    vs::MouseConfig mouseCfg;   // virtual mouse settings of the active profile (shooter mode)
+    mouseCfg.set(general.mouse);
     std::string activeId = "general";
     uint32_t appliedGen = 0;
     auto applyProfile = [&](const vs::Profile& pr) {
         invertPitch = pr.invertPitch;
         rudderStick = pr.rudderOnRightStick;
         outputMode = pr.outputMode;
+        mouseCfg.set(pr.mouse);
         ffb.setConfig(pr.ffb);
         telemetry.select(pr.gameId, pr.adapterEnabled ? pr.adapterType : "none", pr.adapterPort, pr.name);
         activeId = pr.id;
@@ -258,6 +262,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     std::thread output([&] {
         timeBeginPeriod(1);
         vs::KeyboardOut keys;
+        vs::MouseDriver mouseDrv;
+        std::string mouseErr;
+        std::unique_ptr<vs::MouseSink> mouse = vs::makeSystemMouse(&mouseErr);   // created once; never in the loop
+        if (!mouse) activity.add("Virtual mouse unavailable: " + mouseErr);
         while (!quit) {
             state.outputLoop.begin();
             vs::Snapshot s = state.snapshot();
@@ -268,10 +276,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
             vs::KeyMap km;
             { std::lock_guard lock(keyMapMu); km = keyMap; }
             keys.update(s.packet, km, useKeys && s.live);
+            if (mouse) mouseDrv.update(s.packet, mouseCfg.poll(), s.live, std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count(), *mouse);
             state.outputLoop.end();
             Sleep(4);
         }
         keys.releaseAll();
+        if (mouse) mouseDrv.releaseAll(*mouse);
         timeEndPeriod(1);
     });
 

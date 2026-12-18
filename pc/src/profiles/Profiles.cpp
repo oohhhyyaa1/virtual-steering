@@ -71,6 +71,19 @@ Profile ProfileManager::fromJson(const json& j, const Profile& fb) {
         p.outputMode = m == "keyboard" ? 1 : m == "both" ? 2 : m == "controller" ? 0 : fb.outputMode;
         p.invertPitch = o->value("invertPitch", fb.invertPitch);
         p.rudderOnRightStick = o->value("rudderOnRightStick", fb.rudderOnRightStick);
+        if (auto m = o->find("mouse"); m != o->end() && m->is_object()) {
+            MouseSettings ms = fb.mouse;   // a missing key keeps the fallback's value; a wrong type is ignored, never fatal
+            auto num = [&](const char* k, float& dst) { if (auto x = m->find(k); x != m->end() && x->is_number()) dst = x->get<float>(); };
+            if (auto x = m->find("enabled"); x != m->end() && x->is_boolean()) ms.enabled = x->get<bool>();
+            if (auto x = m->find("invertY"); x != m->end() && x->is_boolean()) ms.invertY = x->get<bool>();
+            num("speedX", ms.speedX); num("speedY", ms.speedY); num("deadzone", ms.deadzone); num("curve", ms.curve);
+            num("accel", ms.accel); num("smoothingMs", ms.smoothingMs); num("maxRate", ms.maxRate);
+            static const char* const keys[3] = {"middle", "x1", "x2"};
+            if (auto e = m->find("extra"); e != m->end() && e->is_object())
+                for (int i = 0; i < 3; ++i)
+                    if (auto x = e->find(keys[i]); x != e->end() && x->is_string()) ms.extra[i] = xboxButtonBit(x->get<std::string>());
+            p.mouse = MouseSettings::clamped(ms);
+        }
     }
     if (auto a = j.find("adapter"); a != j.end() && a->is_object()) {
         p.adapterType = a->value("type", fb.adapterType);
@@ -105,6 +118,13 @@ void ProfileManager::write(const Profile& p) {
     j["output"]["mode"] = p.outputMode == 1 ? "keyboard" : p.outputMode == 2 ? "both" : "controller";
     j["output"]["invertPitch"] = p.invertPitch;
     j["output"]["rudderOnRightStick"] = p.rudderOnRightStick;
+    {
+        json& m = j["output"]["mouse"];   // unknown keys other tools added stay (j started as the whole file)
+        m["enabled"] = p.mouse.enabled; m["speedX"] = p.mouse.speedX; m["speedY"] = p.mouse.speedY; m["invertY"] = p.mouse.invertY;
+        m["deadzone"] = p.mouse.deadzone; m["curve"] = p.mouse.curve; m["accel"] = p.mouse.accel;
+        m["smoothingMs"] = p.mouse.smoothingMs; m["maxRate"] = p.mouse.maxRate;
+        m["extra"] = {{"middle", xboxButtonName(p.mouse.extra[0])}, {"x1", xboxButtonName(p.mouse.extra[1])}, {"x2", xboxButtonName(p.mouse.extra[2])}};
+    }
     j["adapter"]["type"] = p.adapterType;
     j["adapter"]["port"] = p.adapterPort;
     j["adapter"]["enabled"] = p.adapterEnabled;

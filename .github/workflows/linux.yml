@@ -33,6 +33,9 @@ jobs:
 
       - name: Analyzer tests (laps, metrics, comparison, coach)
         run: ./build/analyzer_test
+
+      - name: Virtual mouse tests
+        run: ./build/mouse_test
       - name: Virtual controller end-to-end test
         run: |
           sudo modprobe uinput

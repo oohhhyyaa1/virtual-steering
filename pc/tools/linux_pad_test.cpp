@@ -107,8 +107,12 @@ int main() {
     }
     CHECK(gotRumble);
 
-    // Failsafe: no packets for a while -> neutral.
-    std::this_thread::sleep_for(std::chrono::milliseconds(500));
+    // Wi-Fi failsafe: a short dropout keeps the controls where they are, a real one (over 0.7 s) lets go.
+    const int held = absValue(pad, ABS_X);
+    CHECK(held != 0);
+    std::this_thread::sleep_for(std::chrono::milliseconds(350));
+    CHECK(absValue(pad, ABS_X) == held);
+    std::this_thread::sleep_for(std::chrono::milliseconds(650));
     CHECK(absValue(pad, ABS_X) == 0);
 
     std::printf(g_fail ? "SOME FAILED\n" : "ALL PASSED\n");

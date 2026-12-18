@@ -403,9 +403,9 @@ void sidebar(StudioContext& c, const Live& L, float h) {
         if (g_title) ImGui::PopFont();
         ImVec2 p = ImGui::GetCursorScreenPos();
         if (g_small) ImGui::PushFont(g_small);
-        ImVec2 ts = ImGui::CalcTextSize("STUDIO 1.3");
+        ImVec2 ts = ImGui::CalcTextSize("STUDIO 1.3.1");
         dl->AddRectFilled(p, ImVec2(p.x + ts.x + 14, p.y + ts.y + 6), IM_COL32(0, 213, 255, 30), 6);
-        dl->AddText(ImVec2(p.x + 7, p.y + 3), u32(col::cyan), "STUDIO 1.3");
+        dl->AddText(ImVec2(p.x + 7, p.y + 3), u32(col::cyan), "STUDIO 1.3.1");
         if (g_small) ImGui::PopFont();
         ImGui::Dummy(ImVec2(ts.x + 14, ts.y + 6));
     }
@@ -1195,7 +1195,7 @@ void saveReport(StudioContext& c, const Live& L) {
     FILE* f = _wfopen(path.c_str(), L"w");
     if (!f) return;
     char tb[32]; strftime(tb, sizeof tb, "%Y-%m-%d %H:%M:%S", &tm);
-    fprintf(f, "Virtual Steering Studio 1.3 diagnostic report\n%s\n\n", tb);
+    fprintf(f, "Virtual Steering Studio 1.3.1 diagnostic report\n%s\n\n", tb);
     fprintf(f, "[Virtual controller]\n%s\n\n", c.padOk ? "Xbox 360 pad active" : ("NOT available: " + c.pad.error()).c_str());
     fprintf(f, "[Connections]\n");
     for (auto& w : c.workers) fprintf(f, "%-10s %s  %s\n", w.name, w.worker->ok() ? "OK " : "ERR", w.worker->status().c_str());
@@ -1261,7 +1261,7 @@ void pageSettings(StudioContext& c, const Live& L) {
     if (ImGui::Button("Save diagnostic report")) saveReport(c, L);
     ImGui::Spacing();
     label("ABOUT");
-    ImGui::Text("Virtual Steering Studio 1.3  ·  protocol v2 (v1 compatible)");
+    ImGui::Text("Virtual Steering Studio 1.3.1  ·  protocol v2 (v1 compatible)");
     endPanel();
 
     if (c.outputMode != 0) {

@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/logo.png" width="120" alt="Virtual Steering logo"></p>
 
-<h1 align="center">Virtual Steering 1.3</h1>
+<h1 align="center">Virtual Steering 1.3.1</h1>
 
 <p align="center"><i>Your phone. Your wheel. Your simulator.</i></p>
 
@@ -17,6 +17,9 @@ The PC sees a normal <b>Xbox 360 controller</b> (or keyboard keys), so it works 
 Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.exe (C++) ──► virtual Xbox 360 pad / keyboard ──► game
                    ◄── force feedback · game telemetry · profile ──
 ```
+
+## New in 1.3.1
+- **Lower Bluetooth lag**: fewer, bundled messages over Bluetooth (typical ping about 50 ms instead of 30–160 ms with spikes). USB and Wi-Fi are unchanged.
 
 ## New in 1.3: Shooter mode
 - **Shooter mode** (pick it on the main screen): a move stick on the left, swipe anywhere on the right to aim (faster swipe = faster turn, finger still = camera stops), a big **FIRE** button you can also drag to aim, **AIM** (tap to aim down sights, tap again to stop), **JUMP**, **CROUCH**, **RELOAD**, **RUN**, plus SWITCH GUN, GRENADE, ABILITY, MELEE, MAP and PAUSE. Push the move stick far up to **lock running**.

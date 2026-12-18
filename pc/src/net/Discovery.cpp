@@ -6,7 +6,7 @@
 namespace vs {
 
 void Discovery::run() {
-    SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    SOCKET s = openSocket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     BOOL reuse = TRUE;
     setsockopt(s, SOL_SOCKET, SO_REUSEADDR, reinterpret_cast<char*>(&reuse), sizeof reuse);
     sockaddr_in addr{};

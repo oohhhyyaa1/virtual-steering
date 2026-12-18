@@ -107,7 +107,7 @@ private:
 class UdpAdapter : public Adapter {
 public:
     explicit UdpAdapter(int port) : port_(port) {
-        sock_ = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        sock_ = openSocket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
         sockaddr_in a{};
         a.sin_family = AF_INET;
         a.sin_port = htons(static_cast<uint16_t>(port));

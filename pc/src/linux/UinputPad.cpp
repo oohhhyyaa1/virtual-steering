@@ -35,7 +35,7 @@ UinputPad::~UinputPad() {
 
 bool UinputPad::connect(InputState* rumbleSink) {
     sink_ = rumbleSink;
-    fd_ = open("/dev/uinput", O_RDWR | O_NONBLOCK);
+    fd_ = open("/dev/uinput", O_RDWR | O_NONBLOCK | O_CLOEXEC);   // adb must not inherit the controller
     if (fd_ < 0) {
         error_ = "Cannot open /dev/uinput. Run: sudo modprobe uinput, then install linux/99-virtual-steering.rules "
                  "(see README) or start this app with sudo.";

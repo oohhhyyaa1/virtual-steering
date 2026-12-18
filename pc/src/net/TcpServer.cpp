@@ -6,7 +6,7 @@
 namespace vs {
 
 void TcpServer::run() {
-    SOCKET ls = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    SOCKET ls = openSocket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(kDataPort);
@@ -21,7 +21,7 @@ void TcpServer::run() {
     while (running()) {
         setStatus("Waiting for phone over USB", true);
         if (waitReadable(ls, 200) <= 0) continue;
-        SOCKET c = accept(ls, nullptr, nullptr);
+        SOCKET c = acceptSocket(ls);
         if (c == INVALID_SOCKET) continue;
         setNonBlocking(c);
         BOOL noDelay = TRUE;

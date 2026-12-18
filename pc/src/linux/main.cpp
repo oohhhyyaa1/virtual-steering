@@ -106,6 +106,7 @@ int main(int argc, char** argv) {
 
     const std::string host = vs::hostName();
     std::string lastLog;
+    std::string lastStatus[4];
     if (plain) std::printf("Virtual Steering %s for Linux on %s: virtual Xbox 360 controller ready\n", kVersion, host.c_str());
     else std::printf("\033[?25l");   // hide the cursor while the panel redraws
     int tick = 0;
@@ -134,6 +135,10 @@ int main(int argc, char** argv) {
                                      (ph.appVersion.empty() ? "" : " · app " + ph.appVersion)
                                    : "waiting for the phone";
         if (plain) {
+            for (int i = 0; i < 4; ++i) {   // listener problems (port busy, adb missing) must show up in logs too
+                std::string st = workers[i]->status();
+                if (st != lastStatus[i]) { std::printf("%s %s\n", workers[i]->ok() ? "OK  " : "WARN", st.c_str()); lastStatus[i] = st; }
+            }
             if (phone != lastLog && (s.live || lastLog.empty() || lastLog.find("waiting") == std::string::npos)) {
                 std::printf("Phone: %s\n", phone.c_str());
                 std::fflush(stdout);

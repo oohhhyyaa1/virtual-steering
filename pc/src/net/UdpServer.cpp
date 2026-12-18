@@ -6,7 +6,7 @@
 namespace vs {
 
 void UdpServer::run() {
-    SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    SOCKET s = openSocket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
     addr.sin_port = htons(kDataPort);

@@ -34,7 +34,8 @@ class MainActivity : Activity() {
     @Volatile private var sending = false
     private var sender: Thread? = null
     @Volatile private var v2: V2Session? = null
-    @Volatile private var dashboard: DashboardView? = null
+    @Volatile private var dashboard: android.view.View? = null
+    private var dashboardId = DashboardRepository.FACTORY_ID
     private var firstStart = false
     private var attemptToken = 0   // bumped by every new connect attempt; stale auto-retries check it and stop
 
@@ -60,6 +61,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
+        (dashboard as? CustomDashboardView)?.let { if (it.editing) it.finishEditing() }   // never lose an edit when the app goes away
         stopControl()  // PC failsafe centers everything while we're in the background
     }
 
@@ -72,7 +74,8 @@ class MainActivity : Activity() {
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
-        if (dashboard != null) closeDashboard()
+        if ((dashboard as? CustomDashboardView)?.editing == true) (dashboard as CustomDashboardView).finishEditing()
+        else if (dashboard != null) closeDashboard()
         else if (control != null) disconnect("", retry = false) else super.onBackPressed()
     }
 
@@ -106,7 +109,7 @@ class MainActivity : Activity() {
         // ----- left: title, mode, steering, reconnect -----
         left.addView(Ui.text(this, "Welcome back", 13f, Ui.TEXT_DIM))
         left.addView(Ui.text(this, "Let's drive", 30f, bold = true))
-        left.addView(Ui.text(this, "VIRTUAL STEERING 1.3.4", 11f, Ui.TEAL, bold = true).apply { letterSpacing = 0.18f; setPadding(0, dp(2f).toInt(), 0, 0) })
+        left.addView(Ui.text(this, "VIRTUAL STEERING 1.3.7", 11f, Ui.TEAL, bold = true).apply { letterSpacing = 0.18f; setPadding(0, dp(2f).toInt(), 0, 0) })
 
         left.addView(section("MODE"))
         val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -500,15 +503,29 @@ class MainActivity : Activity() {
     }
 
     /** Live game dashboard. The controls send neutral input while it is open, so a mounted phone can't steer by accident. */
-    private fun openDashboard() {
+    private fun openDashboard() = showDashboard(settings.dashboards.idFor(settings.profileId))
+
+    /** The factory dashboard (DashboardView) or one of the user's own (CustomDashboardView). */
+    private fun showDashboard(id: String) {
         val v = control ?: return
-        val d = DashboardView(this, settings, { v2?.liveTelemetry() }, { v.status() }, onDrive = { closeDashboard() })
+        (dashboard as? CustomDashboardView)?.let { if (it.editing) it.finishEditing() }
+        val tel = { v2?.liveTelemetry() }
+        val custom = if (id == DashboardRepository.FACTORY_ID) null else settings.dashboards.load(id)
+        val d: android.view.View = if (custom != null) CustomDashboardView(this, custom, settings, tel, { v.status() }, { closeDashboard() }, { chooseDashboard() },
+            { saved -> settings.dashboards.save(saved) }, { w, done -> DashboardDialogs.configure(this, w, done) }, { done -> DashboardDialogs.addWidget(this, settings, done) })
+        else DashboardView(this, settings, tel, { v.status() }, onDrive = { closeDashboard() }, onChoose = { chooseDashboard() })
+        dashboardId = if (custom != null) id else DashboardRepository.FACTORY_ID
         dashboard = d
         setContentView(d)
         hideSystemBars()
     }
 
+    private fun chooseDashboard() {
+        DashboardDialogs.choose(this, settings.dashboards, dashboardId, settings.profileId, onPick = { showDashboard(it) }, onChanged = {})
+    }
+
     private fun closeDashboard() {
+        (dashboard as? CustomDashboardView)?.let { if (it.editing) it.finishEditing() }
         dashboard = null
         control?.let { setContentView(it); it.relayout() }
         hideSystemBars()

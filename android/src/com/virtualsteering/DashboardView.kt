@@ -24,6 +24,7 @@ class DashboardView(
     private val telemetry: () -> Telemetry?,
     private val status: () -> String,
     private val onDrive: () -> Unit,
+    private val onChoose: () -> Unit = {},
 ) : View(context) {
     private val dp = resources.displayMetrics.density
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -34,6 +35,7 @@ class DashboardView(
     private val arc = RectF()
     private val driveBtn = RectF()
     private val unitBtn = RectF()
+    private val chooseBtn = RectF()
     private var bg: Shader? = null
     private var shownSpeed = 0f
     private var shownRpm = 0f
@@ -46,6 +48,7 @@ class DashboardView(
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (e.actionMasked == MotionEvent.ACTION_UP) {
             if (driveBtn.contains(e.x, e.y)) onDrive()
+            else if (chooseBtn.contains(e.x, e.y)) onChoose()
             else if (unitBtn.contains(e.x, e.y)) settings.mph = !settings.mph
         }
         return true
@@ -75,8 +78,10 @@ class DashboardView(
         pill(c, unitBtn, if (settings.mph) "MPH" else "KM/H")
         t(12f, Ui.TEXT_DIM, Typeface.DEFAULT, Paint.Align.RIGHT)
         c.drawText(status(), unitBtn.left - 14 * dp, 35 * dp, text)
+        chooseBtn.set(driveBtn.right + 8 * dp, 14 * dp, driveBtn.right + 148 * dp, 46 * dp)
+        pill(c, chooseBtn, "DASHBOARDS")
         t(11f, Ui.TEXT_DIM, Typeface.DEFAULT, Paint.Align.LEFT)
-        c.drawText("Controls paused while the dashboard is open", driveBtn.right + 14 * dp, 35 * dp, text)
+        c.drawText("Controls paused", chooseBtn.right + 14 * dp, 35 * dp, text)
 
         val tm = telemetry()
         if (tm == null) { drawEmpty(c, w, h); postInvalidateDelayed(100); return }

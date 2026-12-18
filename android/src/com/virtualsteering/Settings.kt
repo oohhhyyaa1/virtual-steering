@@ -248,6 +248,15 @@ class Settings(context: Context) {
         get() = p.getLong("updateCheckedAt", 0L)
         set(v) = p.edit().putLong("updateCheckedAt", v).apply()
 
+    /** Custom dashboards live in their own keys (dashv1.*) so they never touch any existing setting. */
+    val dashboards: DashboardRepository by lazy {
+        DashboardRepository(object : KeyValueStore {
+            override fun get(key: String): String? = p.getString("dashv1.$key", null)
+            override fun put(key: String, value: String) { p.edit().putString("dashv1.$key", value).apply() }
+            override fun remove(key: String) { p.edit().remove("dashv1.$key").apply() }
+        })
+    }
+
     /** Dashboard units. */
     var mph: Boolean
         get() = p.getBoolean("mph", false)

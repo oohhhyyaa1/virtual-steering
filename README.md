@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/logo.png" width="120" alt="Virtual Steering logo"></p>
 
-<h1 align="center">Virtual Steering 1.3.4</h1>
+<h1 align="center">Virtual Steering 1.3.7</h1>
 
 <p align="center"><i>Your phone. Your wheel. Your simulator.</i></p>
 
@@ -32,7 +32,7 @@ Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.ex
 
 It is not a replacement for a real force feedback wheel: the phone vibrates, it can't push back against your hands.
 
-## Unreleased (in the repository, not yet in a release)
+## New in 1.3.7
 Engineering pass on reliability, safety and accuracy. Built and unit-tested in CI; most of it is not yet tried on real games, so treat it as a preview.
 - **Safer failsafe**: when the link stalls, buttons and gas let go first, the steering is held a moment and then eased to center instead of snapping.
 - **No stuck inputs**: a cancelled touch, losing focus or rotating the phone releases every control, the weapon wheel included. Only one finger drives the camera in shooter mode.

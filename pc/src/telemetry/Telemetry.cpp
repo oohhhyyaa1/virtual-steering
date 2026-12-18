@@ -1,4 +1,5 @@
 #include "telemetry/Telemetry.h"
+#include "telemetry/Recorder.h"
 #include "telemetry/ScsShared.h"
 #include "telemetry/Impact.h"
 
@@ -325,9 +326,10 @@ void TelemetryManager::stop() {
     if (thread_.joinable()) thread_.join();
 }
 
-void TelemetryManager::select(uint8_t gameId, const std::string& type, int port) {
+void TelemetryManager::select(uint8_t gameId, const std::string& type, int port, const std::string& gameName) {
     std::lock_guard lock(mu_);
     gameId_ = gameId;
+    gameName_ = gameName;
     wantType_ = type;
     wantPort_ = port;
 }
@@ -351,7 +353,8 @@ void TelemetryManager::run() {
         std::string type;
         int port;
         uint8_t gameId;
-        { std::lock_guard lock(mu_); type = wantType_; port = wantPort_; gameId = gameId_; }
+        std::string gameName;
+        { std::lock_guard lock(mu_); type = wantType_; port = wantPort_; gameId = gameId_; gameName = gameName_; }
 
         if (type != haveType_ || port != havePort_) {   // profile changed: swap adapters
             adapter_.reset();
@@ -390,10 +393,12 @@ void TelemetryManager::run() {
                 seenMask_ |= f.valid;
                 ++count_;
             }
+            if (fresh && recorder_) recorder_->feed(f, gameName.empty() ? adapterDisplayName(type) : gameName);   // queue only: file writes are on the recorder's own thread
             double secs = std::chrono::duration<double>(Clock::now() - rateStart_).count();
             if (secs >= 1) { info_.rateHz = count_ / secs; count_ = 0; rateStart_ = Clock::now(); }
             info_.validMask = seenMask_;
         }
+        if (recorder_) recorder_->tick();
         Sleep(fresh ? 5 : 15);
     }
     adapter_.reset();

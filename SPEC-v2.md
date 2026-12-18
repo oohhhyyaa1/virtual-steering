@@ -294,3 +294,23 @@ and truncated buffers (what `parse` must answer: OK, NEED_MORE or BAD), v1 input
 produce for given inputs. `protocol/make_vectors.py` is a third, independent implementation that writes it. The C++ test
 (`pc/tools/protocol_test.cpp`) and the Kotlin test (`android/test/ProtocolVectorsTest.kt`) both read the file in CI; a
 protocol change means changing the generator, regenerating the file, and making both sides pass.
+
+### 2.13 Telemetry recordings (`.vsr`, PC only)
+Files live in `<config folder>/sessions` (Windows `%APPDATA%\VirtualSteering\sessions`). Nothing is uploaded.
+- **Header**: `"VSTR"`, u16 format version (1), u16 record size (96), u32 metadata length, then a small JSON object
+  (`app`, `game`, `gameId`, `start`, `startUnixMs`). A newer format version is refused with a clear message.
+- **Records** (fixed size, little-endian): `tMs` u32 (milliseconds since the start, from the PC's monotonic clock, NOT an assumed sample rate),
+  `valid` u32 (the TelemetryFrame validity mask), session state, gear, flags, position, then the float fields (speed, rpm, max rpm, fuel,
+  capacity, engine/oil temperature, 4 tyre temperatures, lap, lap times, throttle, brake, steer, slip, surface, impact). A field whose
+  validity bit is clear was not provided by the game: exports leave it empty, it is never shown as zero.
+- **End marker** (20 bytes: `"VEND"`, samples, dropped, duration, union of validity masks) written on a clean stop. A recording
+  without it (crash, power loss, full disk) is read up to its last whole record and shown as INCOMPLETE. A sample count that
+  disagrees with the marker, or timestamps that go backwards, are reported as damage.
+- **Recorder**: one worker thread behind a bounded queue (4096 frames). `feed()` only queues; the controller loops never see it. A full
+  queue drops the sample and counts it (shown in Studio and saved in the file); a failed write ends the file as incomplete with the
+  error shown. Only frames in the driving state are written (menus, pause and replay are skipped). Automatic recording (off by
+  default) starts at the first driving frame and ends 10 s after driving stops; a manual recording is never ended by silence;
+  everything stops after 6 hours.
+- **Library**: Studio > Sessions lists recordings from their header and end marker only (fast with many large files), renames
+  (a `.name` file beside the recording), exports CSV (empty cell = not provided), deletes. `session_tool list|info|csv` does the same
+  from a script.

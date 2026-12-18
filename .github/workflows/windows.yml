@@ -17,6 +17,8 @@ jobs:
         run: cmake --build pc/build --config Release --parallel
       - name: Protocol, pairing, failsafe and telemetry tests
         run: pc\build\Release\protocol_test.exe
+      - name: Recording tests
+        run: pc\build\Release\recorder_test.exe
       - name: Performance baseline (prints numbers, never fails)
         run: pc\build\Release\perf_bench.exe
       - name: App starts and keeps running

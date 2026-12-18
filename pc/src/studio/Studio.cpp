@@ -93,8 +93,8 @@ std::vector<std::pair<std::string, std::chrono::system_clock::time_point>> Activ
 
 namespace {
 
-enum Page { POverview, PProfiles, PDiagnostics, PGames, PDashboard, PFeedback, PSettings, PCount };
-const char* kPageNames[] = {"Overview", "Profiles", "Diagnostics", "Game Integrations", "Dashboard", "Force Feedback", "Settings"};
+enum Page { POverview, PProfiles, PDiagnostics, PGames, PDashboard, PFeedback, PSettings, PSessions, PCount };   // new pages go at the end: setStudioPage numbers stay stable
+const char* kPageNames[] = {"Overview", "Profiles", "Diagnostics", "Game Integrations", "Dashboard", "Force Feedback", "Settings", "Sessions"};
 int g_page = POverview;
 
 // History for diagnostics graphs (sampled every frame, ~60 Hz).
@@ -962,6 +962,89 @@ void pageDiagnostics(StudioContext& c, const Live& L) {
     label("Gyroscope state and calibration are shown live on the phone: Settings > Steering Lab.");
 }
 
+// ---------- Sessions: telemetry recording and the session library ----------
+std::string fmtDuration(uint32_t ms) { char b[24]; uint32_t s = ms / 1000; if (s >= 3600) std::snprintf(b, sizeof b, "%u:%02u:%02u", s / 3600, (s / 60) % 60, s % 60); else std::snprintf(b, sizeof b, "%u:%02u", s / 60, s % 60); return b; }
+std::string fmtBytes(uint64_t n) { char b[24]; if (n >= 1048576) std::snprintf(b, sizeof b, "%.1f MB", n / 1048576.0); else std::snprintf(b, sizeof b, "%.0f KB", n / 1024.0); return b; }
+int popcount32(uint32_t v) { int n = 0; for (; v; v &= v - 1) ++n; return n; }
+
+void pageSessions(StudioContext& c, const Live& L) {
+    pageHeader("Sessions", "Record the telemetry of a driving session, keep it, export it. Everything stays on this PC.");
+    if (!c.recorder) { label("Recording is not available in this build."); return; }
+    SessionRecorder& rec = *c.recorder;
+    static std::vector<SessionInfo> lib; static auto libAt = std::chrono::steady_clock::time_point{};
+    static int sel = -1; static char nameBuf[96] = ""; static std::string msg; static bool confirmDelete = false;
+    auto now = std::chrono::steady_clock::now();
+    auto refresh = [&] { lib = sessions::list(rec.folder()); libAt = now; if (sel >= static_cast<int>(lib.size())) sel = -1; };
+    if (libAt == std::chrono::steady_clock::time_point{} || now - libAt > std::chrono::seconds(3)) refresh();
+
+    float W = ImGui::GetContentRegionAvail().x;
+    beginPanel("rec", ImVec2(W, 150), "RECORDING");
+    auto st = rec.status();
+    if (st.recording) {
+        dot(col::red); ImGui::TextColored(col::red, "Recording %s", st.autoStarted ? "(started automatically)" : "");
+        ImGui::Text("%s · %s · %u samples%s", st.game.c_str(), fmtDuration(st.durationMs).c_str(), st.samples, st.dropped ? (" · " + std::to_string(st.dropped) + " dropped").c_str() : "");
+        if (pillButton("Stop recording", 190)) { rec.stop(); msg = "Saved " + st.file; refresh(); }
+    } else {
+        dot(col::dim); ImGui::TextColored(col::dim, "Not recording");
+        if (L.haveT && L.t.sessionState == SsDriving) label("A game is delivering telemetry: you can start now.");
+        else label("Start a supported game and drive; telemetry appears in the Games page when it is connected.");
+        if (pillButton("Start recording", 190)) {
+            std::string err;
+            if (!rec.start(L.act.name.empty() ? std::string("Session") : L.act.name, L.t.gameId, err)) msg = "Could not start: " + err; else msg = "";
+        }
+    }
+    bool autoOn = rec.autoEnabled();
+    if (toggle("Record automatically when a game starts driving (stops 10 s after you stop)", &autoOn)) rec.setAuto(autoOn);
+    if (!st.error.empty()) ImGui::TextColored(col::orange, "%s", st.error.c_str());
+    endPanel();
+
+    beginPanel("lib", ImVec2(W, std::max(260.f, ImGui::GetContentRegionAvail().y - 8)), "SESSION LIBRARY");
+    if (!msg.empty()) ImGui::TextColored(col::blue, "%s", msg.c_str());
+    if (lib.empty()) label("No recordings yet.");
+    else if (ImGui::BeginTable("sessions", 7, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_ScrollY, ImVec2(0, ImGui::GetContentRegionAvail().y - 90))) {
+        ImGui::TableSetupColumn("Name", 0, 2.2f); ImGui::TableSetupColumn("Game", 0, 1.4f); ImGui::TableSetupColumn("Duration", 0, 0.8f);
+        ImGui::TableSetupColumn("Samples", 0, 0.8f); ImGui::TableSetupColumn("Size", 0, 0.7f); ImGui::TableSetupColumn("Fields", 0, 0.6f); ImGui::TableSetupColumn("Status", 0, 1.2f);
+        ImGui::TableSetupScrollFreeze(0, 1); ImGui::TableHeadersRow();
+        for (int i = 0; i < static_cast<int>(lib.size()); ++i) {
+            const SessionInfo& s = lib[i];
+            ImGui::TableNextRow(); ImGui::TableNextColumn();
+            if (ImGui::Selectable((s.name + "##" + std::to_string(i)).c_str(), sel == i, ImGuiSelectableFlags_SpanAllColumns)) { sel = i; confirmDelete = false; std::snprintf(nameBuf, sizeof nameBuf, "%s", s.name.c_str()); }
+            ImGui::TableNextColumn(); ImGui::TextUnformatted(s.game.c_str());
+            ImGui::TableNextColumn(); ImGui::TextUnformatted(fmtDuration(s.durationMs).c_str());
+            ImGui::TableNextColumn(); ImGui::Text("%u", s.samples);
+            ImGui::TableNextColumn(); ImGui::TextUnformatted(fmtBytes(s.bytes).c_str());
+            ImGui::TableNextColumn(); ImGui::Text("%d", popcount32(s.validMask));
+            ImGui::TableNextColumn();
+            if (!s.error.empty() && s.samples == 0) ImGui::TextColored(col::red, "unreadable");
+            else if (!s.complete) ImGui::TextColored(col::orange, "INCOMPLETE");
+            else if (s.dropped) ImGui::TextColored(col::orange, "%u dropped", s.dropped);
+            else ImGui::TextColored(col::green, "complete");
+        }
+        ImGui::EndTable();
+    }
+    if (sel >= 0 && sel < static_cast<int>(lib.size())) {
+        const SessionInfo& s = lib[sel];
+        ImGui::SetNextItemWidth(260); ImGui::InputText("##rename", nameBuf, sizeof nameBuf); ImGui::SameLine();
+        if (ImGui::Button("Rename")) { sessions::rename(s.path, nameBuf); refresh(); msg = "Renamed"; }
+        ImGui::SameLine();
+        if (ImGui::Button("Export CSV")) {
+            std::filesystem::path out = s.path; out.replace_extension(".csv"); std::string err;
+            msg = sessions::exportCsv(s.path, out, err) ? "Exported " + platform::utf8(out) : "Export failed: " + err;
+        }
+        ImGui::SameLine(); if (ImGui::Button("Open folder")) platform::openPath(rec.folder());
+        ImGui::SameLine();
+        if (!confirmDelete) { if (ImGui::Button("Delete")) confirmDelete = true; }
+        else { ImGui::TextColored(col::red, "Delete this recording for good?"); ImGui::SameLine();
+               if (ImGui::Button("Yes, delete")) { sessions::remove(s.path); confirmDelete = false; sel = -1; refresh(); msg = "Deleted"; }
+               ImGui::SameLine(); if (ImGui::Button("Keep")) confirmDelete = false; }
+        ImGui::TextWrapped("%s · %s · started %s%s%s", s.game.c_str(), s.complete ? "complete" : "INCOMPLETE (interrupted: everything written before it stopped is kept)",
+                           s.startIso.c_str(), s.dropped ? (" · " + std::to_string(s.dropped) + " samples dropped because the disk was too slow").c_str() : "", s.error.empty() ? "" : (" · " + s.error).c_str());
+    }
+    label("Recordings are saved in the folder below and are never uploaded.");
+    label(platform::utf8(rec.folder()).c_str());
+    endPanel();
+}
+
 // ---------- ETS2 / ATS plugin install ----------
 std::string g_scsMsg;
 
@@ -1433,6 +1516,7 @@ void drawStudio(StudioContext& c) {
     case PDashboard: pageDashboard(c, L); break;
     case PFeedback: pageFeedback(c, L); break;
     case PSettings: pageSettings(c, L); break;
+    case PSessions: pageSessions(c, L); break;
     }
     ImGui::EndChild();
     ImGui::End();

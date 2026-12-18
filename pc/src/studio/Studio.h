@@ -7,6 +7,7 @@
 #include "net/Net.h"
 #include "net/Session.h"
 #include "profiles/Profiles.h"
+#include "telemetry/Recorder.h"
 #include "telemetry/Telemetry.h"
 #include "Update.h"
 
@@ -60,10 +61,11 @@ struct StudioContext {
     ImFont* fontHuge = nullptr;           // 72 px speed / gear
     ImFont* fontSmall = nullptr;          // 13 px labels
     ImFont* fontTitle = nullptr;          // 21 px semibold card titles
+    SessionRecorder* recorder = nullptr;  // telemetry recording; null = the Sessions page says it is unavailable
 };
 
 void applyStudioTheme();
 void drawStudio(StudioContext& c);
-void setStudioPage(int page);   // 0 Overview .. 6 Settings
+void setStudioPage(int page);   // 0 Overview .. 6 Settings, 7 Sessions
 
 } // namespace vs

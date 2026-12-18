@@ -113,10 +113,13 @@ int main(int argc, char** argv) {
     vs::ProfileManager profiles;
     profiles.load(L"");
     vs::Hub hub;
+    vs::SessionRecorder recorder;   // declared before the telemetry thread that feeds it, so it outlives it
     vs::TelemetryManager telemetry;
     vs::ForceFeedback ffb;
     vs::ActivityLog activity;
     hub.telemetry = &telemetry;
+    recorder.setFolder(vs::platform::configDir() / "sessions");
+    telemetry.setRecorder(&recorder);
     hub.ffb = &ffb;
     vs::TrustStore trust(vs::platform::configDir() / "trusted_phones.txt");
     hub.trust = &trust;
@@ -133,7 +136,7 @@ int main(int argc, char** argv) {
         rudderStick = pr.rudderOnRightStick;
         outputMode = pr.outputMode;
         ffb.setConfig(pr.ffb);
-        telemetry.select(pr.gameId, pr.adapterEnabled ? pr.adapterType : "none", pr.adapterPort);
+        telemetry.select(pr.gameId, pr.adapterEnabled ? pr.adapterType : "none", pr.adapterPort, pr.name);
         activeId = pr.id;
     };
     hub.setActive({general.id, general.name, static_cast<uint8_t>(general.mode), 1});
@@ -242,7 +245,7 @@ int main(int argc, char** argv) {
     vs::UpdateCheck update;
     vs::StudioContext studio{state, hub, profiles, detector, telemetry, ffb, padOk, pad.error(), workers,
         invertPitch, rudderStick, outputMode, keyMap, keyMapMu, L"", saveActive, reloadActive, vs::hostName(), &ips, activity, update,
-        big, huge, smallFont, titleFont};
+        big, huge, smallFont, titleFont, &recorder};
     activity.add("Virtual Steering Studio started");
     update.start(version);
 

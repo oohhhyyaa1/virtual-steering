@@ -55,12 +55,16 @@ struct AdapterInfo {
     uint32_t validMask = 0;    // fields the game has provided recently
 };
 
+class SessionRecorder;
+
 class TelemetryManager {
 public:
     void start();
     void stop();
     // Pick the adapter for the active profile. port 0 = the adapter's default.
-    void select(uint8_t gameId, const std::string& type, int port);
+    void select(uint8_t gameId, const std::string& type, int port, const std::string& gameName = "");
+    // Every fresh frame is also handed to the recorder (if set). Call before start().
+    void setRecorder(SessionRecorder* r) { recorder_ = r; }
     // Latest frame if it is fresher than maxAgeMs.
     bool latest(TelemetryFrame& out, int maxAgeMs = 1000);
     AdapterInfo info();
@@ -74,6 +78,8 @@ private:
     std::string wantType_ = "none", haveType_;
     int wantPort_ = 0, havePort_ = -1;
     uint8_t gameId_ = 0;
+    std::string gameName_;
+    SessionRecorder* recorder_ = nullptr;
     std::unique_ptr<Adapter> adapter_;
     TelemetryFrame frame_;
     Clock::time_point frameAt_{};

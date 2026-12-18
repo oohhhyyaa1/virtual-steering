@@ -20,14 +20,16 @@ enum Type : uint8_t {
     // Screenshot of the PC screen, saved on both sides: phone asks (ShotRequest), PC answers ShotInfo then
     // ShotData chunks; the phone lists missing chunks in ShotNeed (count 0 = complete).
     ShotRequest = 0x08, ShotInfo = 0x09, ShotData = 0x0A, ShotNeed = 0x0B,
+    Keys = 0x0C,   // PC output mode and key names, for the key signs on the phone
 };
 
 enum Cap : uint32_t {
     CapFeedback2 = 1u << 0, CapTelemetry = 1u << 1, CapProfile = 1u << 2,
     CapSettings = 1u << 3, CapHeartbeat = 1u << 4, CapScreenshot = 1u << 5, CapShooter = 1u << 6,
+    CapKeys = 1u << 7,
 };
 // What this PC build implements.
-constexpr uint32_t kPcCaps = CapFeedback2 | CapTelemetry | CapProfile | CapHeartbeat | CapScreenshot | CapShooter;
+constexpr uint32_t kPcCaps = CapFeedback2 | CapTelemetry | CapProfile | CapHeartbeat | CapScreenshot | CapShooter | CapKeys;
 constexpr size_t kShotChunk = 1000;
 
 inline uint16_t crc16(const uint8_t* d, size_t n) {

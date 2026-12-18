@@ -4,6 +4,7 @@
 #include "InputState.h"
 #include "Protocol.h"
 #include "Screenshot.h"
+#include "Version.h"
 #include "feedback/ForceFeedback.h"
 #include "linux/UinputPad.h"
 #include "net/Net.h"
@@ -28,7 +29,7 @@ namespace {
 std::atomic<bool> g_quit{false};
 void onSignal(int) { g_quit = true; }
 
-const char* kVersion = "1.3.3";
+const char* kVersion = VS_VERSION;
 
 void usage() {
     std::printf(

@@ -2,8 +2,14 @@
 
 #include <imgui_internal.h>
 
+#include "Platform.h"
+#include "Version.h"
+
+#ifdef _WIN32
 #include <windows.h>
-#include <shellapi.h>
+#else
+#include "linux/VkKeys.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -403,9 +409,9 @@ void sidebar(StudioContext& c, const Live& L, float h) {
         if (g_title) ImGui::PopFont();
         ImVec2 p = ImGui::GetCursorScreenPos();
         if (g_small) ImGui::PushFont(g_small);
-        ImVec2 ts = ImGui::CalcTextSize("STUDIO 1.3.3");
+        ImVec2 ts = ImGui::CalcTextSize("STUDIO " VS_VERSION);
         dl->AddRectFilled(p, ImVec2(p.x + ts.x + 14, p.y + ts.y + 6), IM_COL32(0, 213, 255, 30), 6);
-        dl->AddText(ImVec2(p.x + 7, p.y + 3), u32(col::cyan), "STUDIO 1.3.3");
+        dl->AddText(ImVec2(p.x + 7, p.y + 3), u32(col::cyan), "STUDIO " VS_VERSION);
         if (g_small) ImGui::PopFont();
         ImGui::Dummy(ImVec2(ts.x + 14, ts.y + 6));
     }
@@ -481,16 +487,6 @@ void pageHeader(const char* title, const char* sub = nullptr) {
 }
 
 // ---------- Overview ----------
-// Runs allow-firewall.ps1 elevated (Windows asks for permission).
-void allowFirewall() {
-    wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
-    std::wstring dir = exe; dir = dir.substr(0, dir.find_last_of(L'\\'));
-    std::wstring script = dir + L"\\allow-firewall.ps1";
-    if (GetFileAttributesW(script.c_str()) == INVALID_FILE_ATTRIBUTES) script = dir + L"\\..\\..\\allow-firewall.ps1";
-    std::wstring args = L"-NoProfile -ExecutionPolicy Bypass -File \"" + script + L"\"";
-    ShellExecuteW(nullptr, L"runas", L"powershell.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
-}
-
 // Numbered step badge: filled green check when done, blue number otherwise.
 void stepBadge(int n, bool done) {
     ImVec2 p = ImGui::GetCursorScreenPos();
@@ -518,42 +514,46 @@ void getStarted(StudioContext& c, float W, float h) {
     ImGui::Dummy(ImVec2(0, 8));
     float cw = (W - 32 - 2 * 16) / 3;
     auto column = [&](const char* id, int n, bool done, const char* title, auto body) {
-        ImGui::BeginChild(id, ImVec2(cw, h - 90), 0, ImGuiWindowFlags_NoScrollbar);
+        ImGui::BeginChild(id, ImVec2(cw, h - 90));   // scrolls on short screens
         stepBadge(n, done);
         ImGui::BeginGroup();
         ImGui::TextUnformatted(title);
         if (done) ImGui::TextColored(col::green, "Done");
         ImGui::EndGroup();
         ImGui::Spacing();
-        ImGui::PushTextWrapPos(cw - 6);
+        ImGui::PushTextWrapPos(cw - 12);
         body();
         ImGui::PopTextWrapPos();
         ImGui::EndChild();
     };
-    column("st1", 1, c.padOk, "Controller driver", [&] {
-        if (c.padOk) label("ViGEmBus is installed. Games will see an Xbox 360 controller.");
-        else {
+    column("st1", 1, c.padOk, platform::kWindows ? "Controller driver" : "Virtual controller", [&] {
+        if (c.padOk) label(platform::kWindows ? "ViGEmBus is installed. Games will see an Xbox 360 controller." : "Games will see an Xbox 360 controller. No driver needed.");
+        else if (!platform::kWindows) {
+            ImGui::TextWrapped("%s", c.padError.c_str());
+            label("See the Linux section of the README, then restart this app.");
+        } else {
             ImGui::TextWrapped("Games need the free ViGEmBus driver to see your phone as a controller.");
-            if (ImGui::Button("Download ViGEmBus")) ShellExecuteW(nullptr, L"open", L"https://github.com/nefarius/ViGEmBus/releases", nullptr, nullptr, SW_SHOWNORMAL);
+            if (ImGui::Button("Download ViGEmBus")) platform::openUrl("https://github.com/nefarius/ViGEmBus/releases");
             label("Install it, then restart this app.");
         }
     });
     ImGui::SameLine(0, 16);
     column("st2", 2, false, "Get the phone app", [&] {
         ImGui::TextWrapped("Install VirtualSteering.apk on your Android phone (Android 8 or newer).");
-        if (ImGui::Button("Open download page")) ShellExecuteW(nullptr, L"open", L"https://github.com/oohhhyyaa1/virtual-steering/releases/latest", nullptr, nullptr, SW_SHOWNORMAL);
+        if (ImGui::Button("Open download page")) platform::openUrl("https://github.com/oohhhyyaa1/virtual-steering/releases/latest");
         label("If Android asks, allow installing apps from your browser.");
     });
     ImGui::SameLine(0, 16);
     column("st3", 3, false, "Connect", [&] {
         ImGui::TextColored(col::blue, "Wi-Fi (easiest)"); 
         ImGui::TextWrapped("Same Wi-Fi as this PC, open the phone app and tap Find my PC. It connects by itself.");
-        if (!c.ips->empty()) { label("This PC's address:"); ImGui::SameLine(); ImGui::TextColored(col::text, "%s", c.ips->front().c_str()); }
-        if (ImGui::SmallButton("Allow through firewall")) allowFirewall();
+        if (!c.ips->empty()) { label("This PC's address:"); ImGui::TextColored(col::text, "%s", c.ips->front().c_str()); }
+        if (ImGui::SmallButton("Allow through firewall")) platform::allowFirewall();
         ImGui::Spacing();
         ImGui::TextColored(col::blue, "USB / Bluetooth");
-        label("USB: turn on USB debugging, plug in, tap USB. Bluetooth: pair the phone in Windows first.");
-        if (ImGui::SmallButton("Open Bluetooth settings")) ShellExecuteW(nullptr, L"open", L"ms-settings:bluetooth", nullptr, nullptr, SW_SHOWNORMAL);
+        label(platform::kWindows ? "USB: turn on USB debugging, plug in, tap USB. Bluetooth: pair the phone in Windows first."
+                                 : "USB: install adb, turn on USB debugging, plug in, tap USB. Bluetooth: pair the phone with this PC first.");
+        if (ImGui::SmallButton("Open Bluetooth settings")) platform::openBluetoothSettings();
     });
     endPanel();
 }
@@ -579,7 +579,8 @@ void pageOverview(StudioContext& c, const Live& L) {
     ImGui::TextUnformatted(live ? "Ready to drive" : "Let's connect");
     if (g_big) ImGui::PopFont();
     ImGui::Dummy(ImVec2(0, 6));
-    statusLine(c.padOk ? col::green : col::red, "Controller driver", c.padOk ? "Xbox 360 pad active" : "ViGEmBus missing");
+    statusLine(c.padOk ? col::green : col::red, platform::kWindows ? "Controller driver" : "Virtual controller",
+               c.padOk ? "Xbox 360 pad active" : platform::kWindows ? "ViGEmBus missing" : "No access to uinput");
     statusLine(live ? col::green : col::orange, "Phone", live ? sourceName(L.s.source) : "Not connected yet");
     statusLine(game.empty() ? col::dim : col::green, "Game", game.empty() ? "None detected" : game.c_str());
     ImGui::SetCursorPos(ImVec2(heroW - 150, rowH - 54));
@@ -661,7 +662,7 @@ void pageOverview(StudioContext& c, const Live& L) {
     sectionTitle("PROFILE");
     ImGui::Text("%s", L.act.name.c_str()); ImGui::SameLine(); label(c.detector.pinned().empty() ? "auto" : "manual");
     sectionTitle("PROTOCOL");
-    ImGui::Text("%s", !live ? "-" : L.phone.v2 ? "v2 (app 2.0)" : "v1 (older app)");
+    ImGui::Text("%s", !live ? "-" : L.phone.v2 ? ("v2 (app " + L.phone.appVersion + ")").c_str() : "v1 (older app)");
     sectionTitle("TELEMETRY");
     statusLine(L.ai.receiving ? col::green : (L.ai.type == "none" ? col::dim : col::orange), adapterDisplayName(L.ai.type), L.ai.state.c_str());
     sectionTitle("RECENT ACTIVITY");
@@ -669,7 +670,7 @@ void pageOverview(StudioContext& c, const Live& L) {
     for (auto& [text, when] : c.log.items()) {
         if (++n > 3 || ImGui::GetCursorPosY() + ImGui::GetTextLineHeightWithSpacing() > H - 66) break;
         std::time_t tt = std::chrono::system_clock::to_time_t(when);
-        std::tm tm{}; localtime_s(&tm, &tt);
+        std::tm tm = platform::localTime(tt);
         char tb[16]; strftime(tb, sizeof tb, "%H:%M", &tm);
         ImGui::TextColored(col::dim, "%s", tb); ImGui::SameLine(); ImGui::TextUnformatted(text.c_str());
     }
@@ -807,42 +808,24 @@ void pageProfiles(StudioContext& c, const Live& L) {
     }
     ImGui::SameLine();
     if (ImGui::Button("Export")) {
-        std::string path = std::string("profile ") + pr.id + ".json";
-        if (OpenClipboard(nullptr)) {
-            EmptyClipboard();
-            std::string text = pr.raw.is_null() ? std::string("{}") : pr.raw.dump(2);
-            Profile fresh = c.profiles.get(pr.id);
-            text = fresh.raw.dump(2);
-            HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, text.size() + 1);
-            memcpy(GlobalLock(g), text.c_str(), text.size() + 1);
-            GlobalUnlock(g);
-            SetClipboardData(CF_TEXT, g);
-            CloseClipboard();
-            g_profileMsg = "Profile JSON copied to the clipboard";
-        }
-        (void)path;
+        Profile fresh = c.profiles.get(pr.id);
+        ImGui::SetClipboardText(fresh.raw.dump(2).c_str());
+        g_profileMsg = "Profile JSON copied to the clipboard";
     }
     ImGui::SameLine();
     if (ImGui::Button("Import")) {
         g_profileMsg = "The clipboard has no profile JSON";
-        if (OpenClipboard(nullptr)) {
-            if (HANDLE h = GetClipboardData(CF_TEXT)) {
-                std::string text(static_cast<const char*>(GlobalLock(h)));
-                GlobalUnlock(h);
-                try {
-                    auto j = nlohmann::json::parse(text);
-                    std::string name = j.value("name", std::string("Imported"));
-                    Profile n = c.profiles.duplicate("general", name + " (imported)");
-                    j["id"] = n.id; j["name"] = n.name;
-                    std::wstring path = c.profiles.folder() + L"\\" + std::wstring(n.id.begin(), n.id.end()) + L".json";
-                    FILE* f = _wfopen(path.c_str(), L"wb");
-                    if (f) { std::string d = j.dump(2); fwrite(d.data(), 1, d.size(), f); fclose(f); }
-                    c.profiles.load(c.ini);
-                    g_selProfile = n.id;
-                    g_profileMsg = "Imported " + n.name;
-                } catch (...) {}
-            }
-            CloseClipboard();
+        if (const char* text = ImGui::GetClipboardText()) {
+            try {
+                auto j = nlohmann::json::parse(text);
+                std::string name = j.value("name", std::string("Imported"));
+                Profile n = c.profiles.duplicate("general", name + " (imported)");
+                j["id"] = n.id; j["name"] = n.name;
+                { std::ofstream f(std::filesystem::path(c.profiles.folder()) / (n.id + ".json"), std::ios::binary); f << j.dump(2); }
+                c.profiles.load(c.ini);
+                g_selProfile = n.id;
+                g_profileMsg = "Imported " + n.name;
+            } catch (...) {}
         }
     }
     ImGui::SameLine();
@@ -919,52 +902,20 @@ void pageDiagnostics(StudioContext& c, const Live& L) {
 // ---------- ETS2 / ATS plugin install ----------
 std::string g_scsMsg;
 
-std::string narrow(const std::wstring& w) {
-    int n = WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, nullptr, 0, nullptr, nullptr);
-    std::string s(n > 0 ? n - 1 : 0, '\0');
-    if (n > 1) WideCharToMultiByte(CP_UTF8, 0, w.c_str(), -1, s.data(), n, nullptr, nullptr);
-    return s;
-}
-
-// Steam library folders: the main Steam folder plus every "path" in libraryfolders.vdf.
-std::vector<std::filesystem::path> steamLibraries() {
-    std::vector<std::filesystem::path> libs;
-    wchar_t buf[MAX_PATH]; DWORD sz = sizeof buf;
-    if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath", RRF_RT_REG_SZ, nullptr, buf, &sz) != ERROR_SUCCESS) return libs;
-    std::filesystem::path steam = buf;
-    libs.push_back(steam);
-    std::ifstream in(steam / L"steamapps" / L"libraryfolders.vdf");
-    std::string line;
-    while (std::getline(in, line)) {
-        auto k = line.find("\"path\"");
-        if (k == std::string::npos) continue;
-        auto a = line.find('"', k + 6), b = line.rfind('"');
-        if (a == std::string::npos || b <= a) continue;
-        std::string v = line.substr(a + 1, b - a - 1), out;
-        for (size_t i = 0; i < v.size(); ++i) { if (v[i] == '\\' && i + 1 < v.size() && v[i + 1] == '\\') ++i; out += v[i]; }
-        int n = MultiByteToWideChar(CP_UTF8, 0, out.c_str(), -1, nullptr, 0);
-        std::wstring w(n > 0 ? n - 1 : 0, L'\0');
-        if (n > 1) MultiByteToWideChar(CP_UTF8, 0, out.c_str(), -1, w.data(), n);
-        libs.push_back(w);
-    }
-    return libs;
-}
-
 // Copies VirtualSteeringScs.dll (next to this exe) into <game>\bin\win_x64\plugins. Returns a message for the user.
-std::string installScsPlugin(const std::wstring& game) {
-    wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
-    std::filesystem::path dll = std::filesystem::path(exe).parent_path() / L"VirtualSteeringScs.dll";
+std::string installScsPlugin(const char* game) {
+    std::filesystem::path dll = platform::exeDir() / "VirtualSteeringScs.dll";
     std::error_code ec;
     if (!std::filesystem::exists(dll, ec)) return "VirtualSteeringScs.dll is missing next to VirtualSteering.exe. Download the full PC zip again.";
-    for (auto& lib : steamLibraries()) {
-        std::filesystem::path bin = lib / L"steamapps" / L"common" / game / L"bin" / L"win_x64";
+    for (auto& lib : platform::steamLibraries()) {
+        std::filesystem::path bin = lib / "steamapps" / "common" / game / "bin" / "win_x64";
         if (!std::filesystem::exists(bin, ec)) continue;
-        std::filesystem::create_directories(bin / L"plugins", ec);
-        std::filesystem::copy_file(dll, bin / L"plugins" / L"VirtualSteeringScs.dll", std::filesystem::copy_options::overwrite_existing, ec);
-        if (ec) return "Could not copy the plugin (" + ec.message() + "). Close the game and try again, or copy it by hand into " + narrow((bin / L"plugins").wstring());
-        return "Plugin installed in " + narrow((bin / L"plugins").wstring()) + ". Start the game and click OK on the SDK message.";
+        std::filesystem::create_directories(bin / "plugins", ec);
+        std::filesystem::copy_file(dll, bin / "plugins" / "VirtualSteeringScs.dll", std::filesystem::copy_options::overwrite_existing, ec);
+        if (ec) return "Could not copy the plugin (" + ec.message() + "). Close the game and try again, or copy it by hand into " + platform::utf8(bin / "plugins");
+        return "Plugin installed in " + platform::utf8(bin / "plugins") + ". Start the game and click OK on the SDK message.";
     }
-    ShellExecuteW(nullptr, L"open", std::filesystem::path(exe).parent_path().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    platform::openPath(platform::exeDir());
     return "Game not found in your Steam libraries. Copy VirtualSteeringScs.dll (folder just opened) into <game folder>\\bin\\win_x64\\plugins.";
 }
 
@@ -1003,8 +954,13 @@ void pageGames(StudioContext& c, const Live& L) {
             if (detected) { dot(col::green); ImGui::TextColored(col::green, "Running"); }
             else { dot(col::dim); ImGui::TextColored(col::dim, "Not running"); }
             ImGui::TableNextColumn();
-            bool adapterAvailable = pr.adapterType == "ac_shm" || pr.adapterType == "outgauge" || pr.adapterType == "forza" || pr.adapterType == "scs";
-            if (!adapterAvailable && (pr.id == "ets2" || pr.id == "ats" || pr.id == "msfs")) {
+            // Assetto Corsa and the truck plugin share data through Windows shared memory.
+            bool windowsOnly = !platform::kWindows && (pr.adapterType == "ac_shm" || pr.adapterType == "scs");
+            bool adapterAvailable = !windowsOnly && (pr.adapterType == "ac_shm" || pr.adapterType == "outgauge" || pr.adapterType == "forza" || pr.adapterType == "scs");
+            if (windowsOnly) {
+                ImGui::TextColored(col::dim, "Windows only");
+                label("Controller works");
+            } else if (!adapterAvailable && (pr.id == "ets2" || pr.id == "ats" || pr.id == "msfs")) {
                 ImGui::TextColored(col::orange, "Not available yet");
                 label("Controller only");
             } else if (pr.adapterType == "none") {
@@ -1024,13 +980,13 @@ void pageGames(StudioContext& c, const Live& L) {
             } else if (adapterAvailable && !pr.adapterEnabled) label("Disabled in profile");
             else if (adapterAvailable) label("Starts when this game's profile is active");
             ImGui::TableNextColumn();
-            ImGui::TextWrapped("%s", g.how);
+            ImGui::TextWrapped("%s", windowsOnly ? "The controller works. Game data for the dashboard needs Windows." : g.how);
             ImGui::TableNextColumn();
             ImGui::PushID(g.id);
             if (ImGui::SmallButton("Configure")) { g_selProfile = g.id; g_page = PProfiles; }
-            if (pr.id == "ets2" || pr.id == "ats") {
+            if (platform::kWindows && (pr.id == "ets2" || pr.id == "ats")) {
                 if (ImGui::SmallButton("Install plugin"))
-                    g_scsMsg = installScsPlugin(pr.id == "ets2" ? L"Euro Truck Simulator 2" : L"American Truck Simulator");
+                    g_scsMsg = installScsPlugin(pr.id == "ets2" ? "Euro Truck Simulator 2" : "American Truck Simulator");
             }
             ImGui::PopID();
         }
@@ -1186,17 +1142,18 @@ void pageFeedback(StudioContext& c, const Live& L) {
 // ---------- diagnostic report ----------
 // Plain-text snapshot of everything useful for troubleshooting. No personal data beyond the PC name and local IPs.
 void saveReport(StudioContext& c, const Live& L) {
-    std::wstring dir = c.profiles.folder();
-    dir = dir.substr(0, dir.find_last_of(L'\\'));
-    std::time_t now = std::time(nullptr);
-    std::tm tm{}; localtime_s(&tm, &now);
-    wchar_t name[64]; wcsftime(name, 64, L"\\diagnostics-%Y%m%d-%H%M%S.txt", &tm);
-    std::wstring path = dir + name;
+    std::tm tm = platform::localTime(std::time(nullptr));
+    char name[64]; strftime(name, sizeof name, "diagnostics-%Y%m%d-%H%M%S.txt", &tm);
+    std::filesystem::path path = std::filesystem::path(c.profiles.folder()).parent_path() / name;
+#ifdef _WIN32
     FILE* f = _wfopen(path.c_str(), L"w");
+#else
+    FILE* f = fopen(path.c_str(), "w");
+#endif
     if (!f) return;
     char tb[32]; strftime(tb, sizeof tb, "%Y-%m-%d %H:%M:%S", &tm);
-    fprintf(f, "Virtual Steering Studio 1.3.3 diagnostic report\n%s\n\n", tb);
-    fprintf(f, "[Virtual controller]\n%s\n\n", c.padOk ? "Xbox 360 pad active" : ("NOT available: " + c.pad.error()).c_str());
+    fprintf(f, "Virtual Steering Studio " VS_VERSION " diagnostic report\n%s\n\n", tb);
+    fprintf(f, "[Virtual controller]\n%s\n\n", c.padOk ? "Xbox 360 pad active" : ("NOT available: " + c.padError).c_str());
     fprintf(f, "[Connections]\n");
     for (auto& w : c.workers) fprintf(f, "%-10s %s  %s\n", w.name, w.worker->ok() ? "OK " : "ERR", w.worker->status().c_str());
     fprintf(f, "PC: %s", c.host.c_str());
@@ -1215,7 +1172,33 @@ void saveReport(StudioContext& c, const Live& L) {
     for (auto& [t, w] : c.log.items()) fprintf(f, "  %s\n", t.c_str());
     fclose(f);
     c.log.add("Diagnostic report saved");
-    ShellExecuteW(nullptr, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    platform::openPath(path);
+}
+
+// ---------- key capture for keyboard output ----------
+/** any: some key (or mouse button on Windows) is down. pressed: the first one, as a Windows virtual-key code. */
+void heldKey(bool& any, int& pressed) {
+#ifdef _WIN32
+    for (int vk = 0x08; vk <= 0xFE; ++vk)
+        if (GetAsyncKeyState(vk) & 0x8000) { any = true; if (vk != VK_SHIFT && vk != VK_CONTROL && vk != VK_MENU && !pressed) pressed = vk; }
+#else
+    auto check = [&](ImGuiKey k, int vk) { if (ImGui::IsKeyDown(k)) { any = true; if (!pressed) pressed = vk; } };
+    for (int i = 0; i < 26; ++i) check(static_cast<ImGuiKey>(ImGuiKey_A + i), 'A' + i);
+    for (int i = 0; i < 10; ++i) { check(static_cast<ImGuiKey>(ImGuiKey_0 + i), '0' + i); check(static_cast<ImGuiKey>(ImGuiKey_Keypad0 + i), VK_NUMPAD0 + i); }
+    for (int i = 0; i < 12; ++i) check(static_cast<ImGuiKey>(ImGuiKey_F1 + i), VK_F1 + i);
+    static const struct { ImGuiKey k; int vk; } more[] = {
+        {ImGuiKey_Backspace, VK_BACK}, {ImGuiKey_Tab, VK_TAB}, {ImGuiKey_Enter, VK_RETURN}, {ImGuiKey_Escape, VK_ESCAPE},
+        {ImGuiKey_Space, VK_SPACE}, {ImGuiKey_PageUp, VK_PRIOR}, {ImGuiKey_PageDown, VK_NEXT}, {ImGuiKey_End, VK_END},
+        {ImGuiKey_Home, VK_HOME}, {ImGuiKey_LeftArrow, VK_LEFT}, {ImGuiKey_UpArrow, VK_UP}, {ImGuiKey_RightArrow, VK_RIGHT},
+        {ImGuiKey_DownArrow, VK_DOWN}, {ImGuiKey_Insert, VK_INSERT}, {ImGuiKey_Delete, VK_DELETE},
+        {ImGuiKey_LeftShift, VK_LSHIFT}, {ImGuiKey_RightShift, VK_RSHIFT}, {ImGuiKey_LeftCtrl, VK_LCONTROL},
+        {ImGuiKey_RightCtrl, VK_RCONTROL}, {ImGuiKey_LeftAlt, VK_LMENU}, {ImGuiKey_RightAlt, VK_RMENU},
+        {ImGuiKey_Semicolon, VK_OEM_1}, {ImGuiKey_Equal, VK_OEM_PLUS}, {ImGuiKey_Comma, VK_OEM_COMMA},
+        {ImGuiKey_Minus, VK_OEM_MINUS}, {ImGuiKey_Period, VK_OEM_PERIOD}, {ImGuiKey_Slash, VK_OEM_2},
+        {ImGuiKey_GraveAccent, VK_OEM_3}, {ImGuiKey_LeftBracket, VK_OEM_4}, {ImGuiKey_Backslash, VK_OEM_5},
+        {ImGuiKey_RightBracket, VK_OEM_6}, {ImGuiKey_Apostrophe, VK_OEM_7}};
+    for (auto& m : more) check(m.k, m.vk);
+#endif
 }
 
 // ---------- Settings ----------
@@ -1238,30 +1221,20 @@ void pageSettings(StudioContext& c, const Live& L) {
     endPanel();
     ImGui::SameLine();
     beginPanel("s2", ImVec2(half, 350), "APPLICATION");
-    // Start with Windows: HKCU Run key for this user only.
-    HKEY k;
-    bool autostart = false;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_READ | KEY_WRITE, &k) == ERROR_SUCCESS) {
-        autostart = RegQueryValueExW(k, L"VirtualSteering", nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS;
-        if (toggle("Start with Windows (in the tray)", &autostart)) {
-            if (autostart) {
-                wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
-                std::wstring v = L"\"" + std::wstring(exe) + L"\" --tray";
-                RegSetValueExW(k, L"VirtualSteering", 0, REG_SZ, reinterpret_cast<const BYTE*>(v.c_str()), static_cast<DWORD>((v.size() + 1) * 2));
-            } else RegDeleteValueW(k, L"VirtualSteering");
-        }
-        RegCloseKey(k);
-    }
-    label("Closing the window keeps Virtual Steering running in the tray.");
+    // Asking the system every frame would mean a registry or file read 60 times a second.
+    static bool autostart = platform::autostart();
+    if (toggle(platform::autostartLabel(), &autostart)) { platform::setAutostart(autostart); autostart = platform::autostart(); }
+    label(platform::kWindows ? "Closing the window keeps Virtual Steering running in the tray."
+                             : "Closing the window quits. Minimize it to keep playing.");
     ImGui::Spacing();
     ImGui::Text("This PC: %s", c.host.c_str());
     for (auto& ip : *c.ips) { ImGui::SameLine(); ImGui::TextColored(col::blue, "%s", ip.c_str()); }
-    if (ImGui::Button("Allow through Windows Firewall (Wi-Fi)")) allowFirewall();
-    if (ImGui::Button("Open profiles folder")) ShellExecuteW(nullptr, L"open", c.profiles.folder().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    if (ImGui::Button(platform::firewallButtonLabel())) platform::allowFirewall();
+    if (ImGui::Button("Open profiles folder")) platform::openPath(c.profiles.folder());
     if (ImGui::Button("Save diagnostic report")) saveReport(c, L);
     ImGui::Spacing();
     label("ABOUT");
-    ImGui::Text("Virtual Steering Studio 1.3.3  ·  protocol v2 (v1 compatible)");
+    ImGui::Text("Virtual Steering Studio " VS_VERSION "  ·  protocol v2 (v1 compatible)");
     endPanel();
 
     if (c.outputMode != 0) {
@@ -1280,8 +1253,7 @@ void pageSettings(StudioContext& c, const Live& L) {
         label("Click a key box, then press the key. Analog inputs pulse the key (40% steer = held 40% of the time).");
         if (binding >= 0) {
             bool any = false; int pressed = 0;
-            for (int vk = 0x08; vk <= 0xFE; ++vk)
-                if (GetAsyncKeyState(vk) & 0x8000) { any = true; if (vk != VK_SHIFT && vk != VK_CONTROL && vk != VK_MENU && !pressed) pressed = vk; }
+            heldKey(any, pressed);
             if (waitRelease) { if (!any) waitRelease = false; }
             else if (pressed) {
                 std::lock_guard lock(c.keyMapMu);
@@ -1317,6 +1289,8 @@ void pageSettings(StudioContext& c, const Live& L) {
 }
 
 } // namespace
+
+void setStudioPage(int page) { g_page = std::clamp(page, 0, PCount - 1); }
 
 void drawStudio(StudioContext& c) {
     g_big = c.fontBig; g_huge = c.fontHuge; g_small = c.fontSmall; g_title = c.fontTitle;

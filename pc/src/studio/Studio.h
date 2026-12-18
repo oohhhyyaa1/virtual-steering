@@ -1,7 +1,6 @@
 #pragma once
 // Virtual Steering Studio: the desktop control center (Dear ImGui). Pages: Overview, Profiles, Diagnostics,
 // Game Integrations, Dashboard, Force Feedback, Settings. Drawing only; it never blocks the input pipeline.
-#include "Gamepad.h"
 #include "InputState.h"
 #include "Keyboard.h"
 #include "feedback/ForceFeedback.h"
@@ -41,8 +40,8 @@ struct StudioContext {
     GameDetector& detector;
     TelemetryManager& telemetry;
     ForceFeedback& ffb;
-    Gamepad& pad;
     bool padOk;
+    std::string padError;                 // why there is no virtual controller
     std::vector<NamedWorker> workers;
     std::atomic<bool>& invertPitch;
     std::atomic<bool>& rudderStick;
@@ -63,5 +62,6 @@ struct StudioContext {
 
 void applyStudioTheme();
 void drawStudio(StudioContext& c);
+void setStudioPage(int page);   // 0 Overview .. 6 Settings
 
 } // namespace vs

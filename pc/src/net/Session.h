@@ -45,6 +45,10 @@ public:
     ActiveProfile active(uint32_t* generation = nullptr);
     uint32_t generation() const { return gen_; }
 
+    // KEYS payload for the phone (keysPayload() in Keyboard.h). Cheap to call often: only a change is sent at once.
+    void setKeys(std::vector<uint8_t> payload);
+    std::vector<uint8_t> keys(uint32_t& generation);
+
     PhoneInfo phone();
     // Called by sessions.
     void onHello(Source src, const std::string& app, const std::string& dev, uint32_t caps);
@@ -68,6 +72,8 @@ private:
     Clock::time_point lastHb_{};
     std::atomic<int> shotRequests_{0};
     Shot shot_;
+    std::vector<uint8_t> keys_;
+    uint32_t keysGen_ = 0;
 };
 
 class Session {
@@ -89,7 +95,8 @@ private:
     uint32_t caps_ = 0;
     uint32_t ackedGen_ = 0;
     uint16_t seq_ = 0;
-    Clock::time_point start_ = Clock::now(), nextFeedback_{}, nextHeartbeat_{}, nextProfile_{}, nextTelemetry_{};
+    Clock::time_point start_ = Clock::now(), nextFeedback_{}, nextHeartbeat_{}, nextProfile_{}, nextTelemetry_{}, nextKeys_{};
+    uint32_t sentKeysGen_ = 0;
     // screenshot transfer
     bool shotWanted_ = false;
     uint8_t shotId_ = 0;

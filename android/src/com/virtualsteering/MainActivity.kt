@@ -102,7 +102,7 @@ class MainActivity : Activity() {
         // ----- left: title, mode, steering, reconnect -----
         left.addView(Ui.text(this, "Welcome back", 13f, Ui.TEXT_DIM))
         left.addView(Ui.text(this, "Let's drive", 30f, bold = true))
-        left.addView(Ui.text(this, "VIRTUAL STEERING 1.3.3", 11f, Ui.TEAL, bold = true).apply { letterSpacing = 0.18f; setPadding(0, dp(2f).toInt(), 0, 0) })
+        left.addView(Ui.text(this, "VIRTUAL STEERING 1.3.4", 11f, Ui.TEAL, bold = true).apply { letterSpacing = 0.18f; setPadding(0, dp(2f).toInt(), 0, 0) })
 
         left.addView(section("MODE"))
         val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -356,14 +356,16 @@ class MainActivity : Activity() {
 
     // ---------------- controls / sending ----------------
     private fun showControl() {
+        Presets.refreshOnce(settings)
         startFeedbackReader()
         val v = ControlView(this, state, tilt, settings,
             onSettings = { Dialogs.settings(this, settings, tilt) { hideSystemBars(); tilt.smoothing = settings.smoothing; control?.relayout() } },
             onExit = { disconnect("", retry = false) },
             onDash = { openDashboard() },
             onShot = { takeShot() },
-            swapLabel = { Presets.pairOf(settings)?.let { if (it.mode == Protocol.MODE_SHOOTER) "ON FOOT" else "DRIVE" } },
-            onSwap = { swapPreset() })
+            swapLabel = { Presets.swapLabel(settings) },
+            onSwap = { swapPreset() },
+            pcKeys = { v2?.keysFor(settings.mode) })
         v.status = status@{
             val ping = feedback.pingMs
             val pingText = if (ping >= 0) "  ·  ping ${ping.toInt()} ms" else ""
@@ -391,15 +393,14 @@ class MainActivity : Activity() {
             ui.postDelayed({ if (control === v) Dialogs.calibratePressure(this, settings) { hideSystemBars() } }, 400)
     }
 
-    /** GTA 5, Watch Dogs: switch between the game's car and shooter presets without leaving the controller screen. */
+    /** GTA 5, Watch Dogs, RDR2: switch between the game's two presets (car or horse, on foot) without leaving the controller screen. */
     private fun swapPreset() {
-        val p = Presets.pairOf(settings) ?: return
-        Presets.apply(settings, p)
+        val p = Presets.swap(settings) ?: return
         state.mode = settings.mode
         tilt.smoothing = settings.smoothing
         tilt.driftComp = settings.driftComp
         control?.relayout()
-        Toast.makeText(this, if (p.mode == Protocol.MODE_SHOOTER) "On foot: ${p.name}" else "Driving: ${p.name}", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, p.name + when (Presets.swapLabel(settings)) { "ON FOOT" -> if (p.mode == Protocol.MODE_SHOOTER) "" else ": driving"; else -> ": on foot" }, Toast.LENGTH_SHORT).show()
     }
 
     /** Presets menu; after applying, reload everything a preset can change. */
@@ -407,7 +408,7 @@ class MainActivity : Activity() {
     private fun takeShot() {
         val s = v2
         if (s == null || !s.requestShot()) {
-            Toast.makeText(this, "Update the PC app to 2.2 to take screenshots", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Update the PC app to take screenshots", Toast.LENGTH_SHORT).show()
             return
         }
         s.onShot = { name, jpeg ->
@@ -468,6 +469,7 @@ class MainActivity : Activity() {
             ui.post {
                 settings.profileId = id
                 if (mode == Protocol.MODE_CAR || mode == Protocol.MODE_PLANE || mode == Protocol.MODE_SHOOTER) { settings.mode = mode; state.mode = mode }
+                Presets.refreshOnce(settings)
                 control?.relayout()
             }
         }

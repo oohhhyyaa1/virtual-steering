@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <mutex>
@@ -291,13 +292,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
 
     std::vector<std::string> ips = vs::localIPv4Addresses();
     int ipRefresh = 0;
-    vs::StudioContext studio{state, hub, profiles, detector, telemetry, ffb, pad, padOk,
+    vs::StudioContext studio{state, hub, profiles, detector, telemetry, ffb, padOk, pad.error(),
         {{"Wi-Fi", &udp}, {"Discovery", &disc}, {"USB (adb)", &adb}, {"USB link", &tcp}, {"Bluetooth", &bt}},
         invertPitch, rudderStick, outputMode, keyMap, keyMapMu, ini, saveActive, reloadActive, vs::hostName(), &ips, activity,
         big, huge, smallFont, titleFont};
     activity.add("Virtual Steering Studio started");
 
     bool done = false;
+    std::chrono::steady_clock::time_point nextKeys{};
     while (!done) {
         MSG msg;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
@@ -310,6 +312,11 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
         uint32_t gen;
         vs::ActiveProfile act = hub.active(&gen);
         if (gen != appliedGen) { appliedGen = gen; applyProfile(profiles.get(act.id)); }
+        if (auto t = std::chrono::steady_clock::now(); t >= nextKeys) {   // key signs on the phone
+            nextKeys = t + std::chrono::milliseconds(500);
+            std::lock_guard lock(keyMapMu);
+            hub.setKeys(vs::keysPayload(outputMode, keyMap));
+        }
         if (hub.takeShotRequest()) {   // phone pressed SHOT: capture off the UI thread
             std::thread([&hub, &activity] {
                 auto data = std::make_shared<std::vector<uint8_t>>();

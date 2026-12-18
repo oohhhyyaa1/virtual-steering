@@ -181,6 +181,7 @@ object PresetsMenu {
         var dz = p.deadzone; var expo = p.expo; var curve = p.curveType; var smooth = p.smoothing
         var drift = p.driftComp; var invert = p.invertPitch; var rumble = p.rumbleStrength; var tips = p.tips
         var aimSens = p.aimSens; var aimBoost = p.aimBoost
+        var wPrev = p.wheelPrev; var wNext = p.wheelNext; var wPage = p.wheelPage
         val buttons = Layouts.buttons(p.mode).map { def ->
             val pb = p.buttons.firstOrNull { it.id == def.id }
             arrayOf<Any>(def, pb?.shown ?: def.shownByDefault, pb?.label?.ifEmpty { def.label } ?: def.label, pb?.bit ?: def.bit)
@@ -218,8 +219,16 @@ object PresetsMenu {
         val plane = mode == Protocol.MODE_PLANE
         val gun = mode == Protocol.MODE_SHOOTER
         if (gun) {
-            slider("Aim speed", 30, 300, (aimSens * 100).roundToInt(), "%") { aimSens = it / 100f }
+            slider("Aim speed", 30, 400, (aimSens * 100).roundToInt(), "%") { aimSens = it / 100f }
             slider("Aim boost (beats the game's dead zone)", 0, 30, (aimBoost * 100).roundToInt(), "%") { aimBoost = it / 100f }
+            fun wheelKey(label: String, value: Int, set: (Int) -> Unit) = col.addView(LinearLayout(a).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                addView(TextView(a).apply { text = label; textSize = 15f }, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(Dialogs.bitSpinner(a, value, withNone = true, onPick = set))
+            })
+            wheelKey("Weapon wheel: previous item", wPrev) { wPrev = it }
+            wheelKey("Weapon wheel: next item", wNext) { wNext = it }
+            wheelKey("Weapon wheel: next page", wPage) { wPage = it }
             slider("Aim acceleration", 0, 100, (expo * 100).roundToInt(), "%") { expo = it / 100f }
             slider("Move stick dead zone", 0, 20, (dz * 100).roundToInt(), "%") { dz = it / 100f }
             col.addView(CheckBox(a).apply { text = "Invert look up/down"; isChecked = invert; setOnCheckedChangeListener { _, c -> invert = c } })
@@ -277,7 +286,8 @@ object PresetsMenu {
                 val bs = buttons.map { r -> val def = r[0] as ButtonDef; PresetButton(def.id, r[1] as Boolean, (r[2] as String).trim(), r[3] as Int) }
                 Presets.save(s, p.copy(name = name.trim().ifEmpty { p.name }, subtitle = subtitle, mode = mode, tiltRange = tilt, touchRange = touch,
                     pitchRange = pitch, deadzone = dz, expo = expo, curveType = curve, smoothing = smooth, driftComp = drift,
-                    invertPitch = invert, rumbleStrength = rumble, buttons = bs, tips = tips, aimSens = aimSens, aimBoost = aimBoost))
+                    invertPitch = invert, rumbleStrength = rumble, buttons = bs, tips = tips, aimSens = aimSens, aimBoost = aimBoost,
+                    wheelPrev = wPrev, wheelNext = wNext, wheelPage = wPage))
                 toast(a, "Saved. Apply it to use the changes.")
                 refresh()
             }

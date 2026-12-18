@@ -1,6 +1,11 @@
 #include "Keyboard.h"
+#include "net/ProtocolV2.h"
 
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include "linux/VkKeys.h"
+#endif
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -58,6 +63,7 @@ void KeyMap::setDefaults() {
     p[KBtnStart] = VK_ESCAPE; p[KRThumb] = VK_OEM_2;
 }
 
+#ifdef _WIN32   // Linux versions of load/save/keyName/set: linux/KeyboardLinux.cpp
 void KeyMap::load(const std::wstring& ini) {
     setDefaults();
     for (int m = 0; m < 2; ++m)
@@ -103,6 +109,15 @@ void KeyboardOut::set(uint16_t vk, bool down) {
     in.ki.dwFlags = KEYEVENTF_SCANCODE | (down ? 0 : KEYEVENTF_KEYUP);
     if ((sc & 0xFF00) == 0xE000) in.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
     SendInput(1, &in, sizeof in);
+}
+#endif
+
+std::vector<uint8_t> keysPayload(int outputMode, const KeyMap& map) {
+    v2::Writer w;
+    w.u8(static_cast<uint8_t>(outputMode)).u8(kKeyActionCount);
+    for (int m = 0; m < 2; ++m)
+        for (int a = 0; a < kKeyActionCount; ++a) w.str(map.vk[m][a] ? keyName(map.vk[m][a]).substr(0, 16) : "");
+    return w.bytes();
 }
 
 void KeyboardOut::releaseAll() {

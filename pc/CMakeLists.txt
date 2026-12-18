@@ -48,6 +48,49 @@ if(NOT WIN32)
     target_include_directories(linux_pad_test PRIVATE src)
 
     install(TARGETS virtual-steering RUNTIME DESTINATION bin)
+
+    # Virtual Steering Studio: the same window as on Windows, on GLFW + OpenGL. Needs libglfw3-dev; without it only
+    # the terminal app is built.
+    find_package(glfw3 QUIET)
+    find_package(OpenGL QUIET)
+    if(NOT glfw3_FOUND OR NOT OpenGL_FOUND)
+        message(STATUS "Studio window: off (install libglfw3-dev and libgl-dev to enable it)")
+        return()
+    endif()
+    include(FetchContent)
+    FetchContent_Declare(imgui
+        GIT_REPOSITORY https://github.com/ocornut/imgui.git
+        GIT_TAG v1.91.9
+        GIT_SHALLOW TRUE
+        SOURCE_SUBDIR _none)
+    FetchContent_Declare(json
+        URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        SOURCE_SUBDIR _none)
+    FetchContent_MakeAvailable(imgui json)
+    get_target_property(VS_SOURCES virtual-steering SOURCES)
+    list(REMOVE_ITEM VS_SOURCES src/linux/main.cpp)
+    add_executable(virtual-steering-studio ${VS_SOURCES}
+        src/linux/studio_main.cpp
+        src/linux/KeyboardLinux.cpp
+        src/Keyboard.cpp
+        src/Platform.cpp
+        src/profiles/Profiles.cpp
+        src/studio/Studio.cpp
+        ${imgui_SOURCE_DIR}/imgui.cpp
+        ${imgui_SOURCE_DIR}/imgui_draw.cpp
+        ${imgui_SOURCE_DIR}/imgui_tables.cpp
+        ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+        ${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp
+        ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp)
+    target_include_directories(virtual-steering-studio PRIVATE src ${json_SOURCE_DIR}/include ${imgui_SOURCE_DIR} ${imgui_SOURCE_DIR}/backends)
+    target_link_libraries(virtual-steering-studio PRIVATE Threads::Threads glfw OpenGL::GL ${CMAKE_DL_LIBS})
+    if(SYSTEMD_FOUND)
+        target_compile_definitions(virtual-steering-studio PRIVATE VS_HAVE_BLUEZ)
+        target_link_libraries(virtual-steering-studio PRIVATE PkgConfig::SYSTEMD)
+    endif()
+    install(TARGETS virtual-steering-studio RUNTIME DESTINATION bin)
+    message(STATUS "Studio window: on (GLFW ${glfw3_VERSION})")
     return()
 endif()
 
@@ -95,6 +138,7 @@ add_executable(VirtualSteering WIN32
     src/main.cpp
     src/Gamepad.cpp
     src/Keyboard.cpp
+    src/Platform.cpp
     src/InputState.cpp
     src/net/Net.cpp
     src/net/UdpServer.cpp

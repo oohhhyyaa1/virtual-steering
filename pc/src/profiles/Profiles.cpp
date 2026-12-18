@@ -1,14 +1,17 @@
 #include "profiles/Profiles.h"
 
+#include "Platform.h"
+
+#ifdef _WIN32
 #include <windows.h>
-#include <tlhelp32.h>
-#include <shlobj.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <set>
+#include <thread>
 
 namespace fs = std::filesystem;
 using nlohmann::json;
@@ -46,12 +49,6 @@ std::string lower(std::string s) {
     return s;
 }
 
-std::string narrow(const wchar_t* w) {
-    int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
-    std::string s(n > 0 ? n - 1 : 0, '\0');
-    if (n > 1) WideCharToMultiByte(CP_UTF8, 0, w, -1, s.data(), n, nullptr, nullptr);
-    return s;
-}
 
 } // namespace
 
@@ -119,17 +116,15 @@ void ProfileManager::write(const Profile& p) {
     // write to a temp file then swap, so a crash never leaves a half-written profile
     fs::path path = fs::path(dir_) / (p.id + ".json");
     fs::path tmp = path;
-    tmp += L".tmp";
+    tmp += ".tmp";
     { std::ofstream f(tmp, std::ios::binary | std::ios::trunc); f << j.dump(2); }
-    MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING);
+    std::error_code ec;
+    fs::rename(tmp, path, ec);   // replaces the old file in one step
 }
 
 void ProfileManager::load(const std::wstring& legacyIni) {
     std::lock_guard lock(mu_);
-    PWSTR appData = nullptr;
-    fs::path base = SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &appData)) ? fs::path(appData) : fs::temp_directory_path();
-    CoTaskMemFree(appData);
-    fs::path dir = base / L"VirtualSteering" / L"profiles";
+    fs::path dir = platform::configDir() / "profiles";
     std::error_code ec;
     fs::create_directories(dir, ec);
     dir_ = dir.wstring();
@@ -156,16 +151,18 @@ void ProfileManager::load(const std::wstring& legacyIni) {
                 // 2.0 had no ETS2/ATS telemetry; switch saved profiles over to the new SCS plugin adapter.
                 if (def.adapterType == "scs" && p.adapterType == "none") p.adapterType = "scs";
             } catch (...) {
-                fs::path bad = f; bad += L".bad";
+                fs::path bad = f; bad += ".bad";
                 fs::rename(f, bad, ec);
                 problems_.push_back(def.id + ".json could not be read; renamed to .bad and recreated");
                 write(def);
             }
         } else {
             if (def.id == "general") {   // first run: carry the 1.x settings over
+#ifdef _WIN32
                 def.invertPitch = GetPrivateProfileIntW(L"mapping", L"invertPitch", 0, legacyIni.c_str()) != 0;
                 def.rudderOnRightStick = GetPrivateProfileIntW(L"mapping", L"rudderOnRightStick", 1, legacyIni.c_str()) != 0;
                 def.outputMode = GetPrivateProfileIntW(L"output", L"mode", 0, legacyIni.c_str());
+#endif
                 p = def;
             }
             write(p);
@@ -175,8 +172,8 @@ void ProfileManager::load(const std::wstring& legacyIni) {
     }
     // User-made profiles (any other *.json)
     for (auto& e : fs::directory_iterator(dir, ec)) {
-        if (e.path().extension() != L".json") continue;
-        std::string id = narrow(e.path().stem().c_str());
+        if (e.path().extension() != ".json") continue;
+        std::string id = platform::utf8(e.path().stem());
         if (std::any_of(profiles_.begin(), profiles_.end(), [&](auto& p) { return p.id == id; })) continue;
         try {
             std::ifstream in(e.path(), std::ios::binary);
@@ -236,7 +233,7 @@ bool ProfileManager::remove(const std::string& id) {
     profiles_.erase(it);
     std::error_code ec;
     fs::path f = fs::path(dir_) / (id + ".json");
-    fs::path bak = f; bak += L".deleted";
+    fs::path bak = f; bak += ".deleted";
     fs::rename(f, bak, ec);   // keep a copy instead of destroying it
     return true;
 }
@@ -280,17 +277,11 @@ void GameDetector::run() {
         bool pinChanged;
         std::string pinned;
         { std::lock_guard lock(mu_); pinChanged = pinChanged_; pinChanged_ = false; pinned = pinned_; }
-        if (!pinChanged && Clock::now() < nextPoll) { Sleep(100); continue; }
+        if (!pinChanged && Clock::now() < nextPoll) { std::this_thread::sleep_for(std::chrono::milliseconds(100)); continue; }
         nextPoll = Clock::now() + std::chrono::seconds(2);
 
         // Which exe names are running?
-        std::set<std::string> running;
-        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if (snap != INVALID_HANDLE_VALUE) {
-            PROCESSENTRY32W pe{sizeof pe};
-            for (BOOL ok = Process32FirstW(snap, &pe); ok; ok = Process32NextW(snap, &pe)) running.insert(lower(narrow(pe.szExeFile)));
-            CloseHandle(snap);
-        }
+        std::set<std::string> running = platform::runningExes();
 
         std::string match, matchExe;
         bool currentStillRunning = false;

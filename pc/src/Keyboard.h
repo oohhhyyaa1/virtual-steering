@@ -5,6 +5,7 @@
 #include "Protocol.h"
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace vs {
 
@@ -29,6 +30,9 @@ struct KeyMap {
 
 /** Human-readable key name, e.g. "W", "Left", "Space". */
 std::string keyName(uint16_t vk);
+
+/** KEYS message (SPEC-v2 2.8): output mode, action count, then the key names of the car and plane maps. */
+std::vector<uint8_t> keysPayload(int outputMode, const KeyMap& map);
 
 class KeyboardOut {
 public:

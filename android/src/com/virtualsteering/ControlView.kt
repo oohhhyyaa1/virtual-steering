@@ -35,6 +35,8 @@ class ControlView(
     /** Label of the car <-> shooter switch for games that have both ("DRIVE" / "ON FOOT"), or null to hide it. */
     private val swapLabel: () -> String? = { null },
     private val onSwap: () -> Unit = {},
+    /** Key names the PC sends (index = PC key action) while it is in keyboard mode, or null for a controller. */
+    private val pcKeys: () -> Array<String>? = { null },
 ) : View(context) {
 
     enum class Kind { GAS, BRAKE, THROTTLE, RUDDER, BUTTON, CENTER, SETTINGS, DASH, SHOT, EXIT, WHEEL, MOVE, AIM, FIRE, ADS, SWAP }
@@ -44,6 +46,7 @@ class ControlView(
         var opacity = 1f
         var rotation = 0f             // degrees, buttons only
         var round = false             // shooter: drawn as a circle
+        var wheel = false             // shooter: opens the game's radial menu
         @Volatile var value = 0f      // pedals / sliders
         @Volatile var pressed = false
         var bg: Shader? = null        // cached gradients, rebuilt on layout
@@ -68,6 +71,65 @@ class ControlView(
     private var fingerVX = 0f; private var fingerVY = 0f
     @Volatile private var lastAimMove = 0L
     private var aimVX = 0f; private var aimVY = 0f
+    // A flick faster than full stick can't be sent at once: the rest is played out right after, so the camera
+    // turns as far as the finger moved. Seconds of full stick, capped.
+    private var bankX = 0f; private var bankY = 0f
+    private var lastAimTick = 0L
+    private var clearBank = false
+    private val lookFrom = HashMap<Int, FloatArray>()   // stick-style look: where the finger went down
+    @Volatile private var lookX = 0f
+    @Volatile private var lookY = 0f
+
+    // Weapon wheel: open while its button is held (or latched); the right stick then points at a slot.
+    @Volatile private var wheelCtl: Ctl? = null
+    private var wheelPid = -1                    // finger holding the wheel button, -1 = latched
+    private val wheelPress = FloatArray(2)
+    private val wheelFingers = HashMap<Int, String>()   // other fingers on the overlay: ring / PREV / NEXT / PAGE
+    @Volatile private var wheelX = 0f
+    @Volatile private var wheelY = 0f
+    @Volatile private var wheelBits = 0
+    private fun wheelR() = height * 0.31f
+    private fun wheelCx() = width / 2f
+    private fun wheelCy() = height * 0.60f
+    private fun wheelKeys(): List<Triple<String, RectF, Int>> {
+        val r = 34 * dp; val off = wheelR() + 56 * dp; val cx = wheelCx(); val cy = wheelCy()
+        fun at(x: Float, y: Float) = RectF(x - r, y - r, x + r, y + r)
+        val l = ArrayList<Triple<String, RectF, Int>>()
+        if (settings.wheelPrev != 0) l += Triple("PREV", at(cx - off, cy), settings.wheelPrev)
+        if (settings.wheelNext != 0) l += Triple("NEXT", at(cx + off, cy), settings.wheelNext)
+        if (settings.wheelPage != 0) l += Triple("PAGE", at(cx + off, cy - 88 * dp), settings.wheelPage)
+        return l
+    }
+    private fun openWheel(c: Ctl, pid: Int, x: Float, y: Float) {
+        wheelPid = pid; wheelPress[0] = x; wheelPress[1] = y
+        wheelX = 0f; wheelY = 0f; wheelBits = 0
+        wheelFingers.clear()
+        wheelCtl = c
+    }
+    private fun closeWheel() { wheelCtl = null; wheelPid = -1; wheelFingers.clear(); wheelBits = 0; wheelX = 0f; wheelY = 0f }
+    /** Points the stick along (dx, dy) once the finger is [min] px away; a tiny move keeps the last choice. */
+    private fun pointWheel(dx: Float, dy: Float, min: Float) {
+        val len = kotlin.math.hypot(dx, dy)
+        if (len < min) return
+        wheelX = dx / len; wheelY = -dy / len
+    }
+    private fun updateWheelBits() {
+        var b = 0
+        for ((name, _, bit) in wheelKeys()) if (wheelFingers.containsValue(name)) b = b or bit
+        wheelBits = b
+    }
+    /** A new finger while the wheel is open. True = the overlay took it. */
+    private fun wheelDown(pid: Int, x: Float, y: Float): Boolean {
+        val w = wheelCtl ?: return false
+        if (w.rect.contains(x, y) && wheelPid == -1) { closeWheel(); return true }
+        val key = wheelKeys().firstOrNull { it.second.contains(x, y) }
+        val dx = x - wheelCx(); val dy = y - wheelCy()
+        if (key != null) { wheelFingers[pid] = key.first; performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
+        else if (kotlin.math.hypot(dx, dy) < wheelR() * 1.15f) { wheelFingers[pid] = "ring"; pointWheel(dx, dy, wheelR() * 0.2f) }
+        else return hit(x, y)?.kind != Kind.MOVE   // walking still works, everything else waits
+        updateWheelBits()
+        return true
+    }
     private fun stickR() = 56 * dp
     @Volatile private var controls = listOf<Ctl>()
     private val byPointer = HashMap<Int, Ctl>()
@@ -113,7 +175,8 @@ class ControlView(
 
         // Top row: the user's buttons
         val visible = settings.visibleButtons()
-        val buttons = visible.filter { !shooter || it.first.slot == 0 }.map { (def, label) -> Ctl(Kind.BUTTON, label, settings.buttonBit(def), "btn." + def.id) }
+        val buttons = visible.filter { !shooter || it.first.slot == 0 }.map { (def, label) ->
+            Ctl(Kind.BUTTON, label, settings.buttonBit(def), "btn." + def.id).apply { wheel = shooter && def.wheel } }
         if (buttons.isNotEmpty()) {
             val bw = (w - 2 * m - gap * (buttons.size - 1)) / buttons.size
             buttons.forEachIndexed { i, b -> val l = m + i * (bw + gap); b.rect.set(l, m, l + bw, m + btnH) }
@@ -417,6 +480,9 @@ class ControlView(
 
     fun relayout() {
         byPointer.clear()
+        closeWheel()
+        lookFrom.clear(); lookX = 0f; lookY = 0f
+        if (!shooter) { adsOn = false; runLock = false }
         dragStart.clear()
         if (width > 0) buildControls(width, height)
         invalidate()
@@ -445,6 +511,8 @@ class ControlView(
             Kind.BUTTON -> if (c.pressed) bits = bits or c.bit
             else -> {}
         }
+        if (bits and Protocol.RT != 0) { gas = 1f; throttle = 1f }
+        if (bits and Protocol.LT != 0) brake = 1f
         if (plane) {
             val p = settings.shape(pitchDeg() / settings.pitchRange)
             state.pitch = if (settings.invertPitch) -p else p
@@ -456,22 +524,61 @@ class ControlView(
             state.rudder = 0f
         }
         state.brake = settings.pedal(brake, settings.brakeDeadzone, settings.brakeCurve)
-        state.buttons = bits
+        state.buttons = bits and Protocol.WIRE_BITS
     }
 
     private fun updateShooter() {
+        state.pitch = moveY
+        state.steer = moveX
+        val tickNow = System.nanoTime()
+        val dt = ((tickNow - lastAimTick) / 1e9f).coerceIn(0f, 0.05f)
+        lastAimTick = tickNow
+        wheelCtl?.let { w ->   // weapon wheel: the stick points at the slot, the camera stays put
+            aimVX = 0f; aimVY = 0f; bankX = 0f; bankY = 0f
+            val b = w.bit or wheelBits
+            state.rudder = wheelX; state.aimY = wheelY
+            state.throttle = if (b and Protocol.RT != 0) 1f else 0f
+            state.brake = if (b and Protocol.LT != 0) 1f else 0f
+            state.buttons = b and Protocol.WIRE_BITS
+            return
+        }
         val vx: Float; val vy: Float
         synchronized(aimLock) {
+            if (clearBank) { bankX = 0f; bankY = 0f; clearBank = false }
             // finger resting (no move event for 50 ms) = stop turning
             if (System.nanoTime() - lastAimMove > 50_000_000L) { fingerVX = 0f; fingerVY = 0f }
             vx = fingerVX; vy = fingerVY
         }
         // Swipe speed -> stick: a moving finger turns the camera, a still finger stops it (feels like mobile shooters).
-        val full = 1000f / settings.aimSens.coerceAtLeast(0.1f)
+        val sens = settings.aimSens.coerceAtLeast(0.1f) * (if (adsOn) settings.adsSens else 1f)
+        val full = 450f / sens
         // Curve the swipe as one vector, so slow diagonal aim keeps its direction.
-        val nx = vx / dp / full; val ny = -vy / dp / full
-        val mag = kotlin.math.hypot(nx, ny)
-        val out = aimCurve(mag)
+        var nx: Float; var ny: Float
+        var mag: Float
+        if (settings.lookStick) {
+            nx = lookX; ny = lookY
+            mag = kotlin.math.hypot(nx, ny)
+        } else {
+            nx = vx / dp / full; ny = -vy / dp / full
+            mag = kotlin.math.hypot(nx, ny)
+            if (mag > 1f) {
+                bankX += (nx - nx / mag) * dt; bankY += (ny - ny / mag) * dt
+            } else if (bankX != 0f || bankY != 0f) {
+                val left = kotlin.math.hypot(bankX, bankY)
+                if (nx * bankX + ny * bankY < 0f || left < 0.002f) { bankX = 0f; bankY = 0f }   // turned back: drop it
+                else if (dt > 0f) {
+                    val use = min(left, (1f - mag) * dt)
+                    val ux = bankX / left; val uy = bankY / left
+                    nx += ux * use / dt; ny += uy * use / dt
+                    bankX -= ux * use; bankY -= uy * use
+                    mag = kotlin.math.hypot(nx, ny)
+                }
+            }
+            val b = kotlin.math.hypot(bankX, bankY)
+            if (b > 0.25f) { bankX *= 0.25f / b; bankY *= 0.25f / b }
+        }
+        var out = aimCurve(mag)
+        if (settings.lookStick) out *= sens.coerceAtMost(1f)
         val tx = if (mag > 0f) nx / mag * out else 0f
         val ty = if (mag > 0f) ny / mag * out else 0f
         aimVX += 0.7f * (tx - aimVX); aimVY += 0.7f * (ty - aimVY)
@@ -479,8 +586,6 @@ class ControlView(
         if (kotlin.math.abs(aimVY) < 0.01f) aimVY = 0f
         state.rudder = aimVX
         state.aimY = if (settings.invertPitch) -aimVY else aimVY
-        state.pitch = moveY
-        state.steer = moveX
         var bits = 0; var fire = false
         for (c in controls) when (c.kind) {
             Kind.FIRE -> if (c.pressed) fire = true
@@ -488,9 +593,9 @@ class ControlView(
             else -> {}
         }
         if (runLock) Layouts.shooter.firstOrNull { it.id == "run" }?.let { bits = bits or settings.buttonBit(it) }
-        state.throttle = if (fire) 1f else 0f
-        state.brake = if (adsOn) 1f else 0f
-        state.buttons = bits
+        state.throttle = if (fire || bits and Protocol.RT != 0) 1f else 0f
+        state.brake = if (adsOn || bits and Protocol.LT != 0) 1f else 0f
+        state.buttons = bits and Protocol.WIRE_BITS
     }
 
     /** Gentle acceleration (expo) plus a floor so slow aim gets past the game's own dead zone. */
@@ -525,15 +630,21 @@ class ControlView(
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = e.actionIndex
-                val c = hit(e.getX(i), e.getY(i)) ?: return true
                 val id = e.getPointerId(i)
+                if (wheelDown(id, e.getX(i), e.getY(i))) { invalidate(); return true }
+                val c = hit(e.getX(i), e.getY(i)) ?: return true
                 byPointer[id] = c
+                if (c.wheel) openWheel(c, id, e.getX(i), e.getY(i))
                 c.pressed = true
                 if (c.kind == Kind.THROTTLE) dragStart[id] = e.getY(i) to c.value
                 if (c.kind == Kind.BUTTON || c.kind == Kind.CENTER) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 if (c.kind == Kind.CENTER) { tilt.center(); touchSteer = 0f; touchPitch = 0f }
                 if (c.kind == Kind.WHEEL) wheelLast[id] = floatArrayOf(e.getX(i), e.getY(i), angleOf(e.getX(i), e.getY(i)))
-                if (c.kind == Kind.AIM || c.kind == Kind.FIRE) { aimLast[id] = floatArrayOf(e.getX(i), e.getY(i)); aimTime[id] = e.eventTime }
+                if (c.kind == Kind.AIM || c.kind == Kind.FIRE) {
+                    aimLast[id] = floatArrayOf(e.getX(i), e.getY(i)); aimTime[id] = e.eventTime
+                    lookFrom[id] = floatArrayOf(e.getX(i), e.getY(i))
+                    if (c.kind == Kind.AIM) synchronized(aimLock) { clearBank = true }   // touching again stops the camera
+                }
                 if (c.kind == Kind.FIRE) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 if (c.kind == Kind.ADS) { adsOn = if (settings.adsToggle) !adsOn else true; performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
                 if (c.kind == Kind.MOVE) {
@@ -545,7 +656,10 @@ class ControlView(
                 track(c, e, i, first = true)
             }
             MotionEvent.ACTION_MOVE -> for (i in 0 until e.pointerCount) {
-                byPointer[e.getPointerId(i)]?.let { track(it, e, i, first = false) }
+                val id = e.getPointerId(i)
+                if (wheelCtl != null && id == wheelPid) pointWheel(e.getX(i) - wheelPress[0], e.getY(i) - wheelPress[1], 22 * dp)
+                if (wheelFingers[id] == "ring") pointWheel(e.getX(i) - wheelCx(), e.getY(i) - wheelCy(), wheelR() * 0.2f)
+                byPointer[id]?.let { track(it, e, i, first = false) }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> release(e.getPointerId(e.actionIndex), fire = true)
             MotionEvent.ACTION_CANCEL -> byPointer.keys.toList().forEach { release(it, fire = false) }
@@ -579,6 +693,13 @@ class ControlView(
             Kind.MOVE -> trackMove(e.getX(i), e.getY(i))
             Kind.AIM, Kind.FIRE -> {
                 val pid = e.getPointerId(i)
+                if (settings.lookStick) {
+                    val o = lookFrom[pid] ?: return
+                    val lx = (e.getX(i) - o[0]) / (70 * dp); val ly = (o[1] - e.getY(i)) / (70 * dp)
+                    val len = max(1f, kotlin.math.hypot(lx, ly))
+                    if (kotlin.math.hypot(lx, ly) < 0.08f) { lookX = 0f; lookY = 0f } else { lookX = lx / len; lookY = ly / len }
+                    return
+                }
                 val l = aimLast[pid] ?: return
                 val x = e.getX(i); val y = e.getY(i); val t = e.eventTime
                 val dt = (t - (aimTime[pid] ?: t)) / 1000f
@@ -637,6 +758,9 @@ class ControlView(
         dragStart.remove(pointerId)
         wheelLast.remove(pointerId)
         aimLast.remove(pointerId); aimTime.remove(pointerId)
+        if (lookFrom.remove(pointerId) != null) { lookX = 0f; lookY = 0f }
+        if (wheelFingers.remove(pointerId) != null) updateWheelBits()
+        if (wheelCtl != null && pointerId == wheelPid) { if (settings.wheelLatch && fire) wheelPid = -1 else closeWheel() }
         val c = byPointer.remove(pointerId) ?: return
         if (byPointer.values.any { it === c }) return  // another finger still on it
         c.pressed = false
@@ -689,6 +813,7 @@ class ControlView(
             canvas.restore()
         }
         if (editing) { drawEditor(canvas); postInvalidateOnAnimation(); return }
+        if (wheelCtl != null) drawWeaponWheel(canvas)
         setText(12.5f, Ui.TEXT_DIM)
         text.textAlign = Paint.Align.RIGHT
         val st = if (settings.cockpitMode && !editing) "" else status()
@@ -790,17 +915,133 @@ class ControlView(
         cv.drawText("percent", r.centerX(), r.centerY() + 36 * dp, text)
         val hint = if (settings.pedalPressure && settings.pressureCalibrated) "press harder = more" else "slide up = more"
         label(cv, hint, r.centerX(), r.bottom - 14 * dp, r.width() - 12 * dp, 11f, Ui.TEXT_DIM, false)
+        badge(cv, if (c.kind == Kind.GAS) Protocol.RT else Protocol.LT, r.centerX(), r.top + 46 * dp, 17 * dp)
     }
 
-    private fun drawButton(cv: Canvas, c: Ctl) {
+    // ---------- key badges ----------
+    /** Index of a button in the PC's key list (pc/src/Keyboard.h), for keyboard mode. */
+    private fun keyAction(bit: Int) = when (bit) { Protocol.RT -> 6; Protocol.LT -> 7; else -> 8 + Integer.numberOfTrailingZeros(bit) }
+
+    /**
+     * Small sign of what a control sends: the Xbox button (A in green, LB, D-pad direction...) or, when the PC is in
+     * keyboard mode, the key. Combos draw one after another. Centered on (cx, cy), [s] tall.
+     */
+    private fun badge(cv: Canvas, bits: Int, cx: Float, cy: Float, s: Float) {
+        if (settings.keyHints == 2 || bits == 0) return
+        val keys = if (settings.keyHints == 0) pcKeys() else null
+        val single = BADGE_BITS.filter { bits and it != 0 }
+        val gap = 3 * dp
+        if (keys != null) {
+            // Shooter triggers need a mouse, so the PC sends no key for them.
+            val names = single.filter { !(shooter && (it == Protocol.RT || it == Protocol.LT)) }
+                .mapNotNull { keys.getOrNull(keyAction(it)) }.filter { it.isNotEmpty() && it != "-" }
+            if (names.isEmpty()) return
+            chip(cv, names.joinToString("+"), cx, cy, s, Color.argb(235, 235, 238, 245), Color.rgb(20, 22, 28))
+            return
+        }
+        fun w(b: Int) = if (b == Protocol.LB || b == Protocol.RB || b == Protocol.LT || b == Protocol.RT) s * 1.55f else s
+        var x = cx - (single.sumOf { w(it).toDouble() }.toFloat() + gap * (single.size - 1)) / 2
+        for (b in single) { val bw = w(b); xboxSign(cv, b, x + bw / 2, cy, s); x += bw + gap }
+    }
+
+    private fun chip(cv: Canvas, t: String, cx: Float, cy: Float, s: Float, bg: Int, fg: Int) {
+        setText(s / dp * 0.62f, fg, true)
+        val half = max(s * 0.6f, text.measureText(t) / 2 + s * 0.3f)
+        fill.shader = null; fill.color = bg
+        cv.drawRoundRect(cx - half, cy - s / 2, cx + half, cy + s / 2, s * 0.28f, s * 0.28f, fill)
+        cv.drawText(t, cx, cy + s * 0.22f, text)
+    }
+
+    private fun xboxSign(cv: Canvas, b: Int, cx: Float, cy: Float, s: Float) {
+        val r = s / 2
+        val dark = Color.argb(235, 14, 16, 21); val light = Color.rgb(222, 227, 236); val ink = Color.rgb(20, 22, 28)
+        fun disc() { fill.shader = null; fill.color = dark; cv.drawCircle(cx, cy, r, fill) }
+        fun face(t: String, c: Int) {
+            disc()
+            stroke.color = c; stroke.strokeWidth = 1.3f * dp; cv.drawCircle(cx, cy, r - 0.7f * dp, stroke)
+            setText(s / dp * 0.66f, c, true); cv.drawText(t, cx, cy + s * 0.235f, text)
+        }
+        when (b) {
+            Protocol.A -> face("A", Color.rgb(120, 214, 90))
+            Protocol.B -> face("B", Color.rgb(255, 96, 88))
+            Protocol.X -> face("X", Color.rgb(84, 170, 255))
+            Protocol.Y -> face("Y", Color.rgb(255, 205, 70))
+            Protocol.LB -> chip(cv, "LB", cx, cy, s, light, ink)
+            Protocol.RB -> chip(cv, "RB", cx, cy, s, light, ink)
+            Protocol.LT -> chip(cv, "LT", cx, cy, s, light, ink)
+            Protocol.RT -> chip(cv, "RT", cx, cy, s, light, ink)
+            Protocol.L_THUMB -> face("L", light)   // stick clicks
+            Protocol.R_THUMB -> face("R", light)
+            Protocol.BACK -> {   // two overlapping windows, like the View button
+                disc()
+                stroke.color = light; stroke.strokeWidth = 1.2f * dp
+                cv.drawRect(cx - r * 0.5f, cy - r * 0.45f, cx + r * 0.2f, cy + r * 0.15f, stroke)
+                cv.drawRect(cx - r * 0.15f, cy - r * 0.1f, cx + r * 0.55f, cy + r * 0.5f, stroke)
+            }
+            Protocol.START -> {  // three lines, like the Menu button
+                disc()
+                stroke.color = light; stroke.strokeWidth = 1.4f * dp
+                for (k in -1..1) cv.drawLine(cx - r * 0.45f, cy + k * r * 0.36f, cx + r * 0.45f, cy + k * r * 0.36f, stroke)
+            }
+            else -> {            // D-pad cross, pressed arm lit
+                val a = s * 0.17f
+                fill.shader = null; fill.color = Color.rgb(96, 104, 120)
+                cv.drawRect(cx - a, cy - r, cx + a, cy + r, fill); cv.drawRect(cx - r, cy - a, cx + r, cy + a, fill)
+                fill.color = Color.WHITE
+                when (b) {
+                    Protocol.D_UP -> cv.drawRect(cx - a, cy - r, cx + a, cy - a, fill)
+                    Protocol.D_DOWN -> cv.drawRect(cx - a, cy + a, cx + a, cy + r, fill)
+                    Protocol.D_LEFT -> cv.drawRect(cx - r, cy - a, cx - a, cy + a, fill)
+                    Protocol.D_RIGHT -> cv.drawRect(cx + a, cy - a, cx + r, cy + a, fill)
+                }
+            }
+        }
+    }
+
+    /** The weapon wheel over the dimmed controls: eight slots, the chosen one lit, and previous / next / page. */
+    private fun drawWeaponWheel(cv: Canvas) {
+        val w = wheelCtl ?: return
+        val cx = wheelCx(); val cy = wheelCy(); val r = wheelR()
+        fill.shader = null; fill.color = Color.argb(185, 6, 8, 12)
+        cv.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
+        controls.firstOrNull { it.kind == Kind.MOVE }?.let { drawMove(cv, it) }
+        drawButton(cv, w, lit = true)
+        val chosen = wheelX != 0f || wheelY != 0f
+        val ang = Math.toDegrees(kotlin.math.atan2(-wheelY, wheelX).toDouble()).toFloat()
+        val rm = r * 0.74f
+        arcRect.set(cx - rm, cy - rm, cx + rm, cy + rm)
+        stroke.strokeCap = Paint.Cap.BUTT; stroke.strokeWidth = r * 0.5f
+        stroke.color = Color.argb(225, 30, 35, 44)
+        for (k in 0 until 8) cv.drawArc(arcRect, k * 45f - 21.5f, 43f, false, stroke)
+        // The lit part follows the finger instead of a fixed slot: games have different numbers of slots.
+        if (chosen) { stroke.color = Ui.ACCENT; cv.drawArc(arcRect, ang - 21.5f, 43f, false, stroke) }
+        stroke.strokeCap = Paint.Cap.ROUND
+        fill.color = Color.rgb(16, 19, 25); cv.drawCircle(cx, cy, r * 0.42f, fill)
+        label(cv, w.label, cx, cy - 2 * dp, r * 0.76f, 13f)
+        label(cv, if (wheelPid == -1) "tap a slot" else "slide to a slot", cx, cy + 14 * dp, r * 0.76f, 10f, Ui.TEXT_DIM, false)
+        for ((name, rect, bit) in wheelKeys()) {
+            val on = wheelFingers.containsValue(name)
+            fill.color = if (on) Ui.ACCENT_DARK else Color.argb(235, 24, 28, 36)
+            cv.drawCircle(rect.centerX(), rect.centerY(), rect.width() / 2, fill)
+            stroke.color = if (on) Ui.ACCENT else Color.argb(90, 255, 255, 255); stroke.strokeWidth = 1.5f * dp
+            cv.drawCircle(rect.centerX(), rect.centerY(), rect.width() / 2, stroke)
+            label(cv, name, rect.centerX(), rect.centerY(), rect.width() - 10 * dp, 12f)
+            badge(cv, bit, rect.centerX(), rect.centerY() + 15 * dp, 14 * dp)
+        }
+    }
+
+    private fun drawButton(cv: Canvas, c: Ctl, lit: Boolean = false) {
         val r = c.rect
-        if (c.pressed) {
+        if (c.pressed || lit) {
             fill.shader = c.fill
             cv.drawRoundRect(r, rad, rad, fill)
             fill.shader = null
             drawGlow(cv, r, Ui.ACCENT, 1f)
         } else panel(cv, c)
-        label(cv, c.label, r.centerX(), r.centerY() + 5 * dp, r.width() - 12 * dp, 15f)
+        if (settings.keyHints == 2) { label(cv, c.label, r.centerX(), r.centerY() + 5 * dp, r.width() - 12 * dp, 15f); return }
+        val s = min(16 * dp, r.height() * 0.34f)
+        label(cv, c.label, r.centerX(), r.centerY() - 1 * dp, r.width() - 10 * dp, 15f)
+        badge(cv, c.bit, r.centerX(), r.centerY() + s * 0.5f + 5 * dp, s)
     }
 
     /** Round shooter button: dark glass, lit ring and fill while pressed / on. */
@@ -819,8 +1060,13 @@ class ControlView(
             val s = rad0 * 0.22f; val y0 = cy - rad0 * 0.22f
             cv.drawCircle(cx, y0, s, stroke)
             cv.drawLine(cx - s * 1.7f, y0, cx - s * 0.6f, y0, stroke); cv.drawLine(cx + s * 0.6f, y0, cx + s * 1.7f, y0, stroke)
-            label(cv, c.label, cx, cy + rad0 * 0.42f, rad0 * 1.6f, if (rad0 > 45 * dp) 15f else 12f)
-        } else label(cv, c.label, cx, cy + 4.5f * dp, rad0 * 1.7f, 12f)
+            label(cv, c.label, cx, cy + rad0 * 0.36f, rad0 * 1.6f, if (rad0 > 45 * dp) 15f else 12f)
+            badge(cv, Protocol.RT, cx, cy + rad0 * 0.64f, min(15 * dp, rad0 * 0.36f))
+        } else {
+            val hints = settings.keyHints != 2
+            label(cv, c.label, cx, cy + (if (hints) 0f else 4.5f * dp), rad0 * 1.7f, 12f)
+            badge(cv, if (c.kind == Kind.ADS) Protocol.LT else c.bit, cx, cy + rad0 * 0.45f, min(15 * dp, rad0 * 0.46f))
+        }
     }
 
     /** Faint crosshair in the aim area. */
@@ -854,7 +1100,7 @@ class ControlView(
 
     private fun drawAimPad(cv: Canvas, c: Ctl) {
         if (c.pressed) return
-        label(cv, "SWIPE HERE TO AIM", center.centerX(), c.rect.top + 18 * dp, c.rect.width() * 0.6f, 11f, Ui.TEXT_DIM, false)
+        label(cv, if (settings.lookStick) "HOLD AND DRAG TO LOOK" else "SWIPE HERE TO LOOK", center.centerX(), c.rect.top + 18 * dp, c.rect.width() * 0.6f, 11f, Ui.TEXT_DIM, false)
     }
 
     private fun drawUtility(cv: Canvas, c: Ctl) {
@@ -1036,6 +1282,7 @@ class ControlView(
         label(cv, c.label, x, r.top + 28 * dp, r.width() - 16 * dp, 15f)
         setText(22f, Color.WHITE, true)
         cv.drawText("${(c.value * 100).toInt()}%", x, r.top + 60 * dp, text)
+        badge(cv, Protocol.RT, r.right - 22 * dp, r.top + 22 * dp, 15 * dp)
         label(cv, "IDLE", x, r.bottom - 14 * dp, r.width(), 11f, Ui.TEXT_DIM, false)
     }
 
@@ -1066,6 +1313,8 @@ class ControlView(
     }
 
     companion object {
+        private val BADGE_BITS = (0..17).map { 1 shl it }
+
         /** Finger contact size in pixels; falls back to the normalized size on devices without touchMajor. */
         fun touchSize(e: MotionEvent, i: Int): Float {
             val major = e.getTouchMajor(i)

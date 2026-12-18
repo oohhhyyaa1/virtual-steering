@@ -19,6 +19,7 @@ object V2 {
     const val SHOT_INFO = 0x09
     const val SHOT_DATA = 0x0A
     const val SHOT_NEED = 0x0B
+    const val KEYS = 0x0C
 
     const val CAP_FEEDBACK2 = 1 shl 0
     const val CAP_TELEMETRY = 1 shl 1
@@ -26,8 +27,9 @@ object V2 {
     const val CAP_HEARTBEAT = 1 shl 4
     const val CAP_SCREENSHOT = 1 shl 5
     const val CAP_SHOOTER = 1 shl 6
-    const val PHONE_CAPS = CAP_FEEDBACK2 or CAP_TELEMETRY or CAP_PROFILE or CAP_HEARTBEAT or CAP_SCREENSHOT or CAP_SHOOTER
-    const val APP_VERSION = "1.3.3"
+    const val CAP_KEYS = 1 shl 7
+    const val PHONE_CAPS = CAP_FEEDBACK2 or CAP_TELEMETRY or CAP_PROFILE or CAP_HEARTBEAT or CAP_SCREENSHOT or CAP_SHOOTER or CAP_KEYS
+    const val APP_VERSION = "1.3.4"
     const val MAX_PAYLOAD = 1024
 
     fun crc16(d: ByteArray, off: Int, len: Int): Int {
@@ -114,6 +116,9 @@ class V2Session(private val state: ControlState, private val ping: () -> Float =
     @Volatile var negotiated = false; private set
     /** The PC maps shooter aim up/down (right stick Y). Older PCs still get move, fire, buttons and aim left/right. */
     fun shooterAim() = negotiated && caps and V2.CAP_SHOOTER != 0
+    /** Keyboard mode on the PC: the key each action presses ([0] car and shooter, [1] plane), else null. */
+    @Volatile private var keyNames: List<Array<String>>? = null
+    fun keysFor(mode: Int): Array<String>? = keyNames?.getOrNull(if (mode == Protocol.MODE_PLANE) 1 else 0)
     @Volatile var pcVersion = ""; private set
     @Volatile var caps = 0; private set
     @Volatile var profileName = "General"; private set
@@ -222,6 +227,11 @@ class V2Session(private val state: ControlState, private val ping: () -> Float =
             V2.PROFILE -> {
                 val id = r.str(); val name = r.str(); val mode = r.u8()
                 if (r.ok && id.isNotEmpty()) pending = Triple(id, name, mode)
+            }
+            V2.KEYS -> {   // output mode, actions per map, then the key names of both maps
+                val output = r.u8(); val n = r.u8()
+                val maps = List(2) { Array(n) { r.str() } }
+                if (r.ok) keyNames = if (output == 1) maps else null
             }
             V2.HEARTBEAT -> pcHeartbeatAt = System.nanoTime()
             V2.SHOT_INFO -> {

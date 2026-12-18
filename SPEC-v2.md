@@ -43,13 +43,14 @@ Nothing here changes the code yet. v1 (see `PROTOCOL.md`) stays valid and unchan
 | 0x09 | SHOT_INFO | PC → phone | once | §2.7 |
 | 0x0A | SHOT_DATA | PC → phone | 4 per INPUT | §2.7 |
 | 0x0B | SHOT_NEED | phone → PC | as needed | §2.7 |
+| 0x0C | KEYS | PC → phone | on change, repeated every 3 s | §2.8 |
 
 ### 2.1 HELLO
 | Type | Field |
 |---|---|
 | u8 | protoVersion = 2 |
 | u8 | role: 0 phone, 1 PC |
-| u32 | capabilities bitmask: bit0 FEEDBACK2, bit1 TELEMETRY, bit2 PROFILE, bit3 SETTINGS, bit4 HEARTBEAT, bit5 SCREENSHOT, bit6 SHOOTER |
+| u32 | capabilities bitmask: bit0 FEEDBACK2, bit1 TELEMETRY, bit2 PROFILE, bit3 SETTINGS, bit4 HEARTBEAT, bit5 SCREENSHOT, bit6 SHOOTER, bit7 KEYS |
 | str | appVersion, e.g. `"2.0.0"` |
 | str | deviceName |
 
@@ -109,6 +110,9 @@ The phone never applies a profile mid-steer: it waits until throttle and brake a
 
 ### 2.7 Screenshots (capability bit5)
 The phone sends SHOT_REQUEST `u8 id`. The PC captures the primary monitor (scaled to at most 1920 px wide), saves a JPEG in `Pictures\Virtual Steering`, and answers SHOT_INFO `u8 id, u8 ok, u32 size, u16 chunks, str fileName`, then SHOT_DATA `u8 id, u16 index, bytes` (1000-byte chunks, 4 per received INPUT packet so input and feedback keep flowing). When no chunk arrived for 0.4 s the phone sends SHOT_NEED `u8 id, u16 count, u16 index × count` with the missing chunks (UDP may drop some); `count = 0` means complete. The phone saves the same file name in `Pictures/Virtual Steering`. Either side gives up after about 20 s. Peers without bit5 never send or receive these messages.
+
+### 2.8 KEYS (capability bit7)
+Lets the phone label its controls with what the PC really sends. `u8 outputMode` (0 controller, 1 keyboard, 2 both), `u8 count`, then `str` × count for the car / shooter key map and `str` × count for the plane map, in the order of `KeyAction` in `pc/src/Keyboard.h` (empty = no key). The phone shows key names only for outputMode 1, Xbox buttons otherwise.
 
 ## 3. Threading rules (PC)
 - Network threads decode and hand INPUT to `InputState` exactly as today.

@@ -1,4 +1,5 @@
 #include "net/Session.h"
+#include "Version.h"
 
 #include <algorithm>
 
@@ -65,13 +66,26 @@ Hub::Shot Hub::shot() {
     return shot_;
 }
 
+void Hub::setKeys(std::vector<uint8_t> payload) {
+    std::lock_guard lock(mu_);
+    if (payload == keys_) return;
+    keys_ = std::move(payload);
+    ++keysGen_;
+}
+std::vector<uint8_t> Hub::keys(uint32_t& generation) {
+    std::lock_guard lock(mu_);
+    generation = keysGen_;
+    return keys_;
+}
+
 // ---------- Session ----------
 void Session::reset() {
     if (v2_) hub_.onLinkClosed(src_);
     v2_ = helloPending_ = false;
     caps_ = 0;
     ackedGen_ = 0;
-    nextFeedback_ = nextHeartbeat_ = nextProfile_ = {};
+    nextFeedback_ = nextHeartbeat_ = nextProfile_ = nextKeys_ = {};
+    sentKeysGen_ = 0;
 }
 
 void Session::onMessage(const v2::Message& m) {
@@ -87,7 +101,7 @@ void Session::onMessage(const v2::Message& m) {
         caps_ = caps & v2::kPcCaps;
         helloPending_ = true;
         ackedGen_ = 0;               // (re)send the active profile
-        nextProfile_ = {};
+        nextProfile_ = nextKeys_ = {};
         hub_.onHello(src_, app, dev, caps_);
         break;
     }
@@ -144,7 +158,7 @@ void Session::outgoing(std::vector<std::vector<uint8_t>>& out) {
     if (helloPending_) {
         helloPending_ = false;
         v2::Writer w;
-        w.u8(v2::kProtoVersion).u8(1).u32(v2::kPcCaps).str("1.3.3").str("PC");
+        w.u8(v2::kProtoVersion).u8(1).u32(v2::kPcCaps).str(VS_VERSION).str("PC");
         out.push_back(v2::frame(v2::Hello, seq_++, w.bytes()));
     }
 
@@ -205,6 +219,17 @@ void Session::outgoing(std::vector<std::vector<uint8_t>>& out) {
             v2::Writer w;
             w.str(a.id).str(a.name).u8(a.mode).u8(a.reason);
             out.push_back(v2::frame(v2::Profile, seq_++, w.bytes(), 1));
+        }
+    }
+
+    // Key names: right after a change, and again every 3 s because Wi-Fi may drop one.
+    if (caps_ & v2::CapKeys) {
+        uint32_t gen;
+        std::vector<uint8_t> k = hub_.keys(gen);
+        if (!k.empty() && k.size() <= v2::kMaxPayload && (gen != sentKeysGen_ || now >= nextKeys_)) {
+            sentKeysGen_ = gen;
+            nextKeys_ = now + std::chrono::seconds(3);
+            out.push_back(v2::frame(v2::Keys, seq_++, k));
         }
     }
 

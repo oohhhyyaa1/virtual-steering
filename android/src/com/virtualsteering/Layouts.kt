@@ -3,8 +3,10 @@ package com.virtualsteering
 /**
  * An on-screen button: what it sends, its default name, and whether it shows up before the user customizes.
  * [slot]: where shooter mode puts it: 0 top row, 1 round button next to FIRE, 2 next to the move stick.
+ * [wheel]: holding it opens a radial menu in the game, so the phone shows a wheel to pick from.
  */
-data class ButtonDef(val id: String, val label: String, val bit: Int, val shownByDefault: Boolean = true, val slot: Int = 0)
+data class ButtonDef(val id: String, val label: String, val bit: Int, val shownByDefault: Boolean = true, val slot: Int = 0,
+                     val wheel: Boolean = false)
 
 object Layouts {
     val car = listOf(
@@ -45,6 +47,8 @@ object Layouts {
         ButtonDef("reload", "RELOAD", Protocol.X, slot = 1),
         ButtonDef("run", "RUN", Protocol.L_THUMB, slot = 2),
         ButtonDef("switch", "SWITCH GUN", Protocol.Y),
+        ButtonDef("wheel", "WEAPONS", Protocol.LB, shownByDefault = false, wheel = true),
+        ButtonDef("wheel2", "WHEEL 2", Protocol.D_DOWN, shownByDefault = false, wheel = true),
         ButtonDef("grenade", "GRENADE", Protocol.RB),
         ButtonDef("ability", "ABILITY", Protocol.LB),
         ButtonDef("melee", "MELEE", Protocol.R_THUMB),
@@ -53,6 +57,9 @@ object Layouts {
         ButtonDef("heal", "HEAL", Protocol.D_LEFT, shownByDefault = false),
         ButtonDef("item", "ITEM", Protocol.D_RIGHT, shownByDefault = false),
         ButtonDef("emote", "EMOTE", Protocol.D_DOWN, shownByDefault = false),
+        ButtonDef("special", "SPECIAL", Protocol.L_THUMB or Protocol.R_THUMB, shownByDefault = false),
+        ButtonDef("extra1", "EXTRA 1", Protocol.Y, shownByDefault = false),
+        ButtonDef("extra2", "EXTRA 2", Protocol.B, shownByDefault = false),
         ButtonDef("map", "MAP", Protocol.BACK),
         ButtonDef("pause", "PAUSE", Protocol.START),
     )

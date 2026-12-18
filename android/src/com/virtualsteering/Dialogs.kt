@@ -119,6 +119,7 @@ object Dialogs {
         slider("${if (plane) gasName else "Brake"} response (100 = linear)", 50, 250, (s.brakeCurve * 100).roundToInt(), "") { s.brakeCurve = it / 100f }
         if (!plane) slider("Speed-sensitive steering (less steering at speed; needs game telemetry)", 0, 60,
             (s.speedSteer * 100).roundToInt(), "%") { s.speedSteer = it / 100f }
+        keyHintPicker(a, col, s)
         col.addView(CheckBox(a).apply {
             text = "Cockpit mode: dim the utility buttons and hide the status line while driving"
             isChecked = s.cockpitMode
@@ -209,17 +210,22 @@ object Dialogs {
         val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 24, 48, 24) }
         fun slider(label: String, min: Int, max: Int, value: Int, unit: String, set: (Int) -> Unit) = addSlider(a, col, label, min, max, value, unit, set)
         var dialog: AlertDialog? = null
-        col.addView(Button(a).apply { text = "Presets: Call of Duty, Apex, Fortnite and more"; setOnClickListener { dialog?.dismiss(); onOpenPresets?.invoke() } })
+        col.addView(Button(a).apply { text = "Presets: GTA 5, Red Dead 2, Call of Duty and more"; setOnClickListener { dialog?.dismiss(); onOpenPresets?.invoke() } })
         col.addView(Button(a).apply { text = "Customize layout (buttons, names, positions)"; setOnClickListener { customizeLayout(a, s, onClose) } })
         col.addView(TextView(a).apply { text = "AIM"; textSize = 13f; alpha = 0.7f; letterSpacing = 0.15f; setPadding(0, 24, 0, 4) })
         col.addView(TextView(a).apply { text = "Swipe the right side of the screen (or drag the FIRE button) to look around. Faster swipe = faster turn."; textSize = 13f; alpha = 0.7f })
-        slider("Aim speed", 30, 300, (s.aimSens * 100).roundToInt(), "%") { s.aimSens = it / 100f }
+        slider("Aim speed (how far the camera turns for a swipe)", 30, 400, (s.aimSens * 100).roundToInt(), "%") { s.aimSens = it / 100f }
+        slider("Aim speed while AIM is on, compared to the above", 30, 200, (s.adsSens * 100).roundToInt(), "%") { s.adsSens = it / 100f }
+        col.addView(CheckBox(a).apply { text = "Look like a stick: hold your finger to one side to keep turning (off = swipe)"; isChecked = s.lookStick; setOnCheckedChangeListener { _, c -> s.lookStick = c } })
+        col.addView(TextView(a).apply { text = "The game decides how fast a full stick turns. If it is still slow, raise the controller look sensitivity in the game too."; textSize = 12f; alpha = 0.7f })
         slider("Aim boost (raise if slow swipes don't move the camera, lower if it feels jumpy)", 0, 30, (s.aimBoost * 100).roundToInt(), "%") { s.aimBoost = it / 100f }
         slider("Aim acceleration (fast swipes turn extra fast)", 0, 100, (s.expo * 100).roundToInt(), "%") { s.expo = it / 100f }
         col.addView(CheckBox(a).apply { text = "Invert look up/down"; isChecked = s.invertPitch; setOnCheckedChangeListener { _, c -> s.invertPitch = c } })
         col.addView(TextView(a).apply { text = "BUTTONS"; textSize = 13f; alpha = 0.7f; letterSpacing = 0.15f; setPadding(0, 24, 0, 4) })
         col.addView(CheckBox(a).apply { text = "AIM button: tap to aim, tap again to stop (off = hold)"; isChecked = s.adsToggle; setOnCheckedChangeListener { _, c -> s.adsToggle = c } })
         col.addView(CheckBox(a).apply { text = "Second FIRE button on the left"; isChecked = s.leftFire; setOnCheckedChangeListener { _, c -> s.leftFire = c } })
+        col.addView(CheckBox(a).apply { text = "Weapon wheel: tap to keep it open, tap again to close (off = hold)"; isChecked = s.wheelLatch; setOnCheckedChangeListener { _, c -> s.wheelLatch = c } })
+        keyHintPicker(a, col, s)
         slider("Move stick dead zone", 0, 20, (s.deadzone * 100).roundToInt(), "%") { s.deadzone = it / 100f }
         col.addView(CheckBox(a).apply { text = "Rumble: vibrate when the game shakes the controller"; isChecked = s.rumbleOn; setOnCheckedChangeListener { _, c -> s.rumbleOn = c } })
         slider("Rumble strength", 20, 150, (s.rumbleStrength * 100).roundToInt(), "%") { s.rumbleStrength = it / 100f }
@@ -318,14 +324,34 @@ object Dialogs {
     }
 
     val ALL_BITS = listOf(Protocol.A, Protocol.B, Protocol.X, Protocol.Y, Protocol.LB, Protocol.RB, Protocol.BACK, Protocol.START,
-        Protocol.D_UP, Protocol.D_DOWN, Protocol.D_LEFT, Protocol.D_RIGHT, Protocol.L_THUMB, Protocol.R_THUMB)
+        Protocol.D_UP, Protocol.D_DOWN, Protocol.D_LEFT, Protocol.D_RIGHT, Protocol.L_THUMB, Protocol.R_THUMB,
+        Protocol.LT, Protocol.RT, Protocol.LB or Protocol.RB, Protocol.L_THUMB or Protocol.R_THUMB)
+
+    private fun both(bits: Int): String = (0..17).map { 1 shl it }.filter { bits and it != 0 }
+        .let { l -> if (l.size < 2) "" else l.joinToString(" + ") { xboxName(it).removeSuffix(" click") } }
+
+    /** Which sign the controls show for what they send. */
+    private fun keyHintPicker(a: Activity, col: LinearLayout, s: Settings) {
+        col.addView(TextView(a).apply { text = "Key signs on the buttons"; textSize = 15f; setPadding(0, 16, 0, 0) })
+        col.addView(android.widget.RadioGroup(a).apply {
+            orientation = LinearLayout.HORIZONTAL
+            listOf("Automatic", "Always Xbox", "Off").forEachIndexed { i, n ->
+                addView(android.widget.RadioButton(a).apply { text = n; id = 400 + i; isChecked = s.keyHints == i })
+            }
+            setOnCheckedChangeListener { _, id -> s.keyHints = id - 400 }
+        })
+        col.addView(TextView(a).apply { text = "Automatic shows Xbox buttons, or keyboard keys while the PC app is set to keyboard output."; textSize = 12f; alpha = 0.7f })
+    }
 
     /** Dropdown of Xbox buttons; calls [onPick] with the chosen bit. */
-    fun bitSpinner(a: Activity, current: Int, onPick: (Int) -> Unit) = android.widget.Spinner(a).apply {
-        adapter = android.widget.ArrayAdapter(a, android.R.layout.simple_spinner_dropdown_item, ALL_BITS.map { xboxName(it) })
-        setSelection(ALL_BITS.indexOf(current).coerceAtLeast(0))
+    fun bitSpinner(a: Activity, current: Int, withNone: Boolean = false, onPick: (Int) -> Unit) = android.widget.Spinner(a).apply {
+        // An unusual combination stays in the list as it is, instead of silently turning into A.
+        val bits = (if (withNone) listOf(0) else listOf()) + ALL_BITS + (if (current != 0 && current !in ALL_BITS) listOf(current) else listOf())
+        var now = current
+        adapter = android.widget.ArrayAdapter(a, android.R.layout.simple_spinner_dropdown_item, bits.map { xboxName(it) })
+        setSelection(bits.indexOf(current).coerceAtLeast(0))
         onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, pos: Int, id: Long) { if (ALL_BITS[pos] != current) onPick(ALL_BITS[pos]) }
+            override fun onItemSelected(p: android.widget.AdapterView<*>?, v: View?, pos: Int, id: Long) { if (bits[pos] != now) { now = bits[pos]; onPick(now) } }
             override fun onNothingSelected(p: android.widget.AdapterView<*>?) {}
         }
     }
@@ -336,7 +362,8 @@ object Dialogs {
         Protocol.LB -> "LB"; Protocol.RB -> "RB"; Protocol.BACK -> "Back"; Protocol.START -> "Start"
         Protocol.D_UP -> "D-pad ↑"; Protocol.D_DOWN -> "D-pad ↓"; Protocol.D_LEFT -> "D-pad ←"; Protocol.D_RIGHT -> "D-pad →"
         Protocol.L_THUMB -> "L-stick click"; Protocol.R_THUMB -> "R-stick click"
-        else -> ""
+        Protocol.LT -> "LT"; Protocol.RT -> "RT"; 0 -> "None"
+        else -> both(bit)
     }
 
     /** Two presses: a light one and a firm one. Records the finger's contact size for each. */

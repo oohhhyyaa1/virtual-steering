@@ -30,6 +30,10 @@ object Protocol {
     const val D_RIGHT = 1 shl 11
     const val L_THUMB = 1 shl 12
     const val R_THUMB = 1 shl 13
+    // Phone-side only: a button that pulls a trigger. Sent as throttle / brake, never as a button bit.
+    const val LT = 1 shl 16
+    const val RT = 1 shl 17
+    const val WIRE_BITS = 0xFFFF
 }
 
 /** Everything the phone sends, in normalized units. */

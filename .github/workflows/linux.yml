@@ -13,9 +13,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build
         run: |
-          sudo apt-get update -q && sudo apt-get install -y -q libsystemd-dev pkg-config
+          sudo apt-get update -q && sudo apt-get install -y -q libsystemd-dev pkg-config libglfw3-dev libgl-dev xvfb
           cmake -S pc -B build -DCMAKE_BUILD_TYPE=Release | tee cmake.log
           grep -q "Bluetooth: on" cmake.log
+          grep -q "Studio window: on" cmake.log
           cmake --build build -j
       - name: Protocol tests
         run: ./build/protocol_test
@@ -28,7 +29,15 @@ jobs:
           sudo pkill -INT virtual-steering || true
           sleep 1
           cat app.log
+      - name: Studio window opens and draws
+        run: |
+          for p in 0 6; do
+            LIBGL_ALWAYS_SOFTWARE=1 timeout 60 xvfb-run -a -s "-screen 0 1366x768x24" ./build/virtual-steering-studio --capture studio-$p.ppm --page $p
+            test "$(tail -c +20 studio-$p.ppm | od -An -v -tx1 -w3 | sort -u | wc -l)" -gt 100   # a real picture, not one flat color
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: virtual-steering-linux-x64
-          path: build/virtual-steering
+          path: |
+            build/virtual-steering
+            build/virtual-steering-studio

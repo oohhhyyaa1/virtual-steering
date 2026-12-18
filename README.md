@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/logo.png" width="120" alt="Virtual Steering logo"></p>
 
-<h1 align="center">Virtual Steering 1.3.3</h1>
+<h1 align="center">Virtual Steering 1.3.4</h1>
 
 <p align="center"><i>Your phone. Your wheel. Your simulator.</i></p>
 
@@ -17,6 +17,14 @@ The PC sees a normal <b>Xbox 360 controller</b> (or keyboard keys), so it works 
 Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.exe (C++) ──► virtual Xbox 360 pad / keyboard ──► game
                    ◄── force feedback · game telemetry · profile ──
 ```
+
+## New in 1.3.4
+- **Weapon wheel** (GTA 5, Red Dead Redemption 2, Watch Dogs): hold WEAPONS and a wheel opens on the phone. Slide to a slot, or tap it with the other hand, and use PREV / NEXT (and PAGE in RDR2) to change the weapon inside it.
+- **RDR2 horse setup**: one tap on HORSE / ON FOOT switches between riding (spur, brake, calm, jump, dismount) and walking. Switching no longer resets what you changed in either setup.
+- **Faster camera**: the same swipe turns the camera more than twice as far, quick flicks are no longer cut short, and Aim speed now goes up to 400%. New options: look like a stick, separate speed while aiming.
+- **More buttons** in the GTA 5 and RDR2 presets: special ability, character wheel, phone, radio, whistle, satchel, journal, eagle eye.
+- **Key signs**: every control shows the Xbox button it sends (A, RB, D-pad...), or the keyboard key while the PC app is set to keyboard output. Can be turned off.
+- **Studio on Linux**: the same window as on Windows, with game profiles, automatic game detection and keyboard output.
 
 ## New in 1.3.3
 - **Bluetooth on Linux**: the Linux app now accepts the phone over Bluetooth too (through BlueZ). Tested on Ubuntu 26.04 driving Slow Roads.
@@ -108,22 +116,24 @@ Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.ex
 If a game's default layout doesn't match, remap it in the game's controls menu.
 
 ## Linux (PC side)
-The Linux version is a terminal app with a live status panel. It creates a virtual **Xbox 360 controller through uinput**, so no driver is needed, and Steam, Proton and SDL games see a normal pad. Game rumble goes back to the phone. Phones connect over **Wi-Fi** (*Find my PC*), **USB** (needs `adb`, from the `android-tools` / `adb` package) or **Bluetooth** (pair the phone in the PC's Bluetooth settings first; building with Bluetooth needs `libsystemd-dev` and `pkg-config`). Keyboard output, the Studio window and game profiles are Windows-only for now. Telemetry works for BeamNG.drive / Live for Speed (`--telemetry outgauge`) and Forza (`--telemetry forza`).
+Two programs: **virtual-steering-studio** is the same window as on Windows, **virtual-steering** is a terminal app with a live status panel for PCs without a desktop. Run one at a time. Both create a virtual **Xbox 360 controller through uinput**, so no driver is needed, and Steam, Proton and SDL games see a normal pad. Game rumble goes back to the phone. Phones connect over **Wi-Fi** (*Find my PC*), **USB** (needs `adb`, from the `android-tools` / `adb` package) or **Bluetooth** (pair the phone in the PC's Bluetooth settings first; building with Bluetooth needs `libsystemd-dev` and `pkg-config`). The Studio adds game profiles, automatic game detection (native and Proton games) and keyboard output. Telemetry works for BeamNG.drive / Live for Speed and Forza (terminal app: `--telemetry outgauge` or `forza`); Assetto Corsa and ETS2 / ATS telemetry is Windows-only.
 
 ```bash
-sudo apt install cmake g++ libsystemd-dev pkg-config   # or your distro's equivalent
+sudo apt install cmake g++ git libsystemd-dev pkg-config libglfw3-dev libgl-dev   # or your distro's equivalent
 cmake -S pc -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
 # once: let your user create the virtual controller without sudo
 sudo cp pc/linux/99-virtual-steering.rules /etc/udev/rules.d/
 echo uinput | sudo tee /etc/modules-load.d/uinput.conf
 sudo modprobe uinput && sudo udevadm control --reload && sudo udevadm trigger
-./build/virtual-steering              # --help for options
+./build/virtual-steering-studio       # the window
+./build/virtual-steering              # or the terminal app, --help for options
 ```
+<p align="center"><img src="assets/screenshots/linux-studio.png" width="80%" alt="Virtual Steering Studio on Ubuntu"></p>
 <p align="center">
   <img src="assets/screenshots/linux-panel.png" width="44%" alt="Linux app live panel">
   <img src="assets/screenshots/linux-slowroads.png" width="54%" alt="Slow Roads on Ubuntu through the virtual controller">
 </p>
-<p align="center"><sub>Ubuntu 26.04 (XFCE): the Linux app's live panel, and Slow Roads in Firefox driven through its virtual controller. The phone drove it in testing; these captures used scripted test input.</sub></p>
+<p align="center"><sub>Ubuntu 26.04 (XFCE): the Studio, the terminal app's live panel, and Slow Roads in Firefox driven through its virtual controller. The phone drove it in testing; these captures used scripted test input.</sub></p>
 
 If a firewall is on, allow UDP 28777–28778 for Wi-Fi. SHOT uses `grim` (Wayland), `spectacle`, `scrot`, ImageMagick or `xfce4-screenshooter`, whichever is installed. Every push is built and tested on Ubuntu by GitHub Actions (`.github/workflows/linux.yml`), including a check that a game sees the controller and that rumble reaches the phone.
 

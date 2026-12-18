@@ -30,6 +30,9 @@ data class Preset(
     val builtIn: Boolean = false,
     val aimSens: Float = 1f,      // shooter only
     val aimBoost: Float = 0.12f,  // shooter only
+    val wheelPrev: Int = Protocol.D_LEFT,    // shooter only: inside the weapon wheel
+    val wheelNext: Int = Protocol.D_RIGHT,
+    val wheelPage: Int = 0,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("schemaVersion", 1); put("id", id); put("name", name); put("subtitle", subtitle); put("mode", mode)
@@ -38,6 +41,7 @@ data class Preset(
         put("smoothing", smoothing.toDouble()); put("driftComp", driftComp); put("invertPitch", invertPitch)
         put("rumbleStrength", rumbleStrength.toDouble()); put("tips", tips)
         put("aimSens", aimSens.toDouble()); put("aimBoost", aimBoost.toDouble())
+        put("wheelPrev", wheelPrev); put("wheelNext", wheelNext); put("wheelPage", wheelPage)
         put("buttons", JSONArray().apply {
             for (b in buttons) put(JSONObject().put("id", b.id).put("shown", b.shown).put("label", b.label).put("bit", b.bit))
         })
@@ -69,7 +73,8 @@ data class Preset(
                 o.optDouble("expo", 0.2).toFloat().coerceIn(0f, 1f), o.optInt("curveType", 0).coerceIn(0, 2),
                 o.optDouble("smoothing", 0.35).toFloat().coerceIn(0f, 1f), o.optBoolean("driftComp", true), o.optBoolean("invertPitch", false),
                 o.optDouble("rumbleStrength", 1.0).toFloat().coerceIn(0.2f, 1.5f), bs, o.optString("tips", ""), builtIn,
-                o.optDouble("aimSens", 1.0).toFloat().coerceIn(0.3f, 3f), o.optDouble("aimBoost", 0.12).toFloat().coerceIn(0f, 0.3f))
+                o.optDouble("aimSens", 1.0).toFloat().coerceIn(0.3f, 4f), o.optDouble("aimBoost", 0.12).toFloat().coerceIn(0f, 0.3f),
+                o.optInt("wheelPrev", Protocol.D_LEFT), o.optInt("wheelNext", Protocol.D_RIGHT), o.optInt("wheelPage", 0))
         }
     }
 }
@@ -96,6 +101,7 @@ object Presets {
     private val pause = b("pause", "PAUSE", Protocol.START)
     private const val CONTROLLER_TIP = "On the PC, the game must accept a controller (it sees an Xbox controller). " +
         "Swipe the right side or drag FIRE to aim; push the move stick far up to keep running. " +
+        "Camera still too slow? Raise Aim speed here, and the controller look sensitivity in the game. " +
         "If the camera won't turn on slow swipes, raise Aim boost; if it drifts, lower it."
 
     // Buttons every car preset hides unless it uses them.
@@ -138,6 +144,7 @@ object Presets {
         Preset("gta5", "GTA 5", "Arcade · quick steering", C, 70f, 220f, 30f, 0.04f, 0.15f, 0, 0.25f, true, false, 1.0f,
             car(b("handbrake", "HANDBRAKE", Protocol.RB), b("horn", "HORN", Protocol.L_THUMB), b("look_back", "LOOK BACK", Protocol.R_THUMB),
                 b("nitro", "EXIT CAR", Protocol.Y), b("camera", "CAMERA", Protocol.BACK), b("lights", "LIGHTS", Protocol.D_RIGHT),
+                b("pit_limiter", "RADIO", Protocol.D_LEFT), b("gear_down", "SHOOT", Protocol.LB), b("reset", "NEXT GUN", Protocol.X),
                 b("pause", "PAUSE", Protocol.START)),
             "Cars turn very sharply in GTA, so this preset reaches full lock with less tilt and keeps a small dead zone.\n" +
             "Button names follow the usual GTA V controller layout; check them in Settings > Controls if your version differs."),
@@ -214,33 +221,96 @@ object Presets {
         shooterPreset("gta5_foot", "GTA 5", "Third-person shooting · sprint · cover", 1.0f,
             gun(b("jump", "JUMP", Protocol.X), b("crouch", "STEALTH", Protocol.L_THUMB), b("reload", "RELOAD", Protocol.B),
                 b("run", "SPRINT", Protocol.A), b("switch", "ENTER", Protocol.Y), b("grenade", "COVER", Protocol.RB),
-                b("ability", "WEAPONS", Protocol.LB), b("ping", "PHONE", Protocol.D_UP), b("melee", "LOOK BACK", Protocol.R_THUMB, false),
-                b("map", "CAMERA", Protocol.BACK), pause),
-            "GTA V's controller layout on foot: A sprint, X jump, B reload, RB cover, LB weapon wheel (hold), Y enter vehicle. $CONTROLLER_TIP"),
-        shooterPreset("rdr2", "Red Dead Redemption 2", "Third-person · Dead Eye · cover", 0.9f,
+                b("wheel", "WEAPONS", Protocol.LB), b("wheel2", "CHARACTER", Protocol.D_DOWN), b("ping", "PHONE", Protocol.D_UP),
+                b("item", "TALK", Protocol.D_RIGHT), b("special", "SPECIAL", Protocol.L_THUMB or Protocol.R_THUMB),
+                b("melee", "LOOK BACK", Protocol.R_THUMB), b("map", "CAMERA", Protocol.BACK), pause),
+            "GTA V's controller layout on foot: A sprint, X jump, B reload, RB cover, Y enter vehicle.\n" +
+            "Hold WEAPONS and a wheel appears: slide that finger, or tap the wheel with the other hand, to pick a slot. " +
+            "PREV / NEXT change the gun inside the slot. Let go to take it. CHARACTER works the same way. $CONTROLLER_TIP"),
+        shooterPreset("rdr2", "Red Dead Redemption 2", "On foot · Dead Eye · cover", 1.0f,
             gun(b("jump", "JUMP", Protocol.X), b("crouch", "CROUCH", Protocol.L_THUMB), b("reload", "RELOAD", Protocol.B),
                 b("run", "SPRINT", Protocol.A), b("switch", "INTERACT", Protocol.Y), b("grenade", "COVER", Protocol.RB),
-                b("ability", "WEAPONS", Protocol.LB), b("melee", "DEAD EYE", Protocol.R_THUMB), b("map", "MAP", Protocol.BACK), pause),
-            "RDR2's default controller layout: A sprint (tap to run faster), X jump, B reload, RB cover, LB weapon wheel (hold). " +
-            "While aiming, DEAD EYE (right stick click) slows time. Lower aim speed suits RDR2's heavy aiming. $CONTROLLER_TIP"),
+                b("wheel", "WEAPONS", Protocol.LB), b("melee", "DEAD EYE", Protocol.R_THUMB),
+                b("special", "EAGLE EYE", Protocol.L_THUMB or Protocol.R_THUMB), b("ping", "WHISTLE", Protocol.D_UP),
+                b("heal", "JOURNAL", Protocol.D_LEFT), b("item", "SATCHEL", Protocol.D_RIGHT), b("emote", "RADAR", Protocol.D_DOWN, false),
+                b("map", "CAMERA", Protocol.BACK), pause),
+            "RDR2's default controller layout: A sprint (tap to run faster), X jump, B reload / melee, RB cover.\n" +
+            "Hold WEAPONS and a wheel appears: slide that finger, or tap the wheel with the other hand, to pick a slot. " +
+            "PREV / NEXT change the weapon inside the slot, PAGE switches between weapons, items and horse. Let go to take it.\n" +
+            "While aiming, DEAD EYE slows time. SATCHEL and JOURNAL: hold. Tap HORSE at the top when you ride. $CONTROLLER_TIP")
+            .copy(wheelPrev = Protocol.LT, wheelNext = Protocol.RT, wheelPage = Protocol.RB),
+        shooterPreset("rdr2_horse", "RDR2: Horse", "Riding · wagons · shooting from the saddle", 1.0f,
+            gun(b("jump", "JUMP", Protocol.X), b("crouch", "CALM", Protocol.L_THUMB), b("reload", "BRAKE", Protocol.RB),
+                b("run", "SPUR", Protocol.A), b("switch", "DISMOUNT", Protocol.Y), b("wheel", "WEAPONS", Protocol.LB),
+                b("melee", "DEAD EYE", Protocol.R_THUMB), b("special", "EAGLE EYE", Protocol.L_THUMB or Protocol.R_THUMB),
+                b("ping", "WHISTLE", Protocol.D_UP), b("extra2", "RELOAD", Protocol.B),
+                b("heal", "JOURNAL", Protocol.D_LEFT), b("item", "SATCHEL", Protocol.D_RIGHT), b("map", "CAMERA", Protocol.BACK), pause),
+            "Riding: the move stick steers the horse. Tap SPUR to speed up, hold it to keep the pace; BRAKE slows and stops; " +
+            "CALM settles a scared horse; JUMP clears fences. AIM and FIRE shoot from the saddle.\n" +
+            "The horse page of the weapon wheel is under PAGE. Tap ON FOOT when you get off. $CONTROLLER_TIP")
+            .copy(wheelPrev = Protocol.LT, wheelNext = Protocol.RT, wheelPage = Protocol.RB),
         shooterPreset("watchdogs", "Watch Dogs", "Watch Dogs 2 · Legion · hacking", 1.0f,
             gun(jump(), crouch(label = "COVER"), reload(), run(), b("switch", "SWITCH GUN", Protocol.Y),
-                b("grenade", "HACK", Protocol.RB), b("ability", "GADGET", Protocol.LB), b("melee", "TAKEDOWN", Protocol.R_THUMB),
+                b("grenade", "HACK", Protocol.RB), b("wheel", "GADGETS", Protocol.LB), b("melee", "TAKEDOWN", Protocol.R_THUMB),
                 b("ping", "PHONE", Protocol.D_UP, false), map, pause),
             "Starting point for Watch Dogs 2 and Legion (the layouts differ between games): A jump/parkour, B cover, X reload, " +
             "RB hack. Check Options > Controls and rename buttons here if needed. $CONTROLLER_TIP"),
     ).map { it.copy(builtIn = true) }
 
-    /** Games with both driving and shooting: the controller screen offers a one-tap switch between the two. */
-    private val pairs = mapOf("gta5" to "gta5_foot", "gta5_foot" to "gta5", "watchdogs" to "watchdogs_car", "watchdogs_car" to "watchdogs")
+    /** Games with two ways of playing (car or horse, and on foot): the controller screen offers a one-tap switch between the two. */
+    private val pairs = mapOf("gta5" to "gta5_foot", "gta5_foot" to "gta5", "watchdogs" to "watchdogs_car", "watchdogs_car" to "watchdogs",
+        "rdr2" to "rdr2_horse", "rdr2_horse" to "rdr2")
 
     /** The other half of the active preset (car <-> shooter), or null if the active preset has none. */
     fun pairOf(s: Settings): Preset? {
+        val other = pairs[current(s)?.id ?: return null] ?: return null
+        return games(s).firstOrNull { it.id == other }
+    }
+    private fun current(s: Settings): Preset? {
         val active = s.activePreset.ifEmpty { return null }
-        val all = games(s)
-        val cur = all.firstOrNull { it.name == active && it.mode == s.mode } ?: return null
-        val other = pairs[cur.id] ?: return null
-        return all.firstOrNull { it.id == other }
+        return games(s).firstOrNull { it.name == active && it.mode == s.mode }
+    }
+    /** What the switch button says: where it takes you. */
+    fun swapLabel(s: Settings): String? = when (pairOf(s)?.id) {
+        null -> null
+        "rdr2_horse" -> "HORSE"
+        "gta5", "watchdogs_car" -> "DRIVE"
+        else -> "ON FOOT"
+    }
+
+    /**
+     * Switches to the other half. The half being left is remembered with every change made while playing (aim speed,
+     * buttons, positions), so switching back and forth never resets anything. Returns the preset now active.
+     */
+    fun swap(s: Settings): Preset? {
+        val cur = current(s) ?: return null
+        val next = pairOf(s) ?: return null
+        s.setPresetStore(liveKey(s, cur.id), JSONObject().put("preset", capture(s, cur.id, cur.name, cur.subtitle, cur.tips).toJson()).put("layout", s.layout).toString())
+        val sameMode = cur.mode == next.mode
+        val sens = s.aimSens; val boost = s.aimBoost
+        val live = runCatching { JSONObject(s.presetStore(liveKey(s, next.id))) }.getOrNull()
+        val p = live?.optJSONObject("preset")?.let { runCatching { Preset.fromJson(it, true) }.getOrNull() } ?: next
+        write(s, p)
+        live?.let { s.layout = it.optString("layout", "") }
+        if (sameMode) { s.aimSens = sens; s.aimBoost = boost }   // horse and on foot share the camera feel
+        return next
+    }
+    private fun liveKey(s: Settings, id: String) = "live.${s.profileId}.$id"
+    private fun forget(s: Settings, id: String) {
+        s.setPresetStore(liveKey(s, id), "")
+        pairs[id]?.let { s.setPresetStore(liveKey(s, it), "") }
+    }
+
+    private const val REV = 2
+    /**
+     * 1.3.4 reworked the GTA 5 and RDR2 presets (weapon wheel, more buttons) and made aim speed faster. Whoever is
+     * already using one gets the new version once; an edited preset is left alone.
+     */
+    fun refreshOnce(s: Settings) {
+        if (s.mode != Protocol.MODE_SHOOTER || s.presetRev >= REV) return
+        s.presetRev = REV
+        val cur = current(s) ?: return
+        if (cur.id in setOf("gta5_foot", "rdr2", "watchdogs") && !isEdited(s, cur.id)) apply(s, cur)
     }
 
     // ---------- storage ----------
@@ -298,7 +368,9 @@ object Presets {
 
     // ---------- apply / capture ----------
     /** Writes the preset into the current profile's settings (switching car/plane mode if needed). */
-    fun apply(s: Settings, p: Preset) {
+    fun apply(s: Settings, p: Preset) { forget(s, p.id); write(s, p) }
+
+    private fun write(s: Settings, p: Preset) {
         s.mode = p.mode
         s.setRangeFor(false, p.tiltRange)
         s.setRangeFor(true, p.touchRange)
@@ -310,9 +382,13 @@ object Presets {
         s.driftComp = p.driftComp
         s.invertPitch = p.invertPitch
         s.rumbleStrength = p.rumbleStrength
-        if (p.mode == Protocol.MODE_SHOOTER) { s.aimSens = p.aimSens; s.aimBoost = p.aimBoost }
+        if (p.mode == Protocol.MODE_SHOOTER) {
+            s.aimSens = p.aimSens; s.aimBoost = p.aimBoost
+            s.wheelPrev = p.wheelPrev; s.wheelNext = p.wheelNext; s.wheelPage = p.wheelPage
+        }
         for (def in Layouts.buttons(p.mode)) {
-            val pb = p.buttons.firstOrNull { it.id == def.id } ?: continue
+            // A preset saved by an older version doesn't know the newer buttons: keep those hidden.
+            val pb = p.buttons.firstOrNull { it.id == def.id } ?: PresetButton(def.id, false, "", def.bit)
             s.setButtonShown(def, pb.shown)
             s.setButtonLabel(def, if (pb.label.isEmpty() || pb.label == def.label) "" else pb.label)
             s.setButtonBit(def, pb.bit)
@@ -326,5 +402,5 @@ object Presets {
         id, name, subtitle, s.mode, s.rangeFor(false), s.rangeFor(true), s.pitchRange, s.deadzone, s.expo, s.curveType, s.smoothing,
         s.driftComp, s.invertPitch, s.rumbleStrength,
         Layouts.buttons(s.mode).map { PresetButton(it.id, s.buttonShown(it), s.buttonLabel(it), s.buttonBit(it)) }, tips,
-        aimSens = s.aimSens, aimBoost = s.aimBoost)
+        aimSens = s.aimSens, aimBoost = s.aimBoost, wheelPrev = s.wheelPrev, wheelNext = s.wheelNext, wheelPage = s.wheelPage)
 }

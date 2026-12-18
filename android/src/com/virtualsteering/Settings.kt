@@ -110,7 +110,7 @@ class Settings(context: Context) {
     }
 
     // ---------- shooter (per profile) ----------
-    /** Aim speed: how fast a swipe turns the camera. 1 = a 1000 dp/s swipe gives full stick. */
+    /** Aim speed: how fast a swipe turns the camera. 1 = a 450 dp/s swipe gives full stick. */
     var aimSens: Float
         get() = p.getFloat(k("aimSens"), p.getFloat(gk("aimSens"), 1f))
         set(v) = p.edit().putFloat(k("aimSens"), v).apply()
@@ -118,6 +118,39 @@ class Settings(context: Context) {
     var aimBoost: Float
         get() = p.getFloat(k("aimBoost"), p.getFloat(gk("aimBoost"), 0.12f))
         set(v) = p.edit().putFloat(k("aimBoost"), v).apply()
+    /** Camera speed while the AIM button is on, relative to aimSens. */
+    var adsSens: Float
+        get() = p.getFloat(k("adsSens"), p.getFloat(gk("adsSens"), 1f))
+        set(v) = p.edit().putFloat(k("adsSens"), v).apply()
+    /** true = the look area works like a stick (hold it off-center to keep turning), false = swipe. */
+    var lookStick: Boolean
+        get() = p.getBoolean(k("lookStick"), p.getBoolean(gk("lookStick"), false))
+        set(v) = p.edit().putBoolean(k("lookStick"), v).apply()
+    /** What the game uses inside its weapon wheel: previous / next item in a slot, next page (0 = none). May be LT / RT. */
+    var wheelPrev: Int
+        get() = p.getInt(k("wheelPrev"), Protocol.D_LEFT)
+        set(v) = p.edit().putInt(k("wheelPrev"), v).apply()
+    var wheelNext: Int
+        get() = p.getInt(k("wheelNext"), Protocol.D_RIGHT)
+        set(v) = p.edit().putInt(k("wheelNext"), v).apply()
+    var wheelPage: Int
+        get() = p.getInt(k("wheelPage"), 0)
+        set(v) = p.edit().putInt(k("wheelPage"), v).apply()
+    /** Tap the wheel button to keep the wheel open, tap again to close (off = hold it). */
+    var wheelLatch: Boolean
+        get() = p.getBoolean(k("wheelLatch"), p.getBoolean(gk("wheelLatch"), false))
+        set(v) = p.edit().putBoolean(k("wheelLatch"), v).apply()
+
+    /** Small key badge on every control: 0 = auto (Xbox button, or the key when the PC sends keyboard), 1 = always Xbox, 2 = off. */
+    var keyHints: Int
+        get() = p.getInt("keyHints", 0)
+        set(v) = p.edit().putInt("keyHints", v).apply()
+
+    /** Revision of the built-in presets last applied, so reworked ones can be refreshed once. */
+    var presetRev: Int
+        get() = p.getInt(k("presetRev"), 0)
+        set(v) = p.edit().putInt(k("presetRev"), v).apply()
+
     /** AIM button: tap to toggle (like mobile shooters) or hold. */
     var adsToggle: Boolean
         get() = p.getBoolean(k("adsToggle"), p.getBoolean(gk("adsToggle"), true))

@@ -105,8 +105,8 @@ include(FetchContent)
 # Third-party sources only; we compile them ourselves (SOURCE_SUBDIR points nowhere so their CMake is skipped).
 FetchContent_Declare(vigemclient
     GIT_REPOSITORY https://github.com/nefarius/ViGEmClient.git
-    GIT_TAG master
-    GIT_SHALLOW TRUE
+    GIT_TAG b66d02d57e32cc8595369c53418b843e958649b4   # pinned: 'master' could change under a release build
+    GIT_SHALLOW FALSE
     SOURCE_SUBDIR _none)
 FetchContent_Declare(imgui
     GIT_REPOSITORY https://github.com/ocornut/imgui.git

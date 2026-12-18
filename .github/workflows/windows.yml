@@ -1,0 +1,37 @@
+name: Windows
+on:
+  push:
+    paths: ['pc/**', '.github/workflows/windows.yml']
+  pull_request:
+    paths: ['pc/**', '.github/workflows/windows.yml']
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -S pc -B pc/build -A x64
+      - name: Build (Release)
+        run: cmake --build pc/build --config Release --parallel
+      - name: Protocol, pairing, failsafe and telemetry tests
+        run: pc\build\Release\protocol_test.exe
+      - name: Performance baseline (prints numbers, never fails)
+        run: pc\build\Release\perf_bench.exe
+      - name: App starts and keeps running
+        shell: pwsh
+        run: |
+          # No ViGEm driver and no GPU on the runner: the app must still start, show its window and stay up.
+          $p = Start-Process -FilePath pc\build\Release\VirtualSteering.exe -PassThru
+          Start-Sleep -Seconds 10
+          if ($p.HasExited) { throw "VirtualSteering.exe exited early with code $($p.ExitCode)" }
+          Write-Output "Still running after 10 s (window title: '$($p.MainWindowTitle)')"
+          Stop-Process -Id $p.Id -Force
+      - name: Package
+        shell: pwsh
+        run: pc\package.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: virtual-steering-windows-x64
+          path: pc/build/VirtualSteering-PC.zip

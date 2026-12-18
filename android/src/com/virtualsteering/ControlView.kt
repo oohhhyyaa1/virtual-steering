@@ -79,6 +79,9 @@ class ControlView(
     private var bankX = 0f; private var bankY = 0f
     private var lastAimTick = 0L
     private var clearBank = false
+    // Only one finger steers the camera at a time (AIM wins over FIRE); other aim/fire fingers must not touch the shared
+    // velocity and look state, and lifting them must not stop the camera.
+    private var aimOwner = -1
     private val lookFrom = HashMap<Int, FloatArray>()   // stick-style look: where the finger went down
     @Volatile private var lookX = 0f
     @Volatile private var lookY = 0f
@@ -364,8 +367,7 @@ class ControlView(
         editing = true
         undo.clear(); redo.clear()
         selected = null; selWheel = false
-        byPointer.keys.toList().forEach { release(it, fire = false) }
-        invalidate()
+        releaseAll()
     }
 
     private fun snapshot() { undo.addLast(layoutJson()); if (undo.size > 50) undo.removeFirst(); redo.clear() }
@@ -484,16 +486,13 @@ class ControlView(
     private fun wheelRadius() = min(center.width(), center.height()) / 2f * 0.92f
 
     fun relayout() {
-        byPointer.clear()
-        closeWheel()
-        lookFrom.clear(); lookX = 0f; lookY = 0f
+        releaseAll()
         if (!shooter) { adsOn = false; runLock = false }
-        dragStart.clear()
         if (width > 0) buildControls(width, height)
         invalidate()
     }
 
-    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) = buildControls(w, h)
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { releaseAll(); buildControls(w, h) }
 
     // ---------- output (called ~120x/s from the sender thread) ----------
     fun updateState() {
@@ -648,6 +647,11 @@ class ControlView(
                 if (c.kind == Kind.CENTER) { tilt.center(); touchSteer = 0f; touchPitch = 0f }
                 if (c.kind == Kind.WHEEL) wheelLast[id] = floatArrayOf(e.getX(i), e.getY(i), angleOf(e.getX(i), e.getY(i)))
                 if (c.kind == Kind.AIM || c.kind == Kind.FIRE) {
+                    if (c.kind == Kind.AIM || aimOwner == -1 || !byPointer.containsKey(aimOwner)) {
+                        if (aimOwner != id) synchronized(aimLock) { fingerVX = 0f; fingerVY = 0f }   // new owner starts from rest
+                        lookX = 0f; lookY = 0f
+                        aimOwner = id
+                    }
                     aimLast[id] = floatArrayOf(e.getX(i), e.getY(i)); aimTime[id] = e.eventTime
                     lookFrom[id] = floatArrayOf(e.getX(i), e.getY(i))
                     if (c.kind == Kind.AIM) synchronized(aimLock) { clearBank = true }   // touching again stops the camera
@@ -668,8 +672,10 @@ class ControlView(
                 if (wheelFingers[id] == "ring") pointWheel(e.getX(i) - wheelCx(), e.getY(i) - wheelCy(), wheelR() * 0.2f)
                 byPointer[id]?.let { track(it, e, i, first = false) }
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> release(e.getPointerId(e.actionIndex), fire = true)
-            MotionEvent.ACTION_CANCEL -> byPointer.keys.toList().forEach { release(it, fire = false) }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP ->
+                // FLAG_CANCELED (0x20): the system took this finger back (palm rejection etc.): don't fire its button
+                release(e.getPointerId(e.actionIndex), fire = (e.flags and 0x20) == 0)
+            MotionEvent.ACTION_CANCEL -> releaseAll()
         }
         invalidate()
         return true
@@ -700,6 +706,7 @@ class ControlView(
             Kind.MOVE -> trackMove(e.getX(i), e.getY(i))
             Kind.AIM, Kind.FIRE -> {
                 val pid = e.getPointerId(i)
+                if (pid != aimOwner) return   // a second aim/fire finger doesn't drive the camera
                 if (settings.lookStick) {
                     val o = lookFrom[pid] ?: return
                     val lx = (e.getX(i) - o[0]) / (70 * dp); val ly = (o[1] - e.getY(i)) / (70 * dp)
@@ -762,11 +769,40 @@ class ControlView(
 
     private fun slideAmount(r: RectF, y: Float) = (1f - (y - r.top) / r.height()).coerceIn(0f, 1f)
 
+    /**
+     * The one place that returns every touch-driven input to its safe state. Used for ACTION_CANCEL, losing window focus,
+     * detaching, resizing/rotating, editing and layout rebuilds. It also clears fingers that are tracked only by the weapon
+     * wheel, aim or throttle (those are not in byPointer, so releasing byPointer alone left them stuck).
+     */
+    fun releaseAll() {
+        byPointer.keys.toList().forEach { release(it, fire = false) }
+        byPointer.clear()
+        closeWheel()
+        dragStart.clear(); wheelLast.clear(); aimLast.clear(); aimTime.clear(); lookFrom.clear()
+        aimOwner = -1
+        lookX = 0f; lookY = 0f
+        synchronized(aimLock) { fingerVX = 0f; fingerVY = 0f; clearBank = true }
+        if (!settings.adsToggle) adsOn = false
+        for (c in controls) c.pressed = false
+        invalidate()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) releaseAll()
+    }
+
+    override fun onDetachedFromWindow() {
+        releaseAll()
+        super.onDetachedFromWindow()
+    }
+
     private fun release(pointerId: Int, fire: Boolean) {
         dragStart.remove(pointerId)
         wheelLast.remove(pointerId)
         aimLast.remove(pointerId); aimTime.remove(pointerId)
-        if (lookFrom.remove(pointerId) != null) { lookX = 0f; lookY = 0f }
+        lookFrom.remove(pointerId)
+        if (pointerId == aimOwner) { aimOwner = -1; lookX = 0f; lookY = 0f }
         if (wheelFingers.remove(pointerId) != null) updateWheelBits()
         if (wheelCtl != null && pointerId == wheelPid) { if (settings.wheelLatch && fire) wheelPid = -1 else closeWheel() }
         val c = byPointer.remove(pointerId) ?: return

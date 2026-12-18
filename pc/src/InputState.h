@@ -6,6 +6,7 @@
 #include <chrono>
 #include <mutex>
 #include <string>
+#include <thread>
 
 namespace vs {
 
@@ -79,12 +80,7 @@ private:
     int obs_[kSignals] = {};
     Pending pend_;
 
-    // Last snapshot handed out, for readers that find mu_ busy (see snapshot()). Guarded by its own lock, which the network
-    // threads never take.
-    std::mutex cacheMu_;
-    Snapshot cache_;
-    Clock::time_point cacheAt_{};
-    bool cacheValid_ = false;
+    std::atomic<int> readersWaiting_{0};   // output-loop / UI readers waiting for mu_: writers step aside (reader priority)
 
     auto failsafe() const { return source_ == Source::WiFi ? kFailsafeWifi : kFailsafe; }
     std::mutex mu_;

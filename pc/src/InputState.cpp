@@ -120,6 +120,8 @@ void InputState::failsafeShape(Packet& p, std::chrono::milliseconds age, std::ch
 }
 
 void InputState::submit(const Packet& p, Source src, const std::string& peer) {
+    // Reader priority (see snapshot()): never hold the lock against a waiting output loop.
+    while (readersWaiting_.load(std::memory_order_acquire) > 0) std::this_thread::yield();
     std::lock_guard lock(mu_);
     auto now = Clock::now();
     bool fresh = !haveSeq_ || (now - lastTime_) > failsafe() || src != source_;
@@ -192,17 +194,12 @@ InputState::Diag InputState::diag() {
 }
 
 Snapshot InputState::snapshot() {
-    // The output loop must never wait behind the network thread: with a flood of packets the mutex is handed straight back
-    // to the writer and a reader can starve for milliseconds (measured 5 ms worst case with tools/perf_bench). If the lock is
-    // busy, answer with the previous snapshot (at most 20 ms old) instead of blocking; only after that block as before.
-    std::unique_lock lock(mu_, std::try_to_lock);
-    if (!lock.owns_lock()) {
-        {
-            std::lock_guard c(cacheMu_);
-            if (cacheValid_ && Clock::now() - cacheAt_ < std::chrono::milliseconds(20)) return cache_;
-        }
-        lock.lock();
-    }
+    // The output loop must never wait long behind the network thread. A mutex is not fair: with a flood of packets the lock goes
+    // straight back to the writer and a reader can starve (measured up to 5 ms here and 200 ms on a 2-core CI runner).
+    // So readers announce themselves, and submit() steps aside while one is waiting: the wait is one short critical section.
+    readersWaiting_.fetch_add(1, std::memory_order_acq_rel);
+    std::unique_lock lock(mu_);
+    readersWaiting_.fetch_sub(1, std::memory_order_acq_rel);
     auto now = Clock::now();
     double secs = std::chrono::duration<double>(now - rateStart_).count();
     if (secs >= 1.0) {
@@ -226,10 +223,6 @@ Snapshot InputState::snapshot() {
         s.packet.mode = last_.mode;  // keep showing the last mode, everything else neutral
     }
     s.packetsPerSec = rate_;
-    {
-        std::lock_guard c(cacheMu_);
-        cache_ = s; cacheAt_ = now; cacheValid_ = true;
-    }
     return s;
 }
 

@@ -28,7 +28,7 @@ Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.ex
 - **The game talks back.** Rumble reaches the phone, and supported games show speed, RPM, gear and lap times on a live dashboard.
 - **Cable, Wi-Fi or Bluetooth.** About 2 ms ping over USB. On weak Wi-Fi it holds your steering through short dropouts and replays button taps that got lost.
 - **Windows and Linux**, with the same app window on both.
-- **Free.** No ads, no account, no paid extras. The apps talk to each other, plus one look at GitHub a day for a new version, which you can turn off. All the code is here to read.
+- **Free and open source** (MIT). No ads, no account, no paid extras. The apps talk to each other, plus one look at GitHub a day for a new version, which you can turn off. All the code is here to read.
 
 It is not a replacement for a real force feedback wheel: the phone vibrates, it can't push back against your hands.
 
@@ -181,3 +181,8 @@ powershell -ExecutionPolicy Bypass -File android\build.ps1 -Install
 **Logo / icons**: `assets\make-logo.ps1` regenerates `assets/logo.png` and `pc/res/app.ico`.
 
 Protocol details: [PROTOCOL.md](PROTOCOL.md).
+
+## License
+[MIT](LICENSE): use it, change it and share it, as long as the copyright notice stays in.
+
+The PC app uses [Dear ImGui](https://github.com/ocornut/imgui), [nlohmann/json](https://github.com/nlohmann/json) and [ViGEmClient](https://github.com/nefarius/ViGEmClient), which keep their own licenses.

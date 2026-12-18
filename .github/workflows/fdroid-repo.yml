@@ -54,6 +54,10 @@ jobs:
           done
           ls -la repo
           cp ../android/fdroid/com.virtualsteering.yml metadata/
+          # the version whose fastlane changelog becomes "What's new"
+          code=$(sed -n "s/^ *versionCode \([0-9]*\)$/\1/p" ../android/build.gradle); name=$(sed -n "s/^ *versionName '\(.*\)'$/\1/p" ../android/build.gradle)
+          printf "CurrentVersion: '%s'\nCurrentVersionCode: %s\n" "$name" "$code" >> metadata/com.virtualsteering.yml
+          tail -2 metadata/com.virtualsteering.yml
           cp -r ../android/fastlane/metadata/android metadata/com.virtualsteering
           cp ../assets/logo.png repo-icon.png && mkdir -p repo/icons && cp repo-icon.png repo/icons/icon.png
           fdroid update --verbose 2>&1 | tail -40

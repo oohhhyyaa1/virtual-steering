@@ -53,15 +53,15 @@ jobs:
             gh release download "$tag" -R ${{ github.repository }} -p VirtualSteering.apk -O "repo/VirtualSteering-$tag.apk" || true
           done
           ls -la repo
-          cp ../fdroid/com.virtualsteering.yml metadata/
-          cp -r ../fastlane/metadata/android metadata/com.virtualsteering
+          cp ../android/fdroid/com.virtualsteering.yml metadata/
+          cp -r ../android/fastlane/metadata/android metadata/com.virtualsteering
           cp ../assets/logo.png repo-icon.png && mkdir -p repo/icons && cp repo-icon.png repo/icons/icon.png
           fdroid update --verbose 2>&1 | tail -40
           test -s repo/entry.jar && test -s repo/index-v2.json
       - name: Publish to the fdroid branch
         run: |
           mkdir out && cp -r work/repo out/
-          cp fdroid/README.md out/README.md
+          cp android/fdroid/README.md out/README.md
           cd out
           git init -q -b fdroid
           git config user.name github-actions

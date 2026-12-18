@@ -20,7 +20,8 @@ Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.ex
 
 ## New in 1.3: Shooter mode
 - **Shooter mode** (pick it on the main screen): a move stick on the left, swipe anywhere on the right to aim (faster swipe = faster turn, finger still = camera stops), a big **FIRE** button you can also drag to aim, **AIM** (tap to aim down sights, tap again to stop), **JUMP**, **CROUCH**, **RELOAD**, **RUN**, plus SWITCH GUN, GRENADE, ABILITY, MELEE, MAP and PAUSE. Push the move stick far up to **lock running**.
-- **Shooter presets**: Call of Duty, Apex Legends, Fortnite, Halo Infinite, Battlefield and Overwatch 2 rename and re-map the buttons to each game's default controls. The Presets menu now shows only the games for the mode you picked (car = driving, plane = flying, shooter = shooting).
+- **Shooter presets**: Call of Duty, Apex Legends, Fortnite, Halo Infinite, Battlefield, Overwatch 2, GTA 5, Red Dead Redemption 2 and Watch Dogs rename and re-map the buttons to each game's default controls.
+- **DRIVE / ON FOOT**: for games with both (GTA 5, Watch Dogs), one tap on the controller screen switches between the game's car preset and its shooter preset. The Presets menu now shows only the games for the mode you picked (car = driving, plane = flying, shooter = shooting).
 - **Aim settings**: aim speed, aim boost (gets slow aim past the game's own dead zone), aim acceleration, invert look, hold or toggle AIM, second FIRE button.
 - The PC Studio has Shooter profiles for these games plus PUBG and Destiny 2: when the game starts, the phone switches to Shooter mode by itself.
 - **Works across versions**: an older PC app still gets move, fire, buttons and aim left/right (the phone says to update for aim up/down); an older phone app works with the new PC app exactly as before.

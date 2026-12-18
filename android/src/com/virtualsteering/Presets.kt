@@ -206,7 +206,42 @@ object Presets {
             gun(jump(), crouch(), reload(), b("ability", "ABILITY 1", Protocol.LB), b("grenade", "ABILITY 2", Protocol.RB),
                 b("switch", "ULTIMATE", Protocol.Y), b("melee", "MELEE", Protocol.R_THUMB), b("run", "RUN", Protocol.L_THUMB, false), pause),
             "Abilities on LB / RB and ultimate on Y. Overwatch has no sprint, so RUN is hidden. $CONTROLLER_TIP"),
+        Preset("watchdogs_car", "Watch Dogs", "Watch Dogs 2 · Legion · driving", C, 70f, 220f, 30f, 0.04f, 0.15f, 0, 0.25f, true, false, 1.0f,
+            car(b("handbrake", "HANDBRAKE", Protocol.B), b("nitro", "EXIT CAR", Protocol.Y), b("camera", "HACK", Protocol.RB),
+                b("look_back", "LOOK BACK", Protocol.R_THUMB), b("horn", "HORN", Protocol.L_THUMB), b("pause", "PAUSE", Protocol.START)),
+            "Watch Dogs driving: RT gas, LT brake/reverse. Button names are a starting point; check Options > Controls. " +
+            "Tap ON FOOT on the controller screen when you leave the car."),
+        shooterPreset("gta5_foot", "GTA 5", "Third-person shooting · sprint · cover", 1.0f,
+            gun(b("jump", "JUMP", Protocol.X), b("crouch", "STEALTH", Protocol.L_THUMB), b("reload", "RELOAD", Protocol.B),
+                b("run", "SPRINT", Protocol.A), b("switch", "ENTER", Protocol.Y), b("grenade", "COVER", Protocol.RB),
+                b("ability", "WEAPONS", Protocol.LB), b("ping", "PHONE", Protocol.D_UP), b("melee", "LOOK BACK", Protocol.R_THUMB, false),
+                b("map", "CAMERA", Protocol.BACK), pause),
+            "GTA V's controller layout on foot: A sprint, X jump, B reload, RB cover, LB weapon wheel (hold), Y enter vehicle. $CONTROLLER_TIP"),
+        shooterPreset("rdr2", "Red Dead Redemption 2", "Third-person · Dead Eye · cover", 0.9f,
+            gun(b("jump", "JUMP", Protocol.X), b("crouch", "CROUCH", Protocol.L_THUMB), b("reload", "RELOAD", Protocol.B),
+                b("run", "SPRINT", Protocol.A), b("switch", "INTERACT", Protocol.Y), b("grenade", "COVER", Protocol.RB),
+                b("ability", "WEAPONS", Protocol.LB), b("melee", "DEAD EYE", Protocol.R_THUMB), b("map", "MAP", Protocol.BACK), pause),
+            "RDR2's default controller layout: A sprint (tap to run faster), X jump, B reload, RB cover, LB weapon wheel (hold). " +
+            "While aiming, DEAD EYE (right stick click) slows time. Lower aim speed suits RDR2's heavy aiming. $CONTROLLER_TIP"),
+        shooterPreset("watchdogs", "Watch Dogs", "Watch Dogs 2 · Legion · hacking", 1.0f,
+            gun(jump(), crouch(label = "COVER"), reload(), run(), b("switch", "SWITCH GUN", Protocol.Y),
+                b("grenade", "HACK", Protocol.RB), b("ability", "GADGET", Protocol.LB), b("melee", "TAKEDOWN", Protocol.R_THUMB),
+                b("ping", "PHONE", Protocol.D_UP, false), map, pause),
+            "Starting point for Watch Dogs 2 and Legion (the layouts differ between games): A jump/parkour, B cover, X reload, " +
+            "RB hack. Check Options > Controls and rename buttons here if needed. $CONTROLLER_TIP"),
     ).map { it.copy(builtIn = true) }
+
+    /** Games with both driving and shooting: the controller screen offers a one-tap switch between the two. */
+    private val pairs = mapOf("gta5" to "gta5_foot", "gta5_foot" to "gta5", "watchdogs" to "watchdogs_car", "watchdogs_car" to "watchdogs")
+
+    /** The other half of the active preset (car <-> shooter), or null if the active preset has none. */
+    fun pairOf(s: Settings): Preset? {
+        val active = s.activePreset.ifEmpty { return null }
+        val all = games(s)
+        val cur = all.firstOrNull { it.name == active && it.mode == s.mode } ?: return null
+        val other = pairs[cur.id] ?: return null
+        return all.firstOrNull { it.id == other }
+    }
 
     // ---------- storage ----------
     private fun overrides(s: Settings): JSONObject = try { JSONObject(s.presetStore("overrides")) } catch (_: Exception) { JSONObject() }

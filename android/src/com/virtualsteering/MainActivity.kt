@@ -361,7 +361,9 @@ class MainActivity : Activity() {
             onSettings = { Dialogs.settings(this, settings, tilt) { hideSystemBars(); tilt.smoothing = settings.smoothing; control?.relayout() } },
             onExit = { disconnect("", retry = false) },
             onDash = { openDashboard() },
-            onShot = { takeShot() })
+            onShot = { takeShot() },
+            swapLabel = { Presets.pairOf(settings)?.let { if (it.mode == Protocol.MODE_SHOOTER) "ON FOOT" else "DRIVE" } },
+            onSwap = { swapPreset() })
         v.status = status@{
             val ping = feedback.pingMs
             val pingText = if (ping >= 0) "  ·  ping ${ping.toInt()} ms" else ""
@@ -387,6 +389,17 @@ class MainActivity : Activity() {
         }, 7000)
         if (settings.mode != Protocol.MODE_SHOOTER && settings.pedalPressure && !settings.pressureCalibrated)
             ui.postDelayed({ if (control === v) Dialogs.calibratePressure(this, settings) { hideSystemBars() } }, 400)
+    }
+
+    /** GTA 5, Watch Dogs: switch between the game's car and shooter presets without leaving the controller screen. */
+    private fun swapPreset() {
+        val p = Presets.pairOf(settings) ?: return
+        Presets.apply(settings, p)
+        state.mode = settings.mode
+        tilt.smoothing = settings.smoothing
+        tilt.driftComp = settings.driftComp
+        control?.relayout()
+        Toast.makeText(this, if (p.mode == Protocol.MODE_SHOOTER) "On foot: ${p.name}" else "Driving: ${p.name}", Toast.LENGTH_SHORT).show()
     }
 
     /** Presets menu; after applying, reload everything a preset can change. */

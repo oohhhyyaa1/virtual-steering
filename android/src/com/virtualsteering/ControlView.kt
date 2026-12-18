@@ -32,9 +32,12 @@ class ControlView(
     private val onExit: () -> Unit,
     private val onDash: () -> Unit = {},
     private val onShot: () -> Unit = {},
+    /** Label of the car <-> shooter switch for games that have both ("DRIVE" / "ON FOOT"), or null to hide it. */
+    private val swapLabel: () -> String? = { null },
+    private val onSwap: () -> Unit = {},
 ) : View(context) {
 
-    enum class Kind { GAS, BRAKE, THROTTLE, RUDDER, BUTTON, CENTER, SETTINGS, DASH, SHOT, EXIT, WHEEL, MOVE, AIM, FIRE, ADS }
+    enum class Kind { GAS, BRAKE, THROTTLE, RUDDER, BUTTON, CENTER, SETTINGS, DASH, SHOT, EXIT, WHEEL, MOVE, AIM, FIRE, ADS, SWAP }
 
     class Ctl(val kind: Kind, val label: String, val bit: Int = 0, val id: String = kind.name.lowercase()) {
         val rect = RectF()
@@ -129,6 +132,7 @@ class ControlView(
         list += Ctl(Kind.DASH, "DASHBOARD").apply { rect.set(ux + (uw + gap) * 2, uy, ux + (uw + gap) * 2 + uw, uy + uh) }
         list += Ctl(Kind.SHOT, "SHOT").apply { rect.set(ux + (uw + gap) * 3, uy, ux + (uw + gap) * 3 + uw, uy + uh) }
         list += Ctl(Kind.EXIT, "EXIT").apply { rect.set(ux + (uw + gap) * 4, uy, ux + (uw + gap) * 4 + uw, uy + uh) }
+        swapLabel()?.let { lbl -> list += Ctl(Kind.SWAP, lbl).apply { rect.set(ux + (uw + gap) * 5, uy, ux + (uw + gap) * 5 + uw, uy + uh) } }
         statusY = uy + uh / 2f + 5 * dp
 
         // Side controls
@@ -644,6 +648,7 @@ class ControlView(
             Kind.EXIT -> if (fire) onExit()
             Kind.DASH -> if (fire) onDash()
             Kind.SHOT -> if (fire) onShot()
+            Kind.SWAP -> if (fire) onSwap()
             else -> {}
         }
     }
@@ -687,7 +692,7 @@ class ControlView(
         setText(12.5f, Ui.TEXT_DIM)
         text.textAlign = Paint.Align.RIGHT
         val st = if (settings.cockpitMode && !editing) "" else status()
-        val room = width - 16 * dp - (controls.firstOrNull { it.kind == Kind.EXIT }?.rect?.right ?: 0f) - 34 * dp
+        val room = width - 16 * dp - (controls.lastOrNull { it.kind == Kind.EXIT || it.kind == Kind.SWAP }?.rect?.right ?: 0f) - 34 * dp
         while (text.measureText(st) > room && text.textSize > 9 * dp) text.textSize -= 0.5f * dp
         canvas.drawText(st, width - 16 * dp, statusY, text)
         if (st.isNotEmpty()) {   // drawn status dot: green = healthy, orange = PC silent

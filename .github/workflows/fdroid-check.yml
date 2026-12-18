@@ -42,4 +42,20 @@ jobs:
       - name: Builds
         if: always()
         working-directory: data
-        run: fdroid build --verbose --latest --no-tarball com.virtualsteering 2>&1 | tail -60 && ls -la unsigned
+        run: |
+          # Comparing with the published APK is the next step's job; releases up to 1.3.4 were not made with this build.
+          sed -i '/^Binaries:/d; /^AllowedAPKSigningKeys:/d' metadata/com.virtualsteering.yml
+          fdroid build --verbose --latest --no-tarball com.virtualsteering 2>&1 | tail -60
+          ls -la unsigned && sha256sum unsigned/*.apk
+      - name: Matches the published APK
+        working-directory: data
+        run: |
+          code=$(sed -n 's/^CurrentVersionCode: //p' metadata/com.virtualsteering.yml); name=$(sed -n 's/^CurrentVersion: //p' metadata/com.virtualsteering.yml)
+          if [ "$code" -le 234 ]; then echo "$name was made with the old script: nothing to compare"; exit 0; fi
+          curl -fsSL -o release.apk "https://github.com/${{ github.repository }}/releases/download/v$name/VirtualSteering.apk"
+          pip install -q apksigcopier
+          apksigcopier compare release.apk --unsigned "unsigned/com.virtualsteering_$code.apk" && echo "identical"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: built-by-fdroid-tools
+          path: data/unsigned/*.apk

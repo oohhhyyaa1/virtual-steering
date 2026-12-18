@@ -1,9 +1,9 @@
 name: Android
 on:
   push:
-    paths: ['android/**', '!android/fdroid/**', '!android/fastlane/**', '.github/workflows/android.yml']
+    paths: ['android/**', '!android/fdroid/**', '.github/workflows/android.yml']
   pull_request:
-    paths: ['android/**', '!android/fdroid/**', '!android/fastlane/**', '.github/workflows/android.yml']
+    paths: ['android/**', '!android/fdroid/**', '.github/workflows/android.yml']
   workflow_dispatch:
 
 jobs:

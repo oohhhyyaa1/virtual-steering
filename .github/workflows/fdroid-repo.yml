@@ -60,7 +60,7 @@ jobs:
           # fdroidserver only attaches it to the newest version listed under Builds
           printf "Builds:\n  - versionName: '%s'\n    versionCode: %s\n    commit: v%s\n" "$name" "$code" "$name" >> metadata/com.virtualsteering.yml
           tail -6 metadata/com.virtualsteering.yml
-          cp -r ../android/fastlane/metadata/android metadata/com.virtualsteering
+          cp -r ../fastlane/metadata/android metadata/com.virtualsteering
           cp ../assets/logo.png repo-icon.png && mkdir -p repo/icons && cp repo-icon.png repo/icons/icon.png
           fdroid update --verbose 2>&1 | tail -40
           test -s repo/entry.jar && test -s repo/index-v2.json

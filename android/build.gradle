@@ -1,5 +1,6 @@
 // Standard build for Linux, macOS, CI and F-Droid: `gradle assembleRelease` in this folder (Gradle 8.13, JDK 17+).
-// build.ps1 builds the same app on Windows without Gradle and reads the version and SDK numbers from this file.
+// Releases are this build, signed with sign-release.ps1. build.ps1 is the quick one for trying things on a Windows PC
+// without Gradle; it reads the version and SDK numbers from this file.
 plugins {
     id 'com.android.application' version '8.13.0'
     id 'org.jetbrains.kotlin.android' version '2.2.20'
@@ -29,6 +30,14 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildTypes {
+        release {
+            // Same source, same file: F-Droid compares its own build with ours byte by byte.
+            vcsInfo.include false
+            crunchPngs false
+        }
     }
 
     lint {

@@ -25,6 +25,15 @@ public:
     // Weak Wi-Fi often stalls for up to half a second; letting go of the wheel each time is worse than holding it.
     static constexpr auto kFailsafeWifi = std::chrono::milliseconds(700);
 
+    // When packets stop, inputs are not all dropped at once: what could hurt first is cut first.
+    //  - buttons, gas (car), shooter triggers/movement/aim: released after kFastCut (or the link window if shorter);
+    //  - steering, roll, plane throttle, brake: held for the full link window (a weak-Wi-Fi stall must not let go of
+    //    the wheel), then eased to center over kRamp instead of snapping, so the car or plane stays controllable.
+    // Past window + kRamp everything is neutral.
+    static constexpr auto kFastCut = std::chrono::milliseconds(250);
+    static constexpr auto kRamp = std::chrono::milliseconds(150);
+    static void failsafeShape(Packet& p, std::chrono::milliseconds age, std::chrono::milliseconds window);
+
     // Called by transport threads for every decoded packet.
     void submit(const Packet& p, Source src, const std::string& peer);
     // Called by the output loop / UI. Returns a neutral packet when the link is stale.

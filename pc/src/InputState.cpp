@@ -98,6 +98,27 @@ void InputState::applyReplay(Packet& p, Clock::time_point now) {
     }
 }
 
+void InputState::failsafeShape(Packet& p, std::chrono::milliseconds age, std::chrono::milliseconds window) {
+    using ms = std::chrono::milliseconds;
+    if (age <= ms(0)) return;
+    const ms fast = std::min<ms>(window, kFastCut);
+    const bool shooter = p.mode == 2, plane = p.mode == 1;
+    if (age > fast) {
+        p.buttons = 0;
+        if (!plane) p.throttle = 0;          // car gas / shooter trigger. The plane's throttle is a lever: it stays.
+        if (shooter) p.brake = 0;            // ADS trigger
+    }
+    // Axes ease out after their limit: fast for shooter movement and aim, the full window for wheel and flight stick.
+    const ms limit = shooter ? fast : window;
+    float k = 1.f;
+    if (age > limit) k = std::max(0.f, 1.f - static_cast<float>((age - limit).count()) / static_cast<float>(kRamp.count()));
+    if (k < 1.f) {
+        auto scale = [k](int16_t& v) { v = static_cast<int16_t>(v * k); };
+        scale(p.steer); scale(p.pitch); scale(p.rudder); scale(p.aimY);
+    }
+    if (age > window + kRamp) { p.throttle = 0; p.brake = 0; p.buttons = 0; }
+}
+
 void InputState::submit(const Packet& p, Source src, const std::string& peer) {
     std::lock_guard lock(mu_);
     auto now = Clock::now();
@@ -159,12 +180,17 @@ Snapshot InputState::snapshot() {
         rateStart_ = now;
     }
     Snapshot s;
-    s.live = haveSeq_ && (now - lastTime_) <= failsafe();
-    if (s.live) {
+    const auto age = std::chrono::duration_cast<std::chrono::milliseconds>(now - lastTime_);
+    const auto window = std::chrono::duration_cast<std::chrono::milliseconds>(failsafe());
+    s.live = haveSeq_ && age <= window;
+    if (haveSeq_ && age <= window + kRamp) {
         s.packet = last_;
-        applyReplay(s.packet, now);
-        s.source = source_;
-        s.peer = peer_;
+        if (s.live) {
+            applyReplay(s.packet, now);
+            s.source = source_;
+            s.peer = peer_;
+        }
+        failsafeShape(s.packet, age, window);
     } else {
         s.packet.mode = last_.mode;  // keep showing the last mode, everything else neutral
     }

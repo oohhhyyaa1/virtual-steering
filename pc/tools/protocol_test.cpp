@@ -147,6 +147,36 @@ int main() {
         std::printf("session: stale/duplicate/wraparound handled\n");
     }
 
+    // Failsafe: buttons and gas go first, the wheel is held then eased to center, everything is neutral at the end.
+    {
+        using ms = std::chrono::milliseconds;
+        auto shape = [](uint8_t mode, int age, ms window) {
+            vs::Packet p = vs::neutralPacket();
+            p.mode = mode; p.steer = 20000; p.pitch = -10000; p.rudder = 8000; p.throttle = 65535; p.brake = 65535; p.buttons = vs::BtnA;
+            vs::InputState::failsafeShape(p, ms(age), window);
+            return p;
+        };
+        auto car = shape(0, 100, ms(300));   CHECK(car.steer == 20000 && car.throttle == 65535 && car.buttons == vs::BtnA);
+        car = shape(0, 270, ms(300));        CHECK(car.buttons == 0 && car.throttle == 0 && car.brake == 65535 && car.steer == 20000);
+        car = shape(0, 375, ms(300));        CHECK(car.steer > 9000 && car.steer < 11000 && car.brake == 65535);   // halfway through the ramp
+        car = shape(0, 460, ms(300));        CHECK(car.steer == 0 && car.brake == 0 && car.buttons == 0);
+        auto wifi = shape(0, 500, ms(700));  CHECK(wifi.steer == 20000 && wifi.throttle == 0 && wifi.buttons == 0);   // held 500 ms on Wi-Fi
+        auto plane = shape(1, 600, ms(700)); CHECK(plane.throttle == 65535 && plane.steer == 20000 && plane.buttons == 0);   // lever stays
+        auto shot = shape(2, 260, ms(700));  CHECK(shot.steer < 20000 && shot.brake == 0 && shot.throttle == 0);   // move/aim ease out early
+        auto zero = shape(2, 900, ms(700));  CHECK(zero.steer == 0 && zero.rudder == 0 && zero.throttle == 0);
+        // end to end through snapshot(): gas is cut before the wheel lets go (USB window 300 ms)
+        vs::InputState st; vs::Packet p = vs::neutralPacket();
+        p.steer = 20000; p.throttle = 65535; p.brake = 65535; p.buttons = vs::BtnA; p.seq = 1;
+        st.submit(p, vs::Source::Usb, "USB");
+        std::this_thread::sleep_for(ms(100)); auto s1 = st.snapshot();
+        std::this_thread::sleep_for(ms(200)); auto s2 = st.snapshot();
+        std::this_thread::sleep_for(ms(400)); auto s3 = st.snapshot();
+        CHECK(s1.live && s1.packet.throttle == 65535 && s1.packet.buttons == vs::BtnA);
+        CHECK(s2.packet.throttle == 0 && s2.packet.steer > 0 && s2.packet.brake == 65535);
+        CHECK(!s3.live && s3.packet.steer == 0 && s3.packet.brake == 0);
+        std::printf("failsafe: per-input cut and ramp ok\n");
+    }
+
     // PRESS_COUNTS: every tap is recovered exactly, however many were lost, and nothing is played twice.
     {
         struct Rig {

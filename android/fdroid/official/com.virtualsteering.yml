@@ -1,5 +1,6 @@
 Categories:
-  - Games
+  - Game Helper
+  - Remote Controller
 License: MIT
 AuthorName: oohhhyyaa1
 SourceCode: https://github.com/oohhhyyaa1/virtual-steering
@@ -14,7 +15,7 @@ Repo: https://github.com/oohhhyyaa1/virtual-steering.git
 Builds:
   - versionName: 1.3.4
     versionCode: 234
-    commit: 72db01df91218f6af9e70b82d3f4e9801745e730
+    commit: 60d3276f591e221852653ac2234e5c3bdba8804c
     subdir: android
     gradle:
       - yes

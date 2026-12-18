@@ -5,8 +5,9 @@ import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Phone pairing (SPEC-v2.md §2.10). The PC shows a 32-letter code = key id (4 bytes) + secret (16 bytes). Typing it in
- * gives phone and PC the same secret without it ever crossing the network. Each connection then derives a fresh session
+ * Phone pairing (SPEC-v2.md §2.10). The PC shows a 6-digit code. The phone asks the PC for the pairing's public random salt and
+ * stretches the code with PBKDF2 into the key id (first 4 bytes of the salt) and a 16-byte secret; the PC derived the same. The
+ * code itself never crosses the network. (Older PCs showed a 32-letter code that is the key itself: [parse] still reads it.) Each connection then derives a fresh session
  * key from both sides' random nonces, and Wi-Fi input is sent as SIGNED_INPUT (the 24-byte packet + an 8-byte MAC).
  * Uses the platform's HmacSHA256; nothing home-made.
  */
@@ -15,6 +16,25 @@ object Pairing {
 
     /** What the settings dialog shows: where pairing stands for the current connection. */
     @Volatile var status = ""
+
+    const val ITERATIONS = 100_000
+    const val SALT_LEN = 8
+
+    /** Six digits, as the PC shows them (spaces and dashes ignored). Null if it is anything else. */
+    fun shortCode(text: String): String? = text.filter { it != ' ' && it != '-' }.takeIf { it.length == 6 && it.all { c -> c in '0'..'9' } }
+
+    /** The key a short code and the PC's salt give. Same as TrustStore's deriveFromCode in pc/src/net/Trust.cpp. */
+    fun deriveFromCode(code: String, salt: ByteArray, iterations: Int = ITERATIONS): Key {
+        val f = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+        val k = f.generateSecret(javax.crypto.spec.PBEKeySpec(code.toCharArray(), salt, iterations, 256)).encoded
+        return Key(salt.copyOfRange(0, 4), k.copyOfRange(0, 16))
+    }
+
+    fun toHex(k: Key): String = (k.id + k.secret).joinToString("") { "%02x".format(it) }
+    fun fromHex(h: String): Key? = if (h.length != 40) null else try {
+        val b = ByteArray(20) { h.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
+        Key(b.copyOfRange(0, 4), b.copyOfRange(4, 20))
+    } catch (_: NumberFormatException) { null }
 
     private const val ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
 

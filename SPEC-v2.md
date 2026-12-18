@@ -237,15 +237,25 @@ Once a phone has sent counters, parity replay is off for that phone.
 Goal: stop other devices on the network from driving the PC or asking for screenshots. Not a goal: hiding the data
 (nothing is encrypted) or stopping a network attacker from disturbing a connection (denial of service).
 
-**Pairing code.** Studio shows 20 random bytes as 32 Base32 letters (RFC 4648, groups of four): key id (4 bytes) +
-secret (16 bytes). It is valid for 10 minutes and for one phone. The user types it on the phone; it never crosses the
-network. Both ends keep the secret. The PC saves paired phones in `trusted_phones.txt` in its config folder (plain text,
-protect it like a password file); the phone keeps it in the app's private storage. One code per phone: a phone remembers
-a single PC.
+**Pairing code.** Studio shows 6 random digits, valid 10 minutes, for one phone, and cancelled after 5 wrong signed packets for it.
+Behind the short code: the PC picks a random 8-byte salt; the key id is the first 4 bytes of the salt and the secret is the first
+16 bytes of PBKDF2-HMAC-SHA256(code, salt, 100000 iterations). The user types the 6 digits on the phone; the code never crosses the
+network. The phone connects over Wi-Fi, says HELLO with a zero key id, the PC answers with the salt (public) in its HELLO trailer,
+the phone derives the same key, remembers it (key id + secret, in private app storage; the digits are discarded) and says HELLO
+again with that key id. The first verified signed packet turns the pending code into a trusted phone (`trusted_phones.txt`, plain
+text: protect it like a password file). Older PCs showed a 32-letter code that *is* the key: phones still accept it.
+
+*Strength, honestly.* Against someone who can send packets (active attacker): the code is cancelled after 5 wrong guesses, so
+guessing 10^6 codes online is not practical. Against someone who can also *record* the traffic of your pairing and later
+traffic (passive eavesdropper): there is no way around testing guesses offline with a 6-digit secret; PBKDF2 makes each guess
+cost about 0.1 s of CPU (far less on a GPU), so that attacker can recover the key in hours to days. A real PAKE (SPAKE2/SRP)
+would close that gap and is not implemented. Pair on a network you trust.
 
 **HELLO trailers (optional; older peers ignore them).**
-- Phone → PC, after the device name: `u8 1`, keyId[4], phoneNonce[16] (random per connection).
-- PC → phone, after the device name: `u8 flags` (bit0 = the PC knows the key, bit1 = pairing required), pcNonce[16].
+- Phone → PC, after the device name: `u8 1`, keyId[4] (zeros = "I only have a code"), phoneNonce[16] (random per connection).
+- PC → phone, after the device name: `u8 flags` (bit0 = the PC knows the key, bit1 = pairing required, bit2 = a pairing is open),
+  pcNonce[16], and when bit2 is set the 8-byte salt.
+- A PC that requires pairing answers a HELLO at once and says nothing else (no telemetry, keys, profile or heartbeat) until the phone has signed one packet.
 
 **Session key** = HMAC-SHA256(secret, "vs-session-1" ‖ phoneNonce ‖ pcNonce). Fresh nonces on every HELLO mean a recorded
 session cannot be replayed into a new one.
@@ -265,7 +275,7 @@ Golden vector (secret 01..10, phoneNonce A0..AF, pcNonce B0..BF, packet 00..17):
 sessionKey `ce129a9fcb90a944aacea5878c46f0c468c613a7fa0505e20a492fc4ab3ffbb9`, MAC `c4221bf7e3078464`. Checked by
 `protocol_test` against a value computed with Java's `javax.crypto`.
 
-Known limits: the 128-bit secret is shown as text, no QR; a phone pairs with one PC at a time; the Linux terminal app has no
+Known limits: no PAKE (see Strength above); a phone pairs with one PC at a time; the Linux terminal app has no
 code entry UI (`--pair`, `--require-pairing`, `--allow-unpaired`); HMAC-SHA256 is our own portable implementation of the
 standard, tested against NIST and RFC 4231 vectors, not an audited library.
 

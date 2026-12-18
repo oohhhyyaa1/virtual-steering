@@ -49,6 +49,14 @@ void UdpServer::run() {
             } else {
                 if (!samePeer) { session.reset(); peer = from; }
                 session.onMessage(m);
+                if (m.type == v2::Hello) {
+                    // Answer a HELLO at once. The reply used to wait for the next input packet, which a PC that requires pairing
+                    // never accepts from a phone that is not paired yet: it could never learn the pairing salt.
+                    out.clear();
+                    session.outgoing(out);
+                    for (auto& f : out)
+                        sendto(s, reinterpret_cast<const char*>(f.data()), static_cast<int>(f.size()), 0, reinterpret_cast<sockaddr*>(&peer), sizeof peer);
+                }
                 continue;
             }
         } else {

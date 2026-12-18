@@ -31,7 +31,18 @@ class Settings(context: Context) {
     var calibAt: Long
         get() = p.getLong(k("calibAt"), 0L)
         set(v) = p.edit().putLong(k("calibAt"), v).apply()
-    fun pairKey(): Pairing.Key? = pairCode.takeIf { it.isNotEmpty() }?.let { Pairing.parse(it) }
+    /** The 6-digit code typed by the user, waiting to be turned into a key when the PC answers with its salt. Cleared once it is. */
+    var pairShortCode: String
+        get() = p.getString("pairShortCode", "") ?: ""
+        set(v) = p.edit().putString("pairShortCode", v).apply()
+    /** The derived key (key id + secret, hex). Private storage; never logged. */
+    var pairKeyHex: String
+        get() = p.getString("pairKeyHex", "") ?: ""
+        set(v) = p.edit().putString("pairKeyHex", v).apply()
+    /** The key in use: the derived one, else a 32-letter code from an older PC. */
+    fun pairKey(): Pairing.Key? = Pairing.fromHex(pairKeyHex) ?: pairCode.takeIf { it.isNotEmpty() }?.let { Pairing.parse(it) }
+    val isPaired get() = pairKey() != null || pairShortCode.isNotEmpty()
+    fun forgetPairing() { pairCode = ""; pairKeyHex = ""; pairShortCode = "" }
 
     var lastLink: String  // "usb", "wifi:<ip>", "bt:<address>"
         get() = p.getString("lastLink", "") ?: ""

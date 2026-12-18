@@ -37,7 +37,7 @@ Engineering pass on reliability, safety and accuracy. Built and unit-tested in C
 - **Safer failsafe**: when the link stalls, buttons and gas let go first, the steering is held a moment and then eased to center instead of snapping.
 - **No stuck inputs**: a cancelled touch, losing focus or rotating the phone releases every control, the weapon wheel included. Only one finger drives the camera in shooter mode.
 - **Exact tap recovery** with per-button counters (PRESS_COUNTS), also over lossy Wi-Fi.
-- **Phone pairing** for Wi-Fi: Studio > Settings > Phone pairing shows a one-time code you type in the phone's settings; paired phones sign their input, and you can make the PC refuse unsigned Wi-Fi input. Older phones keep working unless you turn that on. See SPEC-v2.md 2.10 for what it does and does not protect against.
+- **Phone pairing** for Wi-Fi: Studio > Settings > Phone pairing shows a one-time 6-digit code you type in the phone's settings; paired phones sign their input, and you can make the PC refuse unsigned Wi-Fi input. Older phones keep working unless you turn that on. See SPEC-v2.md 2.10 for what it does and does not protect against.
 - **Guided steering calibration** and a Steering Lab that shows raw and filtered angle, turn rate, sensor rate and the live response curve. Separate vertical aim speed, per-axis flight settings, steadier analog pedals, a weapon wheel that ticks per slot.
 - **Better rumble**: distinct patterns for crashes, gear shifts, ABS, kerbs and the engine, and collision detection that no longer depends on how often the game sends data.
 - **Diagnostics**: latency median / 95th / 99th percentile, packet jitter, feedback rate, uptime and recent events in Studio; the phone shows a connection quality word.

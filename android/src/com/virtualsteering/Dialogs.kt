@@ -325,7 +325,7 @@ object Dialogs {
     /** Shooter mode: aim feel, AIM button behavior, extra FIRE button. */
     private fun addPairButton(a: Activity, col: LinearLayout, s: Settings) {
         col.addView(Button(a).apply {
-            text = if (s.pairCode.isEmpty()) "Pair with PC (secure Wi-Fi)" else "Paired with a PC: change or forget"
+            text = if (!s.isPaired) "Pair with PC (secure Wi-Fi)" else "Paired with a PC: change or forget"
             setOnClickListener { pairDialog(a, s) }
         })
     }
@@ -334,24 +334,30 @@ object Dialogs {
     private fun pairDialog(a: Activity, s: Settings) {
         val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(48, 24, 48, 0) }
         col.addView(TextView(a).apply {
-            text = "On the PC open Studio > Settings > Phone pairing > Pair a new phone, then type the code here. " +
+            text = "On the PC open Studio > Settings > Phone pairing > Pair a new phone, then type the 6 digits here and connect to the PC over Wi-Fi. " +
                 "Your phone then signs its Wi-Fi input, so nobody else on the network can drive your PC."
             textSize = 13f
         })
-        val input = EditText(a).apply { hint = "XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"; setSingleLine(); setText("") }
+        val input = EditText(a).apply { hint = "6-digit code"; setSingleLine(); setText(""); inputType = android.text.InputType.TYPE_CLASS_NUMBER }
         col.addView(input)
         val status = TextView(a).apply {
             textSize = 13f; alpha = 0.8f; setPadding(0, 12, 0, 0)
-            text = if (s.pairCode.isEmpty()) "Not paired." else (Pairing.status.ifEmpty { "A code is saved. Connect to the PC to use it." })
+            text = if (!s.isPaired) "Not paired." else (Pairing.status.ifEmpty { if (s.pairShortCode.isNotEmpty()) "Code saved. Connect to the PC over Wi-Fi to finish pairing." else "Paired. Connect to the PC to use it." })
         }
         col.addView(status)
         AlertDialog.Builder(a).setTitle("Pair with PC").setView(col)
             .setPositiveButton("Save code") { _, _ ->
-                val code = input.text.toString()
-                if (Pairing.parse(code) == null) android.widget.Toast.makeText(a, "That code is not valid. Check it on the PC.", android.widget.Toast.LENGTH_LONG).show()
-                else { s.pairCode = code.uppercase().filter { it != ' ' && it != '-' }; android.widget.Toast.makeText(a, "Saved. Reconnect to use it.", android.widget.Toast.LENGTH_LONG).show() }
+                val text = input.text.toString()
+                val short = Pairing.shortCode(text)
+                if (short != null) {   // new pairing: forget the old key, the next connection fetches the PC's salt and derives the new one
+                    s.forgetPairing(); s.pairShortCode = short
+                    android.widget.Toast.makeText(a, "Saved. Connect to the PC over Wi-Fi to finish pairing.", android.widget.Toast.LENGTH_LONG).show()
+                } else if (Pairing.parse(text) != null) {   // the 32-letter code of an older PC
+                    s.forgetPairing(); s.pairCode = text.uppercase().filter { it != ' ' && it != '-' }
+                    android.widget.Toast.makeText(a, "Saved. Reconnect to use it.", android.widget.Toast.LENGTH_LONG).show()
+                } else android.widget.Toast.makeText(a, "That code is not valid. Type the 6 digits shown on the PC.", android.widget.Toast.LENGTH_LONG).show()
             }
-            .setNeutralButton("Forget") { _, _ -> s.pairCode = ""; Pairing.status = "" }
+            .setNeutralButton("Forget") { _, _ -> s.forgetPairing(); Pairing.status = "" }
             .setNegativeButton("Cancel", null).show()
     }
 

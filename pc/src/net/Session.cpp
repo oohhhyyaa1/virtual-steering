@@ -113,14 +113,14 @@ void Session::onMessage(const v2::Message& m) {
         v2_ = true;
         caps_ = caps & v2::kPcCaps;
         if (!hub_.trust) caps_ &= ~v2::CapAuth;
-        authKnown_ = authed_ = haveSigned_ = false;
+        authKnown_ = authed_ = haveSigned_ = pendingKey_ = false;
         phoneName_ = dev;
         if ((caps_ & v2::CapAuth) && tail.u8() == 1) {
             uint8_t nonce[kNonceLen];
             for (auto& b : keyId_) b = tail.u8();
             for (auto& b : nonce) b = tail.u8();
             uint8_t secret[kSecretLen];
-            if (tail.ok() && hub_.trust->lookup(keyId_, secret) && crypto::randomBytes(pcNonce_, kNonceLen)) {
+            if (tail.ok() && hub_.trust->lookup(keyId_, secret, &pendingKey_) && crypto::randomBytes(pcNonce_, kNonceLen)) {
                 key_ = sessionKey(secret, nonce, pcNonce_);
                 authKnown_ = true;
             }
@@ -204,7 +204,10 @@ bool Session::onSignedInput(const v2::Message& m, Packet& out) {
     if (!v2_ || !authKnown_ || m.length != kPacketSize + kMacLen || !decode(m.payload, kPacketSize, out)) return false;
     uint8_t mac[kMacLen];
     inputMac(key_, m.payload, kPacketSize, mac);
-    if (!crypto::equalConstantTime(mac, m.payload + kPacketSize, kMacLen)) return false;
+    if (!crypto::equalConstantTime(mac, m.payload + kPacketSize, kMacLen)) {
+        if (pendingKey_ && !authed_) hub_.trust->noteFailure();   // someone is guessing the pairing code
+        return false;
+    }
     // The phone's packet counter only moves forward within a session: a recorded packet cannot be played again.
     if (haveSigned_ && static_cast<int16_t>(out.seq - lastSignedSeq_) <= 0) return false;
     lastSignedSeq_ = out.seq;
@@ -223,11 +226,18 @@ void Session::outgoing(std::vector<std::vector<uint8_t>>& out) {
         v2::Writer w;
         w.u8(v2::kProtoVersion).u8(1).u32(hub_.trust ? v2::kPcCaps : (v2::kPcCaps & ~v2::CapAuth)).str(VS_VERSION).str("PC");
         if (hub_.trust) {   // trailer for pairing-capable phones: u8 flags (bit0 key known, bit1 pairing required), pcNonce[16]
-            w.u8((authKnown_ ? 1 : 0) | (hub_.trust->requirePairing() ? 2 : 0));
+            uint8_t salt[kPairSaltLen];
+            const bool pairing = hub_.trust->pendingSalt(salt);   // a pairing code is showing: a phone that has no key yet may ask for the salt
+            w.u8((authKnown_ ? 1 : 0) | (hub_.trust->requirePairing() ? 2 : 0) | (pairing ? 4 : 0));
             for (auto b : pcNonce_) w.u8(b);
+            if (pairing) for (auto b : salt) w.u8(b);
         }
         out.push_back(v2::frame(v2::Hello, seq_++, w.bytes()));
     }
+
+    // Until a phone has proved itself, a PC that requires pairing says only HELLO (so the phone can learn the pairing salt):
+    // no telemetry, key names, profile or heartbeat go to a stranger.
+    if (hub_.trust && hub_.trust->requirePairing() && !authed_) return;
 
     // Feedback: v2 phones get FEEDBACK2 at up to 100 Hz, v1 phones the old 8-byte frame at 25 Hz.
     bool fb2 = v2_ && (caps_ & v2::CapFeedback2);

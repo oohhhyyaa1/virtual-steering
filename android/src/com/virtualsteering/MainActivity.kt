@@ -518,7 +518,8 @@ class MainActivity : Activity() {
     private fun startFeedbackReader() {
         val l = link ?: return
         // Fresh v2 session per link: HELLO, then profile + heartbeat if the PC speaks v2 (1.x PCs simply never answer).
-        val session = V2Session(state, { feedback.pingMs }, settings.pairKey(), { feedback.latency.percentiles() }) { id, _, mode ->
+        val session = V2Session(state, { feedback.pingMs }, settings.pairKey(), settings.pairShortCode.ifEmpty { null },
+            { key -> settings.pairKeyHex = Pairing.toHex(key); settings.pairShortCode = "" }, { feedback.latency.percentiles() }) { id, _, mode ->
             ui.post {
                 settings.profileId = id
                 if (mode == Protocol.MODE_CAR || mode == Protocol.MODE_PLANE || mode == Protocol.MODE_SHOOTER) { settings.mode = mode; state.mode = mode }

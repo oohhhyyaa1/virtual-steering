@@ -102,6 +102,19 @@ Digest hmacSha256(const uint8_t* key, size_t keyLen, const uint8_t* data, size_t
     return outer.finish();
 }
 
+void pbkdf2Sha256(const uint8_t* password, size_t passwordLen, const uint8_t* salt, size_t saltLen, uint32_t iterations, uint8_t out[32]) {
+    std::vector<uint8_t> msg(salt, salt + saltLen);
+    const uint8_t blockIndex[4] = {0, 0, 0, 1};
+    msg.insert(msg.end(), blockIndex, blockIndex + 4);
+    Digest u = hmacSha256(password, passwordLen, msg.data(), msg.size());
+    Digest t = u;
+    for (uint32_t i = 1; i < iterations; ++i) {
+        u = hmacSha256(password, passwordLen, u.data(), u.size());
+        for (size_t k = 0; k < 32; ++k) t[k] ^= u[k];
+    }
+    std::memcpy(out, t.data(), 32);
+}
+
 bool equalConstantTime(const uint8_t* a, const uint8_t* b, size_t n) {
     uint8_t diff = 0;
     for (size_t i = 0; i < n; ++i) diff |= static_cast<uint8_t>(a[i] ^ b[i]);

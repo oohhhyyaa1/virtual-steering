@@ -1316,7 +1316,7 @@ void pageSettings(StudioContext& c, const Live& L) {
             ImGui::PushFont(c.fontTitle ? c.fontTitle : ImGui::GetFont());
             ImGui::TextColored(col::blue, "%s", code.c_str());
             ImGui::PopFont();
-            label("Type this in the phone app: Settings > Pair with PC. Valid 10 minutes, works once.");
+            label("Type these 6 digits in the phone app: Settings > Pair with PC. Valid 10 minutes, works once, cancelled after 5 wrong tries.");
             if (ImGui::SmallButton("Cancel pairing")) ts.cancelPairing();
         } else if (ImGui::Button("Pair a new phone")) ts.beginPairing();
         auto devs = ts.devices();

@@ -182,6 +182,18 @@ int main() {
             crypto::Digest md{}; std::memcpy(md.data(), mac, 8);
             CHECK(hexOf(md).substr(0, 16) == "c4221bf7e3078464");
         }
+        {   // PBKDF2-HMAC-SHA256: RFC 7914 / well-known vectors, and one computed with Java's PBKDF2WithHmacSHA256 (what the phone uses)
+            uint8_t o[32]; auto h32 = [&](const uint8_t* b) { crypto::Digest d; std::memcpy(d.data(), b, 32); return hexOf(d); };
+            crypto::pbkdf2Sha256(reinterpret_cast<const uint8_t*>("password"), 8, reinterpret_cast<const uint8_t*>("salt"), 4, 1, o);
+            CHECK(h32(o) == "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b");
+            crypto::pbkdf2Sha256(reinterpret_cast<const uint8_t*>("password"), 8, reinterpret_cast<const uint8_t*>("salt"), 4, 2, o);
+            CHECK(h32(o) == "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43");
+            crypto::pbkdf2Sha256(reinterpret_cast<const uint8_t*>("password"), 8, reinterpret_cast<const uint8_t*>("salt"), 4, 4096, o);
+            CHECK(h32(o) == "c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a");
+            const uint8_t salt8[8] = {0, 1, 2, 3, 4, 5, 6, 7};
+            crypto::pbkdf2Sha256(reinterpret_cast<const uint8_t*>("123456"), 6, salt8, 8, 1000, o);
+            CHECK(h32(o) == "0408eb937562bade78cf9e5b0c3f51a05dec3b0c6e5e01ae3b7f0cd5a4db3520");
+        }
         std::vector<uint8_t> raw{1, 2, 3, 4, 5, 250, 251, 252}, back;
         CHECK(crypto::base32Decode(crypto::base32Encode(raw.data(), raw.size()), back) && back == raw);
         CHECK(!crypto::base32Decode("AB!C", back));
@@ -192,24 +204,34 @@ int main() {
             TrustStore ts(file);
             CHECK(!ts.requirePairing() && ts.devices().empty());
             std::string code = ts.beginPairing();
-            CHECK(code.size() == 32 + 7);   // 32 letters in 8 groups
+            CHECK(code.size() == 6 && code.find_first_not_of("0123456789") == std::string::npos);   // six digits
             Hub hub; hub.trust = &ts; InputState st; Session ses(hub, st, Source::WiFi);
-            // the phone types the code
-            std::vector<uint8_t> dec; CHECK(crypto::base32Decode(code, dec) && dec.size() == kKeyIdLen + kSecretLen);
-            uint8_t id[kKeyIdLen], secret[kSecretLen], phoneNonce[kNonceLen];
-            std::memcpy(id, dec.data(), kKeyIdLen); std::memcpy(secret, dec.data() + kKeyIdLen, kSecretLen);
-            crypto::randomBytes(phoneNonce, kNonceLen);
-            v2::Writer h; h.u8(2).u8(0).u32(0x3FF).str("2.1.0").str("Test phone").u8(1);
-            for (auto b : id) h.u8(b);
-            for (auto b : phoneNonce) h.u8(b);
-            auto fr = v2::frame(v2::Hello, 1, h.bytes()); v2::Message hm; size_t u = 0; v2::parse(fr.data(), fr.size(), hm, u);
-            ses.onMessage(hm);
-            std::vector<std::vector<uint8_t>> out; ses.outgoing(out);
-            // find the PC hello and read its trailer
-            uint8_t pcNonce[kNonceLen] = {}; bool known = false;
-            for (auto& f : out) { v2::Message m; size_t used = 0; if (v2::parse(f.data(), f.size(), m, used) == v2::Parse::Ok && m.type == v2::Hello) {
-                v2::Reader r(m.payload, m.length); r.u8(); r.u8(); r.u32(); r.str(); r.str(); known = r.u8() & 1; for (auto& b : pcNonce) b = r.u8(); CHECK(r.ok()); } }
-            CHECK(known);
+            uint8_t phoneNonce[kNonceLen]; crypto::randomBytes(phoneNonce, kNonceLen);
+            std::vector<std::vector<uint8_t>> out;
+            auto sendHello = [&](const uint8_t keyId[kKeyIdLen]) {
+                v2::Writer h; h.u8(2).u8(0).u32(0x3FF).str("2.1.0").str("Test phone").u8(1);
+                for (size_t i = 0; i < kKeyIdLen; ++i) h.u8(keyId[i]);
+                for (auto b : phoneNonce) h.u8(b);
+                auto fr = v2::frame(v2::Hello, 1, h.bytes()); v2::Message hm; size_t u = 0; v2::parse(fr.data(), fr.size(), hm, u);
+                ses.onMessage(hm); out.clear(); ses.outgoing(out);
+            };
+            struct PcHello { bool known = false, pairing = false; uint8_t nonce[kNonceLen] = {}, salt[kPairSaltLen] = {}; };
+            auto readPcHello = [&]() { PcHello r;
+                for (auto& f : out) { v2::Message m; size_t used = 0; if (v2::parse(f.data(), f.size(), m, used) == v2::Parse::Ok && m.type == v2::Hello) {
+                    v2::Reader rd(m.payload, m.length); rd.u8(); rd.u8(); rd.u32(); rd.str(); rd.str(); uint8_t fl = rd.u8(); r.known = fl & 1; r.pairing = fl & 4;
+                    for (auto& b : r.nonce) b = rd.u8(); if (r.pairing) for (auto& b : r.salt) b = rd.u8(); CHECK(rd.ok()); } }
+                return r; };
+            // 1. a phone that only has the code knows no key id yet: the PC says "pairing is open" and hands out the public salt
+            const uint8_t none[kKeyIdLen] = {0, 0, 0, 0};
+            sendHello(none);
+            PcHello first = readPcHello(); CHECK(!first.known && first.pairing);
+            // 2. the phone derives the key from the code and the salt, then says HELLO again with that key id
+            uint8_t id[kKeyIdLen], secret[kSecretLen];
+            deriveFromCode(code, first.salt, id, secret);
+            sendHello(id);
+            PcHello second = readPcHello(); CHECK(second.known);
+            uint8_t pcNonce[kNonceLen]; std::memcpy(pcNonce, second.nonce, kNonceLen);
+            bool known = second.known; CHECK(known);
             auto key = sessionKey(secret, phoneNonce, pcNonce);
             std::deque<std::vector<uint8_t>> keep;   // stable addresses
             auto sign = [&](uint16_t seq, const crypto::Digest& k) {
@@ -519,6 +541,56 @@ int main() {
         vs::InputState w; p.seq = 65530; p.steer = 5; w.submit(p, vs::Source::WiFi, "t"); p.seq = 2; p.steer = 6; w.submit(p, vs::Source::WiFi, "t");   // wraparound is forward, not a restart
         CHECK(w.snapshot().packet.steer == 6);
         std::printf("phone restart: accepted, late packets still dropped\n");
+    }
+
+    // Guessing the 6-digit code online: five wrong signed packets cancel the pending pairing; a short code is slow to stretch.
+    {
+        using namespace vs;
+        auto file = std::filesystem::temp_directory_path() / "vs_trust_guess.txt"; std::filesystem::remove(file);
+        TrustStore ts(file);
+        auto t0 = std::chrono::steady_clock::now();
+        std::string code = ts.beginPairing();
+        double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+        CHECK(code.size() == 6 && ts.pairingActive() && ms < 3000);
+        uint8_t salt[kPairSaltLen]; CHECK(ts.pendingSalt(salt));
+        Hub hub; hub.trust = &ts; InputState st; Session ses(hub, st, Source::WiFi);
+        uint8_t nonce[kNonceLen] = {}; 
+        v2::Writer h; h.u8(2).u8(0).u32(0x3FF).str("2.1.0").str("attacker").u8(1);
+        for (size_t i = 0; i < kKeyIdLen; ++i) h.u8(salt[i]);     // the salt (and so the key id) is public
+        for (auto b : nonce) h.u8(b);
+        auto fr = v2::frame(v2::Hello, 1, h.bytes()); v2::Message hm; size_t u = 0; v2::parse(fr.data(), fr.size(), hm, u); ses.onMessage(hm);
+        std::vector<std::vector<uint8_t>> out; ses.outgoing(out);
+        // the attacker does not know the secret: it signs with a wrong guess
+        std::deque<std::vector<uint8_t>> keep;
+        for (int i = 0; i < kMaxPairFailures; ++i) {
+            CHECK(ts.pairingActive() == (i < kMaxPairFailures));
+            Packet p = neutralPacket(); p.seq = uint16_t(10 + i);
+            std::vector<uint8_t> pay(reinterpret_cast<uint8_t*>(&p), reinterpret_cast<uint8_t*>(&p) + kPacketSize);
+            crypto::Digest wrong = crypto::sha256(&salt[0], 1); uint8_t mac[kMacLen]; inputMac(wrong, pay.data(), pay.size(), mac); pay.insert(pay.end(), mac, mac + kMacLen);
+            keep.push_back(v2::frame(v2::SignedInput, uint16_t(2 + i), pay)); v2::Message m; size_t used = 0; v2::parse(keep.back().data(), keep.back().size(), m, used);
+            Packet got; CHECK(!ses.onSignedInput(m, got));
+        }
+        CHECK(!ts.pairingActive() && code.size() == 6);   // cancelled: the real phone must start a new pairing
+        uint8_t s2[kPairSaltLen]; CHECK(!ts.pendingSalt(s2));
+        std::filesystem::remove(file);
+        std::printf("pairing code: 6 digits, stretched in %.0f ms, cancelled after %d wrong guesses\n", ms, kMaxPairFailures);
+    }
+
+    // A PC that requires pairing says only HELLO to a phone that has not proved itself.
+    {
+        using namespace vs;
+        auto file = std::filesystem::temp_directory_path() / "vs_trust_strict.txt"; std::filesystem::remove(file);
+        TrustStore ts(file); ts.setRequirePairing(true);
+        Hub hub; hub.trust = &ts; TelemetryFrame tf; InputState st; Session ses(hub, st, Source::WiFi);
+        v2::Writer h; h.u8(2).u8(0).u32(0x3FF).str("2.1.0").str("stranger");
+        auto fr = v2::frame(v2::Hello, 1, h.bytes()); v2::Message hm; size_t u = 0; v2::parse(fr.data(), fr.size(), hm, u); ses.onMessage(hm);
+        std::vector<std::vector<uint8_t>> out; ses.outgoing(out);
+        int hello = 0, other = 0;
+        for (auto& f : out) { v2::Message m; size_t used = 0; if (v2::parse(f.data(), f.size(), m, used) == v2::Parse::Ok) (m.type == v2::Hello ? hello : other)++; else other++; }
+        CHECK(hello == 1 && other == 0);
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        out.clear(); ses.outgoing(out); CHECK(out.empty());   // and nothing else follows (no heartbeat, keys or profile)
+        std::filesystem::remove(file);
     }
 
     // Failsafe: buttons and gas go first, the wheel is held then eased to center, everything is neutral at the end.

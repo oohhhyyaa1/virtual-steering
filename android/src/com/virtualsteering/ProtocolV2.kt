@@ -33,7 +33,9 @@ class Telemetry(
 }
 
 class V2Session(private val state: ControlState, private val ping: () -> Float = { -1f },
-                private val pair: Pairing.Key? = null,
+                pair: Pairing.Key? = null,
+                shortCode: String? = null,
+                private val onKeyDerived: (Pairing.Key) -> Unit = {},
                 private val percentiles: () -> IntArray? = { null },
                 private val onProfile: (id: String, name: String, mode: Int) -> Unit) {
     @Volatile var telemetry: Telemetry? = null; private set
@@ -50,6 +52,10 @@ class V2Session(private val state: ControlState, private val ping: () -> Float =
     @Volatile var pcVersion = ""; private set
     // Pairing: the nonce we sent in HELLO, the session key once the PC's HELLO arrived, and what the PC told us.
     private val phoneNonce = Pairing.newNonce()
+    @Volatile private var pair: Pairing.Key? = pair
+    @Volatile private var shortCode: String? = shortCode
+    @Volatile private var deriving = false
+    @Volatile private var rehello = false   // the key was just derived: introduce ourselves again with it (handled in tick)
     @Volatile private var sessionKey: ByteArray? = null
     @Volatile private var pcRequiresPairing = false
     @Volatile private var lastRxAt = 0L
@@ -137,6 +143,7 @@ class V2Session(private val state: ControlState, private val ping: () -> Float =
     /** Sender thread, ~120 Hz. */
     fun tick() {
         val now = System.nanoTime()
+        if (rehello) { rehello = false; negotiated = false; helloTries = 0; nextHello = 0L }
         // The PC app was restarted, or the network was gone for a while: introduce ourselves again.
         if (negotiated && caps and V2.CAP_HEARTBEAT != 0 && pcHeartbeatAt != 0L && now - pcHeartbeatAt > 4_000_000_000L) {
             negotiated = false; helloTries = 0; nextHello = now
@@ -146,7 +153,9 @@ class V2Session(private val state: ControlState, private val ping: () -> Float =
             helloTries++
             nextHello = now + if (helloTries < 6) 700_000_000L else 5_000_000_000L
             val hello = V2.Writer().u8(2).u8(0).u32(V2.PHONE_CAPS).str(V2.APP_VERSION).str(android.os.Build.MODEL ?: "Android")
-            if (pair != null) { hello.u8(1); for (b in pair.id) hello.u8(b.toInt()); for (b in phoneNonce) hello.u8(b.toInt()) }
+            // A phone that only has a 6-digit code sends a zero key id: the PC then answers with the pairing's salt.
+            val pk = pair
+            if (pk != null || shortCode != null) { hello.u8(1); for (b in (pk?.id ?: ByteArray(4))) hello.u8(b.toInt()); for (b in phoneNonce) hello.u8(b.toInt()) }
             outbox += V2.frame(V2.HELLO, hello.bytes())
         }
         if (!negotiated) return
@@ -184,12 +193,30 @@ class V2Session(private val state: ControlState, private val ping: () -> Float =
                 // Optional trailer from pairing-capable PCs: u8 flags (bit0 key known, bit1 pairing required), pcNonce[16]
                 val flags = r.u8()
                 val pcNonce = ByteArray(16) { r.u8().toByte() }
+                val salt = if (flags and 4 != 0) ByteArray(Pairing.SALT_LEN) { r.u8().toByte() } else null   // pairing is open on the PC
                 if (r.ok && caps and V2.CAP_AUTH != 0) {
                     pcRequiresPairing = flags and 2 != 0
-                    sessionKey = if (pair != null && flags and 1 != 0) Pairing.sessionKey(pair.secret, phoneNonce, pcNonce) else null
+                    val pk = pair
+                    sessionKey = if (pk != null && flags and 1 != 0) Pairing.sessionKey(pk.secret, phoneNonce, pcNonce) else null
+                    // We hold a short code and the PC offers its salt but does not know a key of ours: derive the key (a moment of
+                    // work, so off this thread), remember it, and say HELLO again with it.
+                    val code = shortCode
+                    if (salt != null && code != null && flags and 1 == 0 && !deriving) {
+                        deriving = true
+                        Pairing.status = "Pairing…"
+                        Thread {
+                            try {
+                                val key = Pairing.deriveFromCode(code, salt)
+                                pair = key; shortCode = null
+                                onKeyDerived(key)
+                                rehello = true
+                            } finally { deriving = false }
+                        }.apply { isDaemon = true; start() }
+                    }
                     Pairing.status = when {
                         sessionKey != null -> "Paired: input is signed"
-                        pair == null && pcRequiresPairing -> "This PC needs pairing: enter its code"
+                        pair == null && shortCode != null -> "Pairing…"
+                        pair == null && pcRequiresPairing -> "This PC needs pairing: enter its 6-digit code"
                         pair != null -> "This PC does not know the saved code: make a new one on the PC"
                         else -> "Not paired"
                     }

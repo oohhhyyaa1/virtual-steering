@@ -25,6 +25,7 @@
 #include <chrono>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -192,6 +193,19 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     hub.ffb = &ffb;
     vs::TrustStore trust(vs::platform::configDir() / "trusted_phones.txt");
     hub.trust = &trust;
+    // Scripting aid: `VirtualSteering.exe --pair-file=<path>` starts a pairing at launch and writes the 6-digit code to that file
+    // (the window shows it too). `--require-pairing` / `--allow-unpaired` set the Wi-Fi policy.
+    if (cmdLine) {
+        if (const wchar_t* pf = wcsstr(cmdLine, L"--pair-file=")) {
+            std::wstring path = pf + 12;
+            if (!path.empty() && path[0] == L'"') { path.erase(0, 1); path = path.substr(0, path.find(L'"')); }
+            else path = path.substr(0, path.find(L' '));
+            std::string code = trust.beginPairing();
+            if (!code.empty()) { std::ofstream f{std::filesystem::path(path), std::ios::trunc}; f << code; }
+        }
+        if (wcsstr(cmdLine, L"--require-pairing")) trust.setRequirePairing(true);
+        if (wcsstr(cmdLine, L"--allow-unpaired")) trust.setRequirePairing(false);
+    }
     telemetry.start();
 
     vs::Profile general = profiles.get("general");

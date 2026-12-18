@@ -85,28 +85,59 @@ bool TrustStore::pendingValid() const {
     return havePending_ && std::chrono::steady_clock::now() - pendingAt_ < kPairingWindow;
 }
 
+void deriveFromCode(const std::string& code, const uint8_t salt[kPairSaltLen], uint8_t id[kKeyIdLen], uint8_t secret[kSecretLen], uint32_t iterations) {
+    uint8_t key[32];
+    crypto::pbkdf2Sha256(reinterpret_cast<const uint8_t*>(code.data()), code.size(), salt, kPairSaltLen, iterations, key);
+    std::memcpy(id, salt, kKeyIdLen);
+    std::memcpy(secret, key, kSecretLen);
+}
+
 std::string TrustStore::beginPairing() {
+    // Six uniformly random digits (reject bytes >= 250 so every digit is equally likely) and a random salt.
+    std::string code;
+    while (code.size() < 6) {
+        uint8_t b;
+        if (!crypto::randomBytes(&b, 1)) return {};
+        if (b < 250) code += static_cast<char>('0' + b % 10);
+    }
+    uint8_t salt[kPairSaltLen];
+    if (!crypto::randomBytes(salt, sizeof salt)) return {};
+    TrustedDevice d;
+    deriveFromCode(code, salt, d.id, d.secret);          // the slow part: done before taking the lock
     std::lock_guard lock(mu_);
-    uint8_t raw[kKeyIdLen + kSecretLen];
-    if (!crypto::randomBytes(raw, sizeof raw)) return {};
-    std::memcpy(pending_.id, raw, kKeyIdLen);
-    std::memcpy(pending_.secret, raw + kKeyIdLen, kSecretLen);
-    pendingCode_ = group(crypto::base32Encode(raw, sizeof raw));
+    pending_ = d;
+    std::memcpy(pendingSalt_, salt, kPairSaltLen);
+    pendingCode_ = code;
     pendingAt_ = std::chrono::steady_clock::now();
+    failures_ = 0;
     havePending_ = true;
     return pendingCode_;
+}
+
+bool TrustStore::pendingSalt(uint8_t saltOut[kPairSaltLen]) {
+    std::lock_guard lock(mu_);
+    if (!pendingValid()) return false;
+    std::memcpy(saltOut, pendingSalt_, kPairSaltLen);
+    return true;
+}
+
+void TrustStore::noteFailure() {
+    std::lock_guard lock(mu_);
+    if (havePending_ && ++failures_ >= kMaxPairFailures) { havePending_ = false; pendingCode_.clear(); }
 }
 
 void TrustStore::cancelPairing() { std::lock_guard lock(mu_); havePending_ = false; pendingCode_.clear(); }
 bool TrustStore::pairingActive() { std::lock_guard lock(mu_); return pendingValid(); }
 std::string TrustStore::pairingCode() { std::lock_guard lock(mu_); return pendingValid() ? pendingCode_ : std::string(); }
 
-bool TrustStore::lookup(const uint8_t id[kKeyIdLen], uint8_t secretOut[kSecretLen]) {
+bool TrustStore::lookup(const uint8_t id[kKeyIdLen], uint8_t secretOut[kSecretLen], bool* isPending) {
+    if (isPending) *isPending = false;
     std::lock_guard lock(mu_);
     for (auto& d : trusted_)
         if (crypto::equalConstantTime(d.id, id, kKeyIdLen)) { std::memcpy(secretOut, d.secret, kSecretLen); return true; }
     if (pendingValid() && crypto::equalConstantTime(pending_.id, id, kKeyIdLen)) {
         std::memcpy(secretOut, pending_.secret, kSecretLen);
+        if (isPending) *isPending = true;
         return true;
     }
     return false;

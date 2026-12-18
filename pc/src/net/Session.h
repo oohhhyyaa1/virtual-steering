@@ -129,6 +129,7 @@ private:
     uint8_t keyId_[kKeyIdLen] = {};
     uint8_t pcNonce_[kNonceLen] = {};
     crypto::Digest key_{};
+    bool pendingKey_ = false;       // the key being used is the not-yet-confirmed pairing code (wrong guesses are counted)
     std::string phoneName_;
     uint16_t lastSignedSeq_ = 0;
     bool haveSigned_ = false;

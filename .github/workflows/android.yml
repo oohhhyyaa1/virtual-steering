@@ -90,6 +90,10 @@ jobs:
         run: |
           kotlinc android/src/com/virtualsteering/SendRatePolicy.kt android/test/SendRatePolicyTest.kt -include-runtime -nowarn -d rate.jar
           java -jar rate.jar
+      - name: Pairing key derivation
+        run: |
+          kotlinc android/src/com/virtualsteering/Pairing.kt android/test/PairingTest.kt -include-runtime -nowarn -d pairing.jar
+          java -jar pairing.jar
       - uses: actions/upload-artifact@v4
         with:
           name: virtual-steering-apk-unsigned

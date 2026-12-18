@@ -78,6 +78,10 @@ jobs:
         run: |
           kotlinc android/src/com/virtualsteering/TouchOwnership.kt android/test/TouchOwnershipTest.kt -include-runtime -nowarn -d touch.jar
           java -jar touch.jar
+      - name: Weapon wheel state
+        run: |
+          kotlinc android/src/com/virtualsteering/WheelMath.kt android/src/com/virtualsteering/WeaponWheelState.kt android/test/WeaponWheelStateTest.kt -include-runtime -nowarn -d ww.jar
+          java -jar ww.jar
       - uses: actions/upload-artifact@v4
         with:
           name: virtual-steering-apk-unsigned

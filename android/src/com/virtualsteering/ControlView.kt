@@ -83,20 +83,8 @@ class ControlView(
     @Volatile private var lookX = 0f
     @Volatile private var lookY = 0f
 
-    // Weapon wheel: open while its button is held (or latched); the right stick then points at a slot.
-    @Volatile private var wheelCtl: Ctl? = null
-    private var wheelPid = -1                    // finger holding the wheel button, -1 = latched
-    private val wheelPress = FloatArray(2)
-    private val wheelFingers = HashMap<Int, String>()   // other fingers on the overlay: ring / PREV / NEXT / PAGE
-    @Volatile private var wheelX = 0f
-    @Volatile private var wheelY = 0f
-    @Volatile private var wheelBits = 0
-    private var wheelSlot = -1                   // slot under the finger (WheelMath), for the haptic tick
-    // When the wheel button is let go the game picks the slot the stick points at. A real stick does not snap back in the
-    // same instant, so the choice is held for a moment after release.
-    @Volatile private var commitX = 0f
-    @Volatile private var commitY = 0f
-    @Volatile private var commitUntil = 0L
+    // Weapon wheel: open while its button is held (or latched); the right stick then points at a slot. State and rules: WeaponWheelState.kt.
+    private val wheel = WeaponWheelState<Ctl>()
     private fun wheelR() = height * 0.29f
     private fun wheelCx() = width / 2f
     private fun wheelCy() = height * 0.60f
@@ -109,37 +97,21 @@ class ControlView(
         if (settings.wheelPage != 0) l += Triple("PAGE", at(cx + off, cy - 88 * dp), settings.wheelPage)
         return l
     }
-    private fun openWheel(c: Ctl, pid: Int, x: Float, y: Float) {
-        wheelPid = pid; wheelPress[0] = x; wheelPress[1] = y
-        wheelX = 0f; wheelY = 0f; wheelBits = 0; wheelSlot = -1
-        wheelFingers.clear()
-        wheelCtl = c
-    }
-    private fun closeWheel() { wheelCtl = null; wheelPid = -1; wheelFingers.clear(); wheelBits = 0; wheelX = 0f; wheelY = 0f; wheelSlot = -1 }
-    /** Points the stick along (dx, dy) once the finger is [min] px away; a tiny move keeps the last choice. */
+    private fun openWheel(c: Ctl, pid: Int, x: Float, y: Float) = wheel.open(c, pid, x, y)
+    private fun closeWheel() = wheel.close()
+    /** Points the stick along (dx, dy) once the finger is [min] px away; a tick for each slot passed. */
     private fun pointWheel(dx: Float, dy: Float, min: Float) {
-        val len = kotlin.math.hypot(dx, dy)
-        if (len < min) return
-        wheelX = dx / len; wheelY = -dy / len
-        val s = WheelMath.slot(dx, dy, min, wheelSlot)
-        if (s >= 0 && s != wheelSlot) {
-            if (wheelSlot >= 0) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)   // a tick for each slot passed
-            wheelSlot = s
-        }
+        if (wheel.point(dx, dy, min)) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
     }
-    private fun updateWheelBits() {
-        var b = 0
-        for ((name, _, bit) in wheelKeys()) if (wheelFingers.containsValue(name)) b = b or bit
-        wheelBits = b
-    }
+    private fun updateWheelBits() = wheel.updateBits(wheelKeys().map { it.first to it.third })
     /** A new finger while the wheel is open. True = the overlay took it. */
     private fun wheelDown(pid: Int, x: Float, y: Float): Boolean {
-        val w = wheelCtl ?: return false
-        if (w.rect.contains(x, y) && wheelPid == -1) { closeWheel(); return true }
+        val w = wheel.control ?: return false
+        if (w.rect.contains(x, y) && wheel.latched) { closeWheel(); return true }
         val key = wheelKeys().firstOrNull { it.second.contains(x, y) }
         val dx = x - wheelCx(); val dy = y - wheelCy()
-        if (key != null) { wheelFingers[pid] = key.first; performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
-        else if (kotlin.math.hypot(dx, dy) < wheelR() * 1.15f) { wheelFingers[pid] = "ring"; pointWheel(dx, dy, wheelR() * 0.2f) }
+        if (key != null) { wheel.addFinger(pid, key.first); performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
+        else if (kotlin.math.hypot(dx, dy) < wheelR() * 1.15f) { wheel.addFinger(pid, "ring"); pointWheel(dx, dy, wheelR() * 0.2f) }
         else return hit(x, y)?.kind != Kind.MOVE   // walking still works, everything else waits
         updateWheelBits()
         return true
@@ -548,11 +520,11 @@ class ControlView(
         val tickNow = System.nanoTime()
         val dt = ((tickNow - lastAimTick) / 1e9f).coerceIn(0f, 0.05f)
         lastAimTick = tickNow
-        wheelCtl?.let { w ->   // weapon wheel: the stick points at the slot, the camera stays put
+        wheel.control?.let { w ->   // weapon wheel: the stick points at the slot, the camera stays put
             aimVX = 0f; aimVY = 0f; bankX = 0f; bankY = 0f
             w.tapped = false   // counted here; must not press again after the wheel closes
-            val b = w.bit or wheelBits
-            state.rudder = wheelX; state.aimY = wheelY
+            val b = w.bit or wheel.bits
+            state.rudder = wheel.x; state.aimY = wheel.y
             state.throttle = if (b and Protocol.RT != 0) 1f else 0f
             state.brake = if (b and Protocol.LT != 0) 1f else 0f
             state.buttons = b and Protocol.WIRE_BITS
@@ -613,7 +585,7 @@ class ControlView(
         state.throttle = if (fire || bits and Protocol.RT != 0) 1f else 0f
         state.brake = if (adsOn || bits and Protocol.LT != 0) 1f else 0f
         state.buttons = bits and Protocol.WIRE_BITS
-        if (System.nanoTime() < commitUntil) { state.rudder = commitX; state.aimY = commitY; aimVX = 0f; aimVY = 0f }
+        if (wheel.commitActive(System.nanoTime())) { state.rudder = wheel.commitStickX; state.aimY = wheel.commitStickY; aimVX = 0f; aimVY = 0f }
     }
 
     /** Gentle acceleration (expo) plus a floor so slow aim gets past the game's own dead zone. */
@@ -673,8 +645,8 @@ class ControlView(
             }
             MotionEvent.ACTION_MOVE -> for (i in 0 until e.pointerCount) {
                 val id = e.getPointerId(i)
-                if (wheelCtl != null && id == wheelPid) pointWheel(e.getX(i) - wheelPress[0], e.getY(i) - wheelPress[1], 22 * dp)
-                if (wheelFingers[id] == "ring") pointWheel(e.getX(i) - wheelCx(), e.getY(i) - wheelCy(), wheelR() * 0.2f)
+                if (wheel.isOpen && id == wheel.holder) pointWheel(e.getX(i) - wheel.pressX, e.getY(i) - wheel.pressY, 22 * dp)
+                if (wheel.fingerName(id) == "ring") pointWheel(e.getX(i) - wheelCx(), e.getY(i) - wheelCy(), wheelR() * 0.2f)
                 touches.controlOf(id)?.let { track(it, e, i, first = false) }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP ->
@@ -787,7 +759,6 @@ class ControlView(
         closeWheel()
         dragStart.clear(); wheelLast.clear(); aimLast.clear(); aimTime.clear(); lookFrom.clear(); pedalFilters.values.forEach { it.reset() }
         touches.clearAim()
-        commitUntil = 0L   // an interruption must never leave a selection on the stick
         lookX = 0f; lookY = 0f
         synchronized(aimLock) { fingerVX = 0f; fingerVY = 0f; clearBank = true }
         if (!settings.adsToggle) adsOn = false
@@ -811,15 +782,9 @@ class ControlView(
         aimLast.remove(pointerId); aimTime.remove(pointerId)
         lookFrom.remove(pointerId)
         if (touches.releaseAim(pointerId)) { lookX = 0f; lookY = 0f }
-        if (wheelFingers.remove(pointerId) != null) updateWheelBits()
-        if (wheelCtl != null && pointerId == wheelPid) {
-            if (settings.wheelLatch && fire) wheelPid = -1
-            else {
-                // Released normally with a slot chosen: keep that choice on the stick for a moment so the game can read it.
-                if (fire && (wheelX != 0f || wheelY != 0f)) { commitX = wheelX; commitY = wheelY; commitUntil = System.nanoTime() + COMMIT_NS }
-                closeWheel()
-            }
-        }
+        if (wheel.removeFinger(pointerId)) updateWheelBits()
+        // The finger on the wheel button lifted: a normal release keeps the choice on the stick for a moment (WeaponWheelState).
+        wheel.releaseHolder(pointerId, fire, settings.wheelLatch, System.nanoTime())
         val c = touches.up(pointerId) ?: return
         if (touches.holds(c)) return  // another finger still on it
         c.pressed = false
@@ -878,7 +843,7 @@ class ControlView(
             canvas.restore()
         }
         if (editing) { drawEditor(canvas); canvas.restore(); postInvalidateOnAnimation(); return }
-        if (wheelCtl != null) drawWeaponWheel(canvas)
+        if (wheel.isOpen) drawWeaponWheel(canvas)
         setText(12.5f, Ui.TEXT_DIM)
         text.textAlign = Paint.Align.RIGHT
         val st = if (settings.cockpitMode && !editing) "" else status()
@@ -1065,14 +1030,14 @@ class ControlView(
 
     /** The weapon wheel over the dimmed controls: eight slots, the chosen one lit, and previous / next / page. */
     private fun drawWeaponWheel(cv: Canvas) {
-        val w = wheelCtl ?: return
+        val w = wheel.control ?: return
         val cx = wheelCx(); val cy = wheelCy(); val r = wheelR()
         fill.shader = null; fill.color = Color.argb(185, 6, 8, 12)
         cv.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fill)
         controls.firstOrNull { it.kind == Kind.MOVE }?.let { drawMove(cv, it) }
         drawButton(cv, w, lit = true)
-        val chosen = wheelX != 0f || wheelY != 0f
-        val ang = Math.toDegrees(kotlin.math.atan2(-wheelY, wheelX).toDouble()).toFloat()
+        val chosen = wheel.chosen
+        val ang = Math.toDegrees(kotlin.math.atan2(-wheel.y, wheel.x).toDouble()).toFloat()
         val rm = r * 0.74f
         arcRect.set(cx - rm, cy - rm, cx + rm, cy + rm)
         stroke.strokeCap = Paint.Cap.BUTT; stroke.strokeWidth = r * 0.5f
@@ -1083,9 +1048,9 @@ class ControlView(
         stroke.strokeCap = Paint.Cap.ROUND
         fill.color = Color.rgb(16, 19, 25); cv.drawCircle(cx, cy, r * 0.42f, fill)
         label(cv, w.label, cx, cy - 2 * dp, r * 0.76f, 13f)
-        label(cv, if (wheelPid == -1) "tap a slot" else "slide to a slot", cx, cy + 14 * dp, r * 0.76f, 10f, Ui.TEXT_DIM, false)
+        label(cv, if (wheel.latched) "tap a slot" else "slide to a slot", cx, cy + 14 * dp, r * 0.76f, 10f, Ui.TEXT_DIM, false)
         for ((name, rect, bit) in wheelKeys()) {
-            val on = wheelFingers.containsValue(name)
+            val on = wheel.hasKeyHeld(name)
             fill.color = if (on) Ui.ACCENT_DARK else Color.argb(235, 24, 28, 36)
             cv.drawRect(rect, fill)
             stroke.color = if (on) Ui.ACCENT else Color.argb(90, 255, 255, 255); stroke.strokeWidth = 1.5f * dp
@@ -1378,7 +1343,6 @@ class ControlView(
     }
 
     companion object {
-        private const val COMMIT_NS = 70_000_000L   // how long a released weapon-wheel choice stays on the stick
         private val BADGE_BITS = (0..17).map { 1 shl it }
 
         /** Finger contact size in pixels; falls back to the normalized size on devices without touchMajor. */

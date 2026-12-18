@@ -1,9 +1,13 @@
 #include "telemetry/Telemetry.h"
 #include "telemetry/ScsShared.h"
 
-#include <winsock2.h>
-#include <ws2tcpip.h>
+#include "net/Sock.h"
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <thread>
+static void Sleep(unsigned ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }
+#endif
 
 #include <cmath>
 #include <cstring>
@@ -14,6 +18,7 @@ namespace {
 
 template <class T> T at(const uint8_t* base, size_t off) { T v; std::memcpy(&v, base + off, sizeof v); return v; }
 
+#ifdef _WIN32   // Assetto Corsa and the SCS plugin use Windows shared memory
 // ---------- Assetto Corsa: shared memory (Local\acpmf_physics / graphics / static) ----------
 // Offsets follow the official SharedMemory.h layout (SPageFilePhysics, SPageFileGraphic, SPageFileStatic).
 class AcSharedMemory : public Adapter {
@@ -96,6 +101,8 @@ private:
     std::string state_ = "Waiting for Assetto Corsa";
 };
 
+#endif
+
 // ---------- UDP base: listens on 127.0.0.1/any port, non-blocking ----------
 class UdpAdapter : public Adapter {
 public:
@@ -103,7 +110,7 @@ public:
         sock_ = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
         sockaddr_in a{};
         a.sin_family = AF_INET;
-        a.sin_port = htons(static_cast<u_short>(port));
+        a.sin_port = htons(static_cast<uint16_t>(port));
         a.sin_addr.s_addr = htonl(INADDR_ANY);
         if (sock_ == INVALID_SOCKET || bind(sock_, reinterpret_cast<sockaddr*>(&a), sizeof a) != 0) {
             state_ = "UDP port " + std::to_string(port) + " is busy";
@@ -111,8 +118,12 @@ public:
             sock_ = INVALID_SOCKET;
             return;
         }
+#ifdef _WIN32
         u_long on = 1;
         ioctlsocket(sock_, FIONBIO, &on);
+#else
+        fcntl(sock_, F_SETFL, fcntl(sock_, F_GETFL, 0) | O_NONBLOCK);
+#endif
         state_ = "Listening on UDP " + std::to_string(port) + ", waiting for the game";
     }
     ~UdpAdapter() override { if (sock_ != INVALID_SOCKET) closesocket(sock_); }
@@ -225,6 +236,7 @@ private:
 
 namespace {
 
+#ifdef _WIN32
 // ETS2 / ATS through our own SCS SDK plugin (pc/plugins/scs), which publishes telemetry/ScsShared.h.
 class ScsPlugin : public Adapter {
 public:
@@ -289,6 +301,7 @@ private:
     std::string state_ = "Waiting for ETS2 / ATS with the Virtual Steering plugin installed";
 };
 
+#endif
 } // namespace
 
 const char* adapterDisplayName(const std::string& t) {
@@ -340,10 +353,13 @@ void TelemetryManager::run() {
         if (type != haveType_ || port != havePort_) {   // profile changed: swap adapters
             adapter_.reset();
             try {
+#ifdef _WIN32
                 if (type == "ac_shm") adapter_ = std::make_unique<AcSharedMemory>();
-                else if (type == "outgauge") adapter_ = std::make_unique<OutGauge>(port ? port : 4444);
-                else if (type == "forza") adapter_ = std::make_unique<ForzaDataOut>(port ? port : 5300);
                 else if (type == "scs") adapter_ = std::make_unique<ScsPlugin>();
+                else
+#endif
+                if (type == "outgauge") adapter_ = std::make_unique<OutGauge>(port ? port : 4444);
+                else if (type == "forza") adapter_ = std::make_unique<ForzaDataOut>(port ? port : 5300);
             } catch (...) { adapter_.reset(); }
             haveType_ = type;
             havePort_ = port;

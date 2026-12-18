@@ -6,6 +6,38 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Static CRT so the .exe runs without the VC++ redistributable.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
+if(NOT WIN32)
+    # Linux: terminal app + uinput virtual controller (no window, no driver). Windows-only parts are left out:
+    # Studio UI, ViGEm, keyboard output, Bluetooth, game profiles, AC / SCS shared-memory telemetry.
+    find_package(Threads REQUIRED)
+    add_executable(virtual-steering
+        src/linux/main.cpp
+        src/linux/UinputPad.cpp
+        src/linux/AdbLinux.cpp
+        src/linux/ScreenshotLinux.cpp
+        src/InputState.cpp
+        src/net/Net.cpp
+        src/net/UdpServer.cpp
+        src/net/TcpServer.cpp
+        src/net/Discovery.cpp
+        src/net/Session.cpp
+        src/telemetry/Telemetry.cpp
+        src/feedback/ForceFeedback.cpp)
+    target_include_directories(virtual-steering PRIVATE src)
+    target_link_libraries(virtual-steering PRIVATE Threads::Threads)
+    target_compile_options(virtual-steering PRIVATE -Wall -Wextra -Wno-unused-parameter)
+
+    add_executable(protocol_test tools/protocol_test.cpp)
+    target_include_directories(protocol_test PRIVATE src)
+    target_link_libraries(protocol_test PRIVATE Threads::Threads)
+
+    add_executable(linux_pad_test tools/linux_pad_test.cpp)
+    target_include_directories(linux_pad_test PRIVATE src)
+
+    install(TARGETS virtual-steering RUNTIME DESTINATION bin)
+    return()
+endif()
+
 include(FetchContent)
 # Third-party sources only; we compile them ourselves (SOURCE_SUBDIR points nowhere so their CMake is skipped).
 FetchContent_Declare(vigemclient

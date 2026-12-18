@@ -1,11 +1,16 @@
 #include "net/Net.h"
 
-#include <winsock2.h>
-#include <ws2tcpip.h>
+#include "net/Sock.h"
+#ifdef _WIN32
 #include <iphlpapi.h>
+#else
+#include <ifaddrs.h>
+#include <net/if.h>
+#endif
 
 namespace vs {
 
+#ifdef _WIN32
 bool winsockInit() {
     WSADATA wsa;
     return WSAStartup(MAKEWORD(2, 2), &wsa) == 0;
@@ -35,6 +40,26 @@ std::vector<std::string> localIPv4Addresses() {
     }
     return out;
 }
+#else
+bool winsockInit() { return true; }
+
+std::vector<std::string> localIPv4Addresses() {
+    std::vector<std::string> out;
+    ifaddrs* list = nullptr;
+    if (getifaddrs(&list) != 0) return out;
+    for (auto* a = list; a; a = a->ifa_next) {
+        if (!a->ifa_addr || a->ifa_addr->sa_family != AF_INET) continue;
+        if (!(a->ifa_flags & IFF_UP) || (a->ifa_flags & IFF_LOOPBACK)) continue;
+        char ip[INET_ADDRSTRLEN] = {};
+        inet_ntop(AF_INET, &reinterpret_cast<sockaddr_in*>(a->ifa_addr)->sin_addr, ip, sizeof ip);
+        std::string s = ip;
+        if (s.rfind("169.254.", 0) == 0) continue;
+        out.push_back(s);
+    }
+    freeifaddrs(list);
+    return out;
+}
+#endif
 
 std::string hostName() {
     char name[256] = {};
@@ -86,13 +111,14 @@ int waitReadable(uintptr_t sock, int timeoutMs) {
     FD_ZERO(&set);
     FD_SET(static_cast<SOCKET>(sock), &set);
     timeval tv{timeoutMs / 1000, (timeoutMs % 1000) * 1000};
-    return select(0, &set, nullptr, nullptr, &tv);
+    return select(static_cast<int>(sock) + 1, &set, nullptr, nullptr, &tv);   // Windows ignores the first argument
 }
 
 } // namespace vs
 
 namespace vs {
 
+#ifdef _WIN32
 void setNonBlocking(uintptr_t sock) {
     u_long on = 1;
     ioctlsocket(static_cast<SOCKET>(sock), FIONBIO, &on);
@@ -102,5 +128,16 @@ bool trySend(uintptr_t sock, const void* data, int len) {
     int r = send(static_cast<SOCKET>(sock), static_cast<const char*>(data), len, 0);
     return r != SOCKET_ERROR || WSAGetLastError() == WSAEWOULDBLOCK;
 }
+#else
+void setNonBlocking(uintptr_t sock) {
+    int fd = static_cast<int>(sock);
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
+}
+
+bool trySend(uintptr_t sock, const void* data, int len) {
+    ssize_t r = send(static_cast<int>(sock), data, static_cast<size_t>(len), MSG_NOSIGNAL);
+    return r >= 0 || errno == EAGAIN || errno == EWOULDBLOCK;
+}
+#endif
 
 } // namespace vs

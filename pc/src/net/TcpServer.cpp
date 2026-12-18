@@ -1,8 +1,7 @@
 #include "net/Servers.h"
 #include "net/Session.h"
 
-#include <winsock2.h>
-#include <ws2tcpip.h>
+#include "net/Sock.h"
 
 namespace vs {
 

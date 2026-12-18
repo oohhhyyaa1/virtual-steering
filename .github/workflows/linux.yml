@@ -1,0 +1,32 @@
+name: Linux
+on:
+  push:
+    paths: ['pc/**', '.github/workflows/linux.yml']
+  pull_request:
+    paths: ['pc/**', '.github/workflows/linux.yml']
+  workflow_dispatch:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          cmake -S pc -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j
+      - name: Protocol tests
+        run: ./build/protocol_test
+      - name: Virtual controller end-to-end test
+        run: |
+          sudo modprobe uinput
+          sudo ./build/virtual-steering --plain > app.log 2>&1 &
+          sleep 2
+          sudo ./build/linux_pad_test
+          sudo pkill -INT virtual-steering || true
+          sleep 1
+          cat app.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: virtual-steering-linux-x64
+          path: build/virtual-steering

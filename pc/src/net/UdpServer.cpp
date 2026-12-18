@@ -1,8 +1,7 @@
 #include "net/Servers.h"
 #include "net/Session.h"
 
-#include <winsock2.h>
-#include <ws2tcpip.h>
+#include "net/Sock.h"
 
 namespace vs {
 
@@ -26,7 +25,7 @@ void UdpServer::run() {
     while (running()) {
         if (waitReadable(s, 20) <= 0) continue;
         sockaddr_in from{};
-        int fromLen = sizeof from;
+        SockLen fromLen = sizeof from;
         int n = recvfrom(s, reinterpret_cast<char*>(buf), sizeof buf, 0, reinterpret_cast<sockaddr*>(&from), &fromLen);
         if (n <= 0) continue;
         bool samePeer = from.sin_addr.s_addr == peer.sin_addr.s_addr && from.sin_port == peer.sin_port;

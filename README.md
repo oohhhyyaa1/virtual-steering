@@ -79,7 +79,7 @@ Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.ex
 
 ## Setup
 1. **PC**: install the [ViGEmBus driver](https://github.com/nefarius/ViGEmBus/releases) (makes the virtual Xbox controller), then run `VirtualSteering.exe`.
-2. **Phone**: install `VirtualSteering.apk`, pick **Car** or **Plane** and **Tilt** or **Touch**, then connect:
+2. **Phone**: install `VirtualSteering.apk`, pick **Car**, **Plane** or **Shooter** (and **Tilt** or **Touch** for car/plane), then connect:
    - **USB**: turn on USB debugging. The PC app sets up the link through `adb` by itself.
    - **Wi-Fi**: same network as the PC, tap *Find my PC*. If Windows Firewall blocks it, run `pc\allow-firewall.ps1` as administrator (allows the app on private networks only).
    - **Bluetooth**: pair the phone with the PC once in Windows settings, then pick the PC in the list.
@@ -94,7 +94,23 @@ Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.ex
 | Rudder | – | slider → right stick X |
 | Buttons | gear −/+ (LB/RB), handbrake (A), look back (Y), horn (L3), pause (Start) + optional extras | flaps (D-pad), gear (X), trim (Y/B), pause (Start) + optional extras |
 
+**Shooter**: move stick → left stick, swipe to aim → right stick, FIRE → RT, AIM → LT, JUMP / CROUCH / RELOAD / RUN and the top-row actions → the buttons each game expects (set by its preset).
+
 If a game's default layout doesn't match, remap it in the game's controls menu.
+
+## Linux (PC side)
+The Linux version is a terminal app with a live status panel. It creates a virtual **Xbox 360 controller through uinput**, so no driver is needed, and Steam, Proton and SDL games see a normal pad. Game rumble goes back to the phone. Phones connect over **Wi-Fi** (*Find my PC*) or **USB** (needs `adb`, from the `android-tools` / `adb` package). Bluetooth, keyboard output, the Studio window and game profiles are Windows-only for now. Telemetry works for BeamNG.drive / Live for Speed (`--telemetry outgauge`) and Forza (`--telemetry forza`).
+
+```bash
+sudo apt install cmake g++            # or your distro's equivalent
+cmake -S pc -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
+# once: let your user create the virtual controller without sudo
+sudo cp pc/linux/99-virtual-steering.rules /etc/udev/rules.d/
+echo uinput | sudo tee /etc/modules-load.d/uinput.conf
+sudo modprobe uinput && sudo udevadm control --reload && sudo udevadm trigger
+./build/virtual-steering              # --help for options
+```
+If a firewall is on, allow UDP 28777–28778 for Wi-Fi. SHOT uses `grim` (Wayland), `spectacle`, `scrot` or ImageMagick, whichever is installed. Every push is built and tested on Ubuntu by GitHub Actions (`.github/workflows/linux.yml`), including a check that a game sees the controller and that rumble reaches the phone.
 
 ## Build
 Everything builds without Android Studio or Gradle.

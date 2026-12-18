@@ -55,8 +55,10 @@ int main() {
     timeval tv{0, 200000};
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
 
-    auto send = [&](const vs::Packet& p, int ms) {
+    uint16_t seq = 1;   // like a phone: every packet has the next sequence number (repeats are dropped as stale)
+    auto send = [&](vs::Packet p, int ms) {
         for (int t = 0; t < ms; t += 8) {
+            p.seq = seq++;
             sendto(s, &p, sizeof p, 0, reinterpret_cast<sockaddr*>(&to), sizeof to);
             std::this_thread::sleep_for(std::chrono::milliseconds(8));
         }
@@ -96,6 +98,7 @@ int main() {
     CHECK(write(pad, &play, sizeof play) == static_cast<ssize_t>(sizeof play));
     bool gotRumble = false;
     for (int i = 0; i < 60 && !gotRumble; ++i) {
+        c.seq = seq++;
         sendto(s, &c, sizeof c, 0, reinterpret_cast<sockaddr*>(&to), sizeof to);
         uint8_t buf[64];
         ssize_t n = recv(s, buf, sizeof buf, 0);

@@ -48,6 +48,7 @@ bool UinputPad::connect(InputState* rumbleSink) {
     ioctl(fd_, UI_SET_EVBIT, EV_FF);
     ioctl(fd_, UI_SET_FFBIT, FF_RUMBLE);
     for (int a : kAbs) {
+        ioctl(fd_, UI_SET_ABSBIT, a);
         uinput_abs_setup s{};
         s.code = static_cast<uint16_t>(a);
         if (a == ABS_Z || a == ABS_RZ) { s.absinfo.minimum = 0; s.absinfo.maximum = 255; }

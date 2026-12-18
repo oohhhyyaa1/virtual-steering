@@ -116,6 +116,12 @@ echo uinput | sudo tee /etc/modules-load.d/uinput.conf
 sudo modprobe uinput && sudo udevadm control --reload && sudo udevadm trigger
 ./build/virtual-steering              # --help for options
 ```
+<p align="center">
+  <img src="assets/screenshots/linux-panel.png" width="44%" alt="Linux app live panel">
+  <img src="assets/screenshots/linux-slowroads.png" width="54%" alt="Slow Roads on Ubuntu through the virtual controller">
+</p>
+<p align="center"><sub>Ubuntu 26.04 (XFCE): the Linux app's live panel, and Slow Roads in Firefox driven through its virtual controller. The phone drove it in testing; these captures used scripted test input.</sub></p>
+
 If a firewall is on, allow UDP 28777–28778 for Wi-Fi. SHOT uses `grim` (Wayland), `spectacle`, `scrot`, ImageMagick or `xfce4-screenshooter`, whichever is installed. Every push is built and tested on Ubuntu by GitHub Actions (`.github/workflows/linux.yml`), including a check that a game sees the controller and that rumble reaches the phone.
 
 ## Build

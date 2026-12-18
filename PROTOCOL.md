@@ -6,7 +6,7 @@ All numbers little-endian. The phone sends one **24-byte packet** about 120 time
 |---|---|---|---|
 | 0 | u16 | magic | `0x5356` (bytes `'V' 'S'`) |
 | 2 | u8 | version | `1` |
-| 3 | u8 | mode | `0` car, `1` plane |
+| 3 | u8 | mode | `0` car, `1` plane, `2` shooter (older PCs read it like car mode) |
 | 4 | u16 | seq | increments per packet, wraps |
 | 6 | i16 | steer / roll | -32767 .. 32767, positive = turn/roll right |
 | 8 | i16 | pitch | -32767 .. 32767, positive = phone top tilted away (yoke pushed forward, nose down) |
@@ -15,7 +15,7 @@ All numbers little-endian. The phone sends one **24-byte packet** about 120 time
 | 14 | u16 | brake | 0 .. 65535 |
 | 16 | u32 | buttons | bit mask, see below |
 | 20 | i16 | aimY | shooter: look up/down, otherwise 0 |
-| 22 | u16 | presses | since 1.3.4: one bit per button (bit 14 = LT, 15 = RT, shooter only) that flips with every press; 0 from older phones. If a bit flipped but no press was received, the packets of a tap were lost and the PC plays the tap back |
+| 22 | u16 | presses | since 1.3.4: one bit per button (bit 14 = LT, 15 = RT, shooter only) that flips with every press; 0 from older phones. If a bit flipped but no press was received, the packets of a tap were lost and the PC plays the tap back. Parity misses two complete taps between two received packets, so v2 phones also send exact per-button counters (PRESS_COUNTS, SPEC-v2.md 2.9) and the PC then ignores the parity |
 
 ## Buttons → Xbox 360
 | Bit | Xbox | Car | Plane |
@@ -60,5 +60,16 @@ Sent back on the same link (UDP: to the address the phone's packets came from), 
 Only the link that is currently live gets feedback. Stream links resync on the magic bytes.
 
 ## Failsafe
-If no valid packet arrives for 300 ms (700 ms over Wi-Fi), the PC centers sticks and releases triggers and buttons.
+Based on the time since the last valid packet (the window is 300 ms, 700 ms over Wi-Fi; "fast" is 250 ms or the window if shorter):
+- **Buttons, car gas, shooter triggers**: released after the fast time. The plane's throttle lever is held.
+- **Shooter movement and aim**: eased to center from the fast time over 150 ms.
+- **Wheel, roll, plane throttle, brake**: held for the full window (a weak-Wi-Fi stall must not let go of the wheel), then eased to center over 150 ms.
+- Everything is neutral after the window plus 150 ms.
+
 Packets whose `seq` is older than the last one (within half the wrap range) are dropped.
+
+## Protocol v2 and security
+v2 messages (`'V' 'M'` frames: feedback with patterns, telemetry, profiles, heartbeat with latency percentiles, screenshots,
+key names, exact tap counters, pairing) are specified in `SPEC-v2.md` and checked by the shared vectors in
+`protocol/vectors.txt`. The v1 packet above never changes. With phone pairing (SPEC-v2.md 2.10) a Wi-Fi phone sends the same
+24 bytes signed (SIGNED_INPUT); the PC can be set to refuse unsigned Wi-Fi input. USB (localhost) and Bluetooth (paired by the OS) need no pairing.

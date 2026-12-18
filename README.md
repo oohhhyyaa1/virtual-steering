@@ -32,6 +32,18 @@ Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.ex
 
 It is not a replacement for a real force feedback wheel: the phone vibrates, it can't push back against your hands.
 
+## Unreleased (in the repository, not yet in a release)
+Engineering pass on reliability, safety and accuracy. Built and unit-tested in CI; most of it is not yet tried on real games, so treat it as a preview.
+- **Safer failsafe**: when the link stalls, buttons and gas let go first, the steering is held a moment and then eased to center instead of snapping.
+- **No stuck inputs**: a cancelled touch, losing focus or rotating the phone releases every control, the weapon wheel included. Only one finger drives the camera in shooter mode.
+- **Exact tap recovery** with per-button counters (PRESS_COUNTS), also over lossy Wi-Fi.
+- **Phone pairing** for Wi-Fi: Studio > Settings > Phone pairing shows a one-time code you type in the phone's settings; paired phones sign their input, and you can make the PC refuse unsigned Wi-Fi input. Older phones keep working unless you turn that on. See SPEC-v2.md 2.10 for what it does and does not protect against.
+- **Guided steering calibration** and a Steering Lab that shows raw and filtered angle, turn rate, sensor rate and the live response curve. Separate vertical aim speed, per-axis flight settings, steadier analog pedals, a weapon wheel that ticks per slot.
+- **Better rumble**: distinct patterns for crashes, gear shifts, ABS, kerbs and the engine, and collision detection that no longer depends on how often the game sends data.
+- **Diagnostics**: latency median / 95th / 99th percentile, packet jitter, feedback rate, uptime and recent events in Studio; the phone shows a connection quality word.
+- **Screenshots** are paced so they never crowd out controller input, and a broken image is never saved.
+- **Quality**: Windows, Linux and Android CI, shared protocol test vectors, a network simulator (`fake_phone --loss ... --seed ...`), performance baselines in `docs/PERFORMANCE.md`, and `AGENTS.md` for contributors.
+
 ## New in 1.3.4
 - **Weapon wheel** (GTA 5, Red Dead Redemption 2, Watch Dogs): hold WEAPONS and a wheel opens on the phone. Slide to a slot, or tap it with the other hand, and use PREV / NEXT (and PAGE in RDR2) to change the weapon inside it.
 - **RDR2 horse setup**: one tap on HORSE / ON FOOT switches between riding (spur, brake, calm, jump, dismount) and walking. Switching no longer resets what you changed in either setup.

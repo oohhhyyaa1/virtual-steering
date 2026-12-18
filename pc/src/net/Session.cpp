@@ -153,7 +153,8 @@ void Session::outgoing(std::vector<std::vector<uint8_t>>& out) {
     if (now >= nextFeedback_) {
         Feedback fb;
         if (state_.feedback(src_, fb)) {
-            nextFeedback_ = now + std::chrono::milliseconds(fb2 ? 10 : 40);
+            // Bluetooth: fewer, bundled replies keep RFCOMM's queue empty (many small frames are what adds lag there).
+            nextFeedback_ = now + std::chrono::milliseconds(!fb2 ? 40 : src_ == Source::Bluetooth ? 30 : 10);
             if (fb2) {
                 // Native rumble + telemetry effects, mixed on the PC (Force Feedback 2.0).
                 TelemetryFrame t;

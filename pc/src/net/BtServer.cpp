@@ -75,8 +75,11 @@ void BtServer::run() {
             // Reply right after a packet arrives, so the echoed seq is fresh and the phone can time the round trip.
             out.clear();
             session.outgoing(out);
-            for (auto& f : out)
-                if (!trySend(c, f.data(), static_cast<int>(f.size()))) { dead = true; break; }
+            if (out.empty()) continue;
+            // One write per round: each write is a separate RFCOMM frame on the radio.
+            std::vector<uint8_t> all;
+            for (auto& f : out) all.insert(all.end(), f.begin(), f.end());
+            if (!trySend(c, all.data(), static_cast<int>(all.size()))) dead = true;
         }
         session.reset();
         closesocket(c);

@@ -484,19 +484,36 @@ class MainActivity : Activity() {
         tilt.start()
         sending = true
         val enc = PacketEncoder()
+        // Bluetooth: every small write is its own radio packet, and RFCOMM flow control queues them, which is what
+        // made Bluetooth laggy. So on Bluetooth: 60 Hz, nothing sent while the controls don't change (a keep-alive
+        // every 50 ms), and each round goes out as one write. USB and Wi-Fi keep 120 Hz.
+        val bt = l is BluetoothLink
+        val stream = l is StreamLink
+        val period = if (bt) 16_666_667L else 8_333_333L
+        val last = IntArray(8)
+        var lastSentAt = 0L
         sender = Thread {
             android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_URGENT_DISPLAY)
             var next = System.nanoTime()
+            val batch = java.io.ByteArrayOutputStream(256)
             try {
                 while (sending) {
                     if (dashboard != null) {
                         state.steer = 0f; state.pitch = 0f; state.rudder = 0f; state.throttle = 0f; state.brake = 0f; state.buttons = 0; state.aimY = 0f
                     } else control?.updateState()
-                    v2?.let { s -> s.tick(); while (true) l.send(s.outbox.poll() ?: break) }
-                    val bytes = enc.encode(state)
-                    feedback.onSent(enc.lastSeq)
-                    l.send(bytes)
-                    next += 8_333_333L  // 120 Hz
+                    batch.reset()
+                    v2?.let { s -> s.tick(); while (true) { val f = s.outbox.poll() ?: break; if (stream) batch.write(f) else l.send(f) } }
+                    val now = System.nanoTime()
+                    val cur = intArrayOf((state.steer * 32767).toInt(), (state.pitch * 32767).toInt(), (state.rudder * 32767).toInt(),
+                        (state.throttle * 65535).toInt(), (state.brake * 65535).toInt(), state.buttons, (state.aimY * 32767).toInt(), state.mode)
+                    if (!bt || !cur.contentEquals(last) || now - lastSentAt > 50_000_000L || batch.size() > 0) {
+                        cur.copyInto(last)
+                        lastSentAt = now
+                        val bytes = enc.encode(state)
+                        feedback.onSent(enc.lastSeq)
+                        if (stream) { batch.write(bytes); l.send(batch.toByteArray()) } else l.send(bytes)
+                    }
+                    next += period
                     val wait = next - System.nanoTime()
                     if (wait > 0) Thread.sleep(wait / 1_000_000, (wait % 1_000_000).toInt()) else next = System.nanoTime()
                 }

@@ -119,7 +119,7 @@ class MainActivity : Activity() {
         // ----- left: title, mode, steering, reconnect -----
         left.addView(Ui.text(this, if (firstStart) "Welcome" else "Welcome back", 13f, Ui.TEXT_DIM))
         left.addView(Ui.text(this, "Let's drive", 30f, bold = true))
-        left.addView(Ui.text(this, "VIRTUAL STEERING 1.3.8", 11f, Ui.TEAL, bold = true).apply { letterSpacing = 0.18f; setPadding(0, dp(2f).toInt(), 0, 0) })
+        left.addView(Ui.text(this, "VIRTUAL STEERING 1.3.9", 11f, Ui.TEAL, bold = true).apply { letterSpacing = 0.18f; setPadding(0, dp(2f).toInt(), 0, 0) })
 
         left.addView(section("MODE"))
         val modes = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }

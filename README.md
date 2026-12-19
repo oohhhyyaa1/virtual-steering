@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/logo.png" width="120" alt="Virtual Steering logo"></p>
 
-<h1 align="center">Virtual Steering 1.3.8</h1>
+<h1 align="center">Virtual Steering 1.3.9</h1>
 
 <p align="center"><i>Your phone. Your wheel. Your simulator.</i></p>
 
@@ -31,6 +31,12 @@ Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.ex
 - **Free and open source** (MIT). No ads, no account, no paid extras. The apps talk to each other, plus one look at GitHub a day for a new version, which you can turn off. All the code is here to read.
 
 It is not a replacement for a real force feedback wheel: the phone vibrates, it can't push back against your hands.
+
+## New in 1.3.9
+
+- **Plug and play on the phone**: the app now connects to your last PC by itself when it opens (Wi-Fi, USB or Bluetooth, whichever you used last), so it goes straight to the controller. If the PC is not there it stays on the menu and says so. You can switch this off with "Connect by itself" on the menu.
+- **No repeated pop-up**: the pedal pressure calibration is offered once instead of at every start (skip it and the pedals work as sliders; calibrate later in Settings).
+- A new user sees "Welcome" instead of "Welcome back".
 
 ## New in 1.3.8
 

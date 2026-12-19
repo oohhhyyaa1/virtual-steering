@@ -1,4 +1,4 @@
-Virtual Steering Studio 1.3.8 - PC app
+Virtual Steering Studio 1.3.9 - PC app
 ====================================
 
 1. Install the ViGEmBus driver (creates the virtual Xbox controller):

@@ -1,0 +1,2 @@
+- Connects to your last PC by itself when opened
+- Pedal calibration offered once, not at every start

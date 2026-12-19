@@ -192,6 +192,40 @@ int main() {
         std::string e; CHECK(sessions::exportCsv(f, d / "big.csv", e));
     }
 
+    // ---- flight data: stored in the optional record tail, shown in CSV only when present; old files are unaffected ----
+    {
+        TelemetryFrame ff; ff.valid = TvFlightMask | TvRpm; ff.sessionState = SsDriving; ff.rpm = 2300.f;
+        ff.airspeedMps = 61.5f; ff.altitudeM = 1524.f; ff.vsiMps = -2.5f; ff.headingDeg = 271.f; ff.pitchDeg = 4.5f; ff.bankDeg = -12.f;
+        ff.gForce = 1.25f; ff.flaps = .5f; ff.gearDown = 1;
+        Sample a; a.tMs = 77; a.f = ff;
+        uint8_t full[sessions::kRecordSizeWrite]; sessions::encodeFull(a, full);
+        Sample c; sessions::decodeFull(full, sessions::kRecordSizeWrite, c);
+        CHECK(c.f.valid == ff.valid && c.f.airspeedMps == 61.5f && c.f.altitudeM == 1524.f && c.f.vsiMps == -2.5f && c.f.headingDeg == 271.f);
+        CHECK(c.f.pitchDeg == 4.5f && c.f.bankDeg == -12.f && c.f.gForce == 1.25f && c.f.flaps == .5f && c.f.gearDown == 1 && c.f.rpm == 2300.f);
+        // a record from an older file (no tail) must not claim flight values it does not have
+        Sample d; sessions::decodeFull(full, sessions::kRecordSize, d);
+        CHECK(!(d.f.valid & TvFlightMask) && (d.f.valid & TvRpm) && d.f.airspeedMps == 0.f);
+
+        fs::path d2 = tempDir("flight"); SessionRecorder rec; rec.setFolder(d2);
+        std::string err; CHECK(rec.start("Flight Test", 6, err));
+        for (int i = 0; i < 40; ++i) { TelemetryFrame g = ff; g.altitudeM = 1000.f + float(i); rec.feed(g, "Flight Test"); sleepMs(1); }
+        rec.stop();
+        auto fl = files(d2); CHECK(fl.size() == 1);
+        SessionInfo info; std::vector<Sample> v; CHECK(sessions::load(fl[0], info, v));
+        CHECK(info.complete && v.size() == 40 && v[39].f.altitudeM == 1039.f && v[0].f.gearDown == 1 && (info.validMask & TvAirspeed));
+        fs::path csv = d2 / "f.csv"; std::string cerr; CHECK(sessions::exportCsv(fl[0], csv, cerr));
+        std::ifstream cf(csv); std::stringstream ss; ss << cf.rdbuf(); std::string text = ss.str();
+        std::istringstream is(text); std::string line, header; std::getline(is, line); std::getline(is, header);
+        CHECK(header.find(",airspeed_mps,altitude_m,") != std::string::npos && header.rfind("gear_down") == header.size() - 9);
+        int cols = commas(header), bad = 0, rows = 0; while (std::getline(is, line)) { if (commas(line) != cols) ++bad; ++rows; }
+        CHECK(bad == 0 && rows == 40);
+        // a driving recording keeps exactly its old columns
+        fs::path d3 = tempDir("carcsv"); SessionRecorder r2; r2.setFolder(d3); CHECK(r2.start("Car", 1, err));
+        for (int i = 0; i < 5; ++i) { r2.feed(frame(float(i)), "Car"); sleepMs(1); }
+        r2.stop(); auto f3 = files(d3); fs::path csv3 = d3 / "c.csv"; CHECK(f3.size() == 1 && sessions::exportCsv(f3[0], csv3, cerr));
+        std::ifstream cf3(csv3); std::stringstream s3; s3 << cf3.rdbuf(); CHECK(s3.str().find("airspeed_mps") == std::string::npos);
+    }
+
     std::printf(g_fail ? "%d FAILED\n" : "ALL PASSED\n", g_fail);
     return g_fail ? 1 : 0;
 }

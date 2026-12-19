@@ -382,3 +382,34 @@ Both read shared memory that the game publishes; neither has been run against th
   (it is only in the session YAML, which is not read), traction-control activity, slip, surface roughness. The variable names and units come from the
   iRacing SDK as known to the author and were not fetched from iRacing; the unit check is what keeps a wrong assumption from becoming a wrong number.
 - Hostile or damaged memory is refused: every count, offset and size is range checked before use (fuzz-tested).
+
+### 2.18 Flight telemetry: Microsoft Flight Simulator through SimConnect (PC, Windows only)
+
+- **Adapter** `simconnect` (built-in profile "msfs", `FlightSimulator.exe` / `FlightSimulator2024.exe`, plane mode). The SimConnect calls sit behind an interface
+  (`telemetry/SimConnectFlight.*`, portable and tested with a fake SimConnect); the Windows implementation loads `SimConnect.dll` at run time with
+  `LoadLibrary`. **The SDK and the DLL are not shipped**: install the MSFS SDK (or set `MSFS_SDK` / `MSFS2024_SDK`) or copy `SimConnect.dll` next to
+  `VirtualSteering.exe`. Without it Studio says "SimConnect.dll not found" and the adapter keeps waiting; it never crashes. SimConnect is asked for the
+  user's aircraft every other simulator frame (about 30 Hz) with these variables, each as FLOAT64 in the stated unit: `AIRSPEED INDICATED` (knots),
+  `INDICATED ALTITUDE` (feet), `VERTICAL SPEED` (feet per minute), `PLANE HEADING DEGREES MAGNETIC`, `PLANE PITCH DEGREES`, `PLANE BANK DEGREES` (degrees),
+  `G FORCE` (gforce), `FLAPS HANDLE PERCENT` and `GEAR HANDLE POSITION` (percent over 100), `GENERAL ENG RPM:1` (rpm), `FUEL TOTAL QUANTITY` (gallons).
+  Names, units, the call signatures and the `SIMCONNECT_RECV` layouts follow the MSFS SDK documentation. The numeric values of the SimConnect enums are
+  not printed there; the adapter uses declaration order from 0 (`RECV_ID_QUIT` 3, `RECV_ID_SIMOBJECT_DATA` 8, `PERIOD_SIM_FRAME` 3, `DATATYPE_FLOAT64` 4,
+  `OBJECT_ID_USER` 0) and reads the data block at byte 40 of the message.
+- **Validity.** Every value is checked (finite and physically plausible: for example airspeed 0 to 1500 kt, altitude -2000 to 130000 ft); a value that
+  fails stays invalid and shows nothing. SimConnect itself returns 0 for a variable an aircraft does not have, and that cannot be told from a real 0.
+- **Pitch and bank sign.** The documentation does not state the sign of `PLANE PITCH DEGREES` and `PLANE BANK DEGREES`. They are widely reported as
+  nose-down-positive and left-wing-down-positive; the adapter flips both (`kPitchSign`, `kBankSign`) so the app shows nose-up-positive and
+  right-wing-down-positive. **This is unverified against the simulator**: if a dashboard shows them the wrong way round, change those two constants.
+- **Frame fields.** `TelemetryFrame` gains `airspeedMps`, `altitudeM`, `vsiMps`, `headingDeg`, `pitchDeg`, `bankDeg`, `gForce`, `flaps`, `gearDown`, with valid
+  bits 19 to 27 (`TvAirspeed` ... `TvGearDown`, `TvFlightMask = 0x0FF80000`). Engine 1 rpm and fuel use the existing `TvRpm` / `TvFuel`. There is no
+  maximum rpm, no pause or menu detection (the stream simply stops), and speed (`TvSpeed`) is not set because indicated airspeed is not ground speed.
+- **Wire (optional, no new capability).** The TELEMETRY payload keeps its 83 bytes. When any flight bit is valid it is followed by a trailer of 37 bytes:
+  `u32 bits` (the flight valid bits shifted down by 19), eight `f32` (airspeed m/s, altitude m, vertical speed m/s, heading, pitch, bank, g, flaps 0..1) and
+  `u8 gearDown`. The old `valid` word still carries only bits 0 to 15. Older phones ignore trailing bytes; a phone that reads a truncated trailer ignores it.
+  Driving games send exactly the old 83 bytes (tested).
+- **Phone.** The flight dashboard fields read from the trailer: airspeed (m/s, the speed unit setting converts it), altitude in feet, vertical speed in feet per
+  minute, heading, pitch, bank, G, flaps and landing gear. They read "no value" when the game does not report them, never 0.
+- **Recording.** A recording now carries 36 more bytes per record (`kRecordSizeWrite` 132; the header holds the size, so older apps that honour it read the
+  base 96 bytes and older files load with no flight data). The CSV gains nine flight columns only when the recording has flight data.
+- **Status:** tested with a fake SimConnect and synthetic data (decoding, units, signs, reconnecting, quit, refused definitions, message floods, wire layout,
+  recording, the phone parser) and the real Windows loader with no simulator installed. **Not tried against the real DLL or the running simulator.**

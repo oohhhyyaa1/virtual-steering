@@ -16,6 +16,10 @@ enum TelemetryValid : uint32_t {
     TvEngineTemp = 1u << 6, TvOilTemp = 1u << 7, TvTyreTemp = 1u << 8, TvLap = 1u << 9, TvLapTime = 1u << 10,
     TvLastLap = 1u << 11, TvBestLap = 1u << 12, TvPosition = 1u << 13, TvFlags = 1u << 14, TvInputs = 1u << 15,
     TvImpact = 1u << 16, TvSurface = 1u << 17, TvSlip = 1u << 18,
+    // Flight data (flight simulators only; SPEC-v2.md 2.18). Bits 19..27 travel in an optional trailer of TELEMETRY.
+    TvAirspeed = 1u << 19, TvAltitude = 1u << 20, TvVsi = 1u << 21, TvHeading = 1u << 22, TvPitch = 1u << 23,
+    TvBank = 1u << 24, TvGForce = 1u << 25, TvFlaps = 1u << 26, TvGearDown = 1u << 27,
+    TvFlightMask = 0x0FF80000u,
 };
 enum TelemetryFlag : uint8_t { TfAbs = 1, TfTc = 2, TfPitLimiter = 4, TfOffTrack = 8 };
 enum SessionState : uint8_t { SsNone = 0, SsMenu = 1, SsDriving = 2, SsPaused = 3, SsReplay = 4 };
@@ -36,6 +40,11 @@ struct TelemetryFrame {
     float impactG = 0;            // size of a sudden change in acceleration
     float surfaceRumble = 0;      // 0..1 kerb / rough surface, when the game reports it
     float slip = 0;               // worst tyre's combined slip, 1.0 = at the limit of grip (valid only with TvSlip)
+    // Flight (each valid only with its own bit). Metric on the wire; the phone converts for display.
+    float airspeedMps = 0, altitudeM = 0, vsiMps = 0;    // indicated airspeed, indicated altitude, vertical speed (+ = climbing)
+    float headingDeg = 0, pitchDeg = 0, bankDeg = 0;     // heading 0..360 magnetic; pitch + = nose up; bank + = right wing down
+    float gForce = 0, flaps = 0;                         // flaps 0..1 (handle position)
+    uint8_t gearDown = 0;                                // landing gear handle down
 };
 
 class Adapter {

@@ -28,6 +28,8 @@ jobs:
 
       - name: iRacing reader tests (synthetic memory)
         run: pc\build\Release\irsdk_test.exe
+      - name: Flight adapter logic (fake SimConnect)
+        run: pc\build\Release\simconnect_test.exe
       - name: Performance baseline (prints numbers, never fails)
         run: pc\build\Release\perf_bench.exe
       - name: App starts and keeps running

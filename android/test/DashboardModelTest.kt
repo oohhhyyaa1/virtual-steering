@@ -30,7 +30,7 @@ fun main() {
     check(TelemetryFields.get("abs")!!.read(tm(Telemetry.FLAGS, flags = Telemetry.FLAG_ABS)) == 1f && TelemetryFields.get("tc")!!.read(tm(Telemetry.FLAGS, flags = Telemetry.FLAG_ABS)) == 0f, "flags")
     check(TelemetryFields.get("position")!!.read(tm(Telemetry.POSITION).let { Telemetry(it.valid, 1, 2, 0f, 0f, 0f, 0, 0f, 0f, 0f, 0f, FloatArray(4), 0, 0, 0, 0, 0, 0, 0f, 0f, 0f) }) == null, "position 0 = unknown")
     check(TelemetryFields.get("rpm")!!.read(tm(Telemetry.RPM, rpm = Float.NaN)) == null, "NaN is never shown")
-    check(TelemetryFields.all.filter { it.group == FieldGroup.FLIGHT }.all { !it.availableToday && it.read(tm(-1)) == null }, "flight fields exist but read nothing until an adapter does")
+    check(TelemetryFields.all.filter { it.group == FieldGroup.FLIGHT }.all { it.read(tm(-1)) == null }, "flight fields read nothing for a driving game, even with every bit set")
     check(TelemetryFields.all.map { it.id }.toSet().size == TelemetryFields.all.size, "unique field ids")
     // units and formats
     check(TelemetryFields.convert(s, 10f, "kmh") == 36f && Math.abs(TelemetryFields.convert(s, 10f, "mph") - 22.3694f) < 1e-3 && TelemetryFields.convert(s, 10f, "mps") == 10f, "speed units")

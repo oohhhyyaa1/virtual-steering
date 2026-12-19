@@ -100,7 +100,9 @@ private:
 namespace sessions {
 
 constexpr uint16_t kVersion = 1;
-constexpr uint16_t kRecordSize = 96;
+constexpr uint16_t kRecordSize = 96;               // the base record (every recording has at least this)
+constexpr uint16_t kFlightTail = 36;               // optional tail: 8 floats + gear + padding. Old files simply lack it.
+constexpr uint16_t kRecordSizeWrite = kRecordSize + kFlightTail;   // what the recorder writes now (the header carries the size)
 constexpr uint64_t kMaxLoadBytes = 256ull << 20;   // refuse to load a file larger than this into memory
 
 SessionInfo inspect(const std::filesystem::path& file);      // reads the whole file
@@ -114,6 +116,9 @@ bool remove(const std::filesystem::path& file);
 // Writers/readers of one record, exposed for tests.
 void encode(const Sample& s, uint8_t out[kRecordSize]);
 void decode(const uint8_t in[kRecordSize], Sample& s);
+// Base record plus the flight tail. decodeFull reads the tail only when the file's record size includes it.
+void encodeFull(const Sample& s, uint8_t out[kRecordSizeWrite]);
+void decodeFull(const uint8_t* in, uint16_t recordSize, Sample& s);
 
 } // namespace sessions
 } // namespace vs

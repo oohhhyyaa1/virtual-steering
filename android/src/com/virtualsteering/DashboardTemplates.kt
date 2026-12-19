@@ -35,10 +35,10 @@ object DashboardTemplates {
         Template("truck", "Truck simulator", "Speed, RPM, fuel and temperatures") { listOf(
             gauge("speed", "SPEED", 0.05f, 0.08f, 0.4f, 0.65f, 130f), gauge("rpm", "RPM", 0.55f, 0.08f, 0.4f, 0.65f, 2500f), gear(0.42f, 0.25f, 0.16f, 0.3f),
             dig("fuelPct", "FUEL", 0.05f, 0.78f, 0.28f, 0.17f), dig("engineTemp", "WATER", 0.36f, 0.78f, 0.28f, 0.17f), dig("oilTemp", "OIL", 0.67f, 0.78f, 0.28f, 0.17f)) },
-        Template("flight", "Flight simulator", "Airspeed, altitude, vertical speed, heading (needs a flight adapter)") { listOf(
+        Template("flight", "Flight simulator", "Airspeed, altitude, vertical speed, heading (Microsoft Flight Simulator)") { listOf(
             gauge("airspeed", "AIRSPEED", 0.05f, 0.08f, 0.3f, 0.5f, 400f), dig("altitude", "ALTITUDE", 0.38f, 0.1f, 0.24f, 0.22f), dig("vsi", "VERT SPEED", 0.38f, 0.36f, 0.24f, 0.22f),
             dig("heading", "HEADING", 0.67f, 0.1f, 0.28f, 0.22f), dig("gforce", "G", 0.67f, 0.36f, 0.28f, 0.22f), light("gear_down", "GEAR", 0.05f, 0.65f, 0.15f, 0.15f)) },
-        Template("aircraft_min", "Minimal aircraft", "Airspeed and altitude only (needs a flight adapter)") { listOf(
+        Template("aircraft_min", "Minimal aircraft", "Airspeed and altitude only (Microsoft Flight Simulator)") { listOf(
             dig("airspeed", "AIRSPEED", 0.08f, 0.2f, 0.4f, 0.55f, "kmh", 0, 1.6f), dig("altitude", "ALTITUDE", 0.52f, 0.2f, 0.4f, 0.55f, "", 0, 1.6f)) },
         Template("blank", "Blank", "An empty dashboard") { emptyList() },
     )

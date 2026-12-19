@@ -19,6 +19,9 @@
 
 namespace vs {
 
+// Payload of a v2 TELEMETRY message (SPEC-v2.md 2.3, plus the flight trailer in 2.18). A free function so the wire layout is testable.
+std::vector<uint8_t> encodeTelemetryPayload(const TelemetryFrame& t, uint32_t timeMs);
+
 struct ActiveProfile {
     std::string id = "general";
     std::string name = "General";

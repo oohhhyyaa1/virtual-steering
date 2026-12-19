@@ -822,10 +822,10 @@ void pageProfiles(StudioContext& c, const Live& L) {
         label("Injected mouse input does not work in every game: some ignore it, and anti-cheat may block it. A game run as administrator needs this app run as administrator too.");
     }
     sectionTitle("GAME TELEMETRY");
-    int at = pr.adapterType == "ac_shm" ? 1 : pr.adapterType == "outgauge" ? 2 : pr.adapterType == "forza" ? 3 : pr.adapterType == "scs" ? 4 : pr.adapterType == "acc_shm" ? 5 : pr.adapterType == "iracing" ? 6 : 0;
+    int at = pr.adapterType == "ac_shm" ? 1 : pr.adapterType == "outgauge" ? 2 : pr.adapterType == "forza" ? 3 : pr.adapterType == "scs" ? 4 : pr.adapterType == "acc_shm" ? 5 : pr.adapterType == "iracing" ? 6 : pr.adapterType == "simconnect" ? 7 : 0;
     ImGui::SetNextItemWidth(260);
-    if (ImGui::Combo("Adapter", &at, "None\0Assetto Corsa shared memory\0OutGauge UDP (BeamNG, LFS)\0Forza Data Out UDP\0SCS plugin (ETS2 / ATS)\0Assetto Corsa Competizione shared memory\0iRacing telemetry\0")) {
-        static const char* t[] = {"none", "ac_shm", "outgauge", "forza", "scs", "acc_shm", "iracing"};
+    if (ImGui::Combo("Adapter", &at, "None\0Assetto Corsa shared memory\0OutGauge UDP (BeamNG, LFS)\0Forza Data Out UDP\0SCS plugin (ETS2 / ATS)\0Assetto Corsa Competizione shared memory\0iRacing telemetry\0Microsoft Flight Simulator (SimConnect)\0")) {
+        static const char* t[] = {"none", "ac_shm", "outgauge", "forza", "scs", "acc_shm", "iracing", "simconnect"};
         pr.adapterType = t[at]; changed = true;
     }
     if (at == 2 || at == 3) {
@@ -842,6 +842,8 @@ void pageProfiles(StudioContext& c, const Live& L) {
         label("Assetto Corsa Competizione: shared memory is read automatically while a session runs. Read from the documented layout only; not yet tried against the running game.");
     else if (pr.adapterType == "iracing")
         label("iRacing: telemetry is read automatically while you are in the car. Each value is used only if iRacing declares the expected type and unit. Not yet tried against the running game.");
+    else if (pr.adapterType == "simconnect")
+        label("Microsoft Flight Simulator: needs SimConnect.dll (install the MSFS SDK, or put SimConnect.dll next to this app; it is not bundled). Reads airspeed, altitude, vertical speed, heading, pitch, bank, G, flaps, gear, engine 1 rpm and fuel. Not yet tried against the real simulator; pitch and bank signs are unverified.");
     else if (pr.adapterType == "outgauge")
         label("BeamNG / LFS: enable OutGauge and set destination IP to 127.0.0.1. Default port: 4444.");
     else if (pr.adapterType == "forza")
@@ -1298,8 +1300,8 @@ void pageGames(StudioContext& c, const Live& L) {
             else { dot(col::dim); ImGui::TextColored(col::dim, "Not running"); }
             ImGui::TableNextColumn();
             // Assetto Corsa and the truck plugin share data through Windows shared memory.
-            bool windowsOnly = !platform::kWindows && (pr.adapterType == "ac_shm" || pr.adapterType == "acc_shm" || pr.adapterType == "iracing" || pr.adapterType == "scs");
-            bool adapterAvailable = !windowsOnly && (pr.adapterType == "ac_shm" || pr.adapterType == "acc_shm" || pr.adapterType == "iracing" || pr.adapterType == "outgauge" || pr.adapterType == "forza" || pr.adapterType == "scs");
+            bool windowsOnly = !platform::kWindows && (pr.adapterType == "ac_shm" || pr.adapterType == "acc_shm" || pr.adapterType == "iracing" || pr.adapterType == "simconnect" || pr.adapterType == "scs");
+            bool adapterAvailable = !windowsOnly && (pr.adapterType == "ac_shm" || pr.adapterType == "acc_shm" || pr.adapterType == "iracing" || pr.adapterType == "simconnect" || pr.adapterType == "outgauge" || pr.adapterType == "forza" || pr.adapterType == "scs");
             if (windowsOnly) {
                 ImGui::TextColored(col::dim, "Windows only");
                 label("Controller works");

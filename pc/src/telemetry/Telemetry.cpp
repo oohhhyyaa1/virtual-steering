@@ -3,6 +3,7 @@
 #include "telemetry/ScsShared.h"
 #include "telemetry/Impact.h"
 #include "telemetry/IRacing.h"
+#include "telemetry/SimConnectFlight.h"
 
 #include "net/Sock.h"
 #ifdef _WIN32
@@ -137,6 +138,72 @@ private:
     size_t size_ = 0;
     IrsdkReader reader_;
     std::string state_ = "Waiting for iRacing";
+};
+
+
+// ---------- Microsoft Flight Simulator: SimConnect.dll loaded at run time (logic and tests in SimConnectFlight.cpp) ----------
+// The structures and call signatures follow the MSFS SDK documentation (SimConnect_Open, _AddToDataDefinition,
+// _RequestDataOnSimObject, _GetNextDispatch; SIMCONNECT_RECV and SIMCONNECT_RECV_SIMOBJECT_DATA). The numeric values of the
+// enums are not printed in the docs; they follow declaration order from 0. Not tried against the real DLL or simulator.
+class SimConnectDll : public SimConnectApi {
+public:
+    ~SimConnectDll() override { close(); if (dll_) FreeLibrary(dll_); }
+    std::string connect() override {
+        if (!dll_ && !load()) return "SimConnect.dll not found: install the MSFS SDK or put SimConnect.dll next to VirtualSteering.exe";
+        HANDLE h = nullptr;
+        if (FAILED(open_(&h, "Virtual Steering", nullptr, 0, nullptr, 0)) || !h) return "the simulator is not running";
+        h_ = h;
+        return "";
+    }
+    bool define(int, const char* name, const char* units) override {
+        // DatumType FLOAT64 = 4, epsilon 0, DatumID SIMCONNECT_UNUSED
+        return h_ && SUCCEEDED(add_(h_, kDefineId, name, units, 4, 0.0f, 0xFFFFFFFFu));
+    }
+    bool requestUserAircraft() override {
+        // ObjectID SIMCONNECT_OBJECT_ID_USER = 0, period SIM_FRAME = 3 with interval 1 (every other frame), no flags
+        return h_ && SUCCEEDED(req_(h_, kRequestId, kDefineId, 0, 3, 0, 0, 1, 0));
+    }
+    Msg next(const uint8_t*& data, size_t& n) override {
+        if (!h_) return Msg::None;
+        void* p = nullptr; DWORD cb = 0;
+        if (FAILED(next_(h_, &p, &cb)) || !p || cb < 12) return Msg::None;
+        const uint8_t* b = static_cast<const uint8_t*>(p);
+        uint32_t id; std::memcpy(&id, b + 8, 4);                     // SIMCONNECT_RECV: dwSize, dwVersion, dwID
+        if (id == 3) return Msg::Quit;                               // SIMCONNECT_RECV_ID_QUIT
+        if (id != 8 || cb < 40) return Msg::Other;                   // SIMCONNECT_RECV_ID_SIMOBJECT_DATA; the payload (dwData) starts at byte 40
+        uint32_t reqId, count; std::memcpy(&reqId, b + 12, 4); std::memcpy(&count, b + 36, 4);
+        if (reqId != kRequestId || count != FvCount || cb - 40 < FvCount * sizeof(double)) return Msg::Other;
+        data = b + 40; n = cb - 40;
+        return Msg::Data;
+    }
+    void close() override { if (h_ && close_) close_(h_); h_ = nullptr; }
+
+private:
+    static constexpr DWORD kDefineId = 1, kRequestId = 1;
+    bool load() {
+        auto tryLoad = [&](const std::wstring& path) { return LoadLibraryExW(path.c_str(), nullptr, path.empty() ? 0 : LOAD_WITH_ALTERED_SEARCH_PATH); };
+        dll_ = LoadLibraryW(L"SimConnect.dll");                      // the application's own folder, then the system folders
+        for (const wchar_t* env : {L"MSFS_SDK", L"MSFS2024_SDK"}) {
+            if (dll_) break;
+            wchar_t buf[MAX_PATH]; DWORD n = GetEnvironmentVariableW(env, buf, MAX_PATH);
+            if (n > 0 && n < MAX_PATH) dll_ = tryLoad(std::wstring(buf) + L"\\SimConnect SDK\\lib\\SimConnect.dll");
+        }
+        if (!dll_) return false;
+        open_ = reinterpret_cast<FnOpen>(GetProcAddress(dll_, "SimConnect_Open"));
+        close_ = reinterpret_cast<FnClose>(GetProcAddress(dll_, "SimConnect_Close"));
+        add_ = reinterpret_cast<FnAdd>(GetProcAddress(dll_, "SimConnect_AddToDataDefinition"));
+        req_ = reinterpret_cast<FnReq>(GetProcAddress(dll_, "SimConnect_RequestDataOnSimObject"));
+        next_ = reinterpret_cast<FnNext>(GetProcAddress(dll_, "SimConnect_GetNextDispatch"));
+        if (!open_ || !close_ || !add_ || !req_ || !next_) { FreeLibrary(dll_); dll_ = nullptr; return false; }
+        return true;
+    }
+    using FnOpen = HRESULT(WINAPI*)(HANDLE*, LPCSTR, HWND, DWORD, HANDLE, DWORD);
+    using FnClose = HRESULT(WINAPI*)(HANDLE);
+    using FnAdd = HRESULT(WINAPI*)(HANDLE, DWORD, const char*, const char*, DWORD, float, DWORD);
+    using FnReq = HRESULT(WINAPI*)(HANDLE, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD, DWORD);
+    using FnNext = HRESULT(WINAPI*)(HANDLE, void**, DWORD*);
+    HMODULE dll_ = nullptr; HANDLE h_ = nullptr;
+    FnOpen open_ = nullptr; FnClose close_ = nullptr; FnAdd add_ = nullptr; FnReq req_ = nullptr; FnNext next_ = nullptr;
 };
 
 #endif
@@ -347,6 +414,7 @@ const char* adapterDisplayName(const std::string& t) {
     if (t == "ac_shm") return "Assetto Corsa shared memory";
     if (t == "acc_shm") return "Assetto Corsa Competizione shared memory";
     if (t == "iracing") return "iRacing telemetry";
+    if (t == "simconnect") return "Microsoft Flight Simulator (SimConnect)";
     if (t == "outgauge") return "OutGauge UDP";
     if (t == "forza") return "Forza Data Out UDP";
     if (t == "scs") return "SCS plugin (ETS2 / ATS)";
@@ -401,6 +469,8 @@ void TelemetryManager::run() {
                 else if (type == "acc_shm") adapter_ = std::make_unique<AcSharedMemory>("Assetto Corsa Competizione");
                 else if (type == "iracing") adapter_ = std::make_unique<IRacingAdapter>();
                 else if (type == "scs") adapter_ = std::make_unique<ScsPlugin>();
+                else if (type == "simconnect")
+                    adapter_ = std::make_unique<SimConnectAdapter>(std::make_unique<SimConnectDll>(), [] { return nowSec(); });
                 else
 #endif
                 if (type == "outgauge") adapter_ = std::make_unique<OutGauge>(port ? port : 4444);

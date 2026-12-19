@@ -53,17 +53,17 @@ object TelemetryFields {
         TField("tc", "Traction control active", FieldGroup.DRIVING, FieldKind.FLAG, UnitClass.NONE, T.FLAGS, { if (it.flags and T.FLAG_TC != 0) 1f else 0f }, 0f, 1f),
         TField("pit", "Pit limiter", FieldGroup.DRIVING, FieldKind.FLAG, UnitClass.NONE, T.FLAGS, { if (it.flags and T.FLAG_PIT != 0) 1f else 0f }, 0f, 1f),
         TField("offTrack", "Off track", FieldGroup.DRIVING, FieldKind.FLAG, UnitClass.NONE, T.FLAGS, { if (it.flags and T.FLAG_OFFTRACK != 0) 1f else 0f }, 0f, 1f),
-        // Flight: declared so dashboards can be built for them, but there is no flight adapter yet (SimConnect is a separate feature).
-        // They read null until one exists; the editor shows them as "needs a flight adapter".
-        TField("airspeed", "Airspeed", FieldGroup.FLIGHT, FieldKind.NUMBER, UnitClass.SPEED, 0, null, 0f, 400f),
-        TField("altitude", "Altitude", FieldGroup.FLIGHT, FieldKind.NUMBER, UnitClass.NONE, 0, null, 0f, 40000f),
-        TField("vsi", "Vertical speed", FieldGroup.FLIGHT, FieldKind.NUMBER, UnitClass.NONE, 0, null, -3000f, 3000f),
-        TField("heading", "Heading", FieldGroup.FLIGHT, FieldKind.NUMBER, UnitClass.NONE, 0, null, 0f, 360f),
-        TField("pitch", "Pitch", FieldGroup.FLIGHT, FieldKind.NUMBER, UnitClass.NONE, 0, null, -90f, 90f),
-        TField("bank", "Bank", FieldGroup.FLIGHT, FieldKind.NUMBER, UnitClass.NONE, 0, null, -90f, 90f),
-        TField("gforce", "G-force", FieldGroup.FLIGHT, FieldKind.NUMBER, UnitClass.NONE, 0, null, -3f, 9f),
-        TField("flaps", "Flaps", FieldGroup.FLIGHT, FieldKind.PERCENT, UnitClass.NONE, 0, null, 0f, 1f),
-        TField("gear_down", "Landing gear down", FieldGroup.FLIGHT, FieldKind.FLAG, UnitClass.NONE, 0, null, 0f, 1f),
+        // Flight: filled by the Microsoft Flight Simulator (SimConnect) adapter through the optional flight trailer (SPEC-v2.md 2.18).
+        // They read null for a driving game. Altitude is shown in feet and vertical speed in feet per minute (aviation units).
+        TField("airspeed", "Airspeed", FieldGroup.FLIGHT, FieldKind.NUMBER, UnitClass.SPEED, T.AIRSPEED, { it.flight?.airspeedMps ?: Float.NaN }, 0f, 400f),
+        TField("altitude", "Altitude (ft)", FieldGroup.FLIGHT, FieldKind.NUMBER, UnitClass.NONE, T.ALTITUDE, { (it.flight?.altitudeM ?: Float.NaN) / 0.3048f }, 0f, 40000f),
+        TField("vsi", "Vertical speed (ft/min)", FieldGroup.FLIGHT, FieldKind.NUMBER, UnitClass.NONE, T.VSI, { (it.flight?.vsiMps ?: Float.NaN) / 0.00508f }, -3000f, 3000f),
+        TField("heading", "Heading", FieldGroup.FLIGHT, FieldKind.NUMBER, UnitClass.NONE, T.HEADING, { it.flight?.headingDeg ?: Float.NaN }, 0f, 360f),
+        TField("pitch", "Pitch", FieldGroup.FLIGHT, FieldKind.NUMBER, UnitClass.NONE, T.PITCH, { it.flight?.pitchDeg ?: Float.NaN }, -90f, 90f),
+        TField("bank", "Bank", FieldGroup.FLIGHT, FieldKind.NUMBER, UnitClass.NONE, T.BANK, { it.flight?.bankDeg ?: Float.NaN }, -90f, 90f),
+        TField("gforce", "G-force", FieldGroup.FLIGHT, FieldKind.NUMBER, UnitClass.NONE, T.GFORCE, { it.flight?.gForce ?: Float.NaN }, -3f, 9f),
+        TField("flaps", "Flaps", FieldGroup.FLIGHT, FieldKind.PERCENT, UnitClass.NONE, T.FLAPS, { it.flight?.flaps ?: Float.NaN }, 0f, 1f),
+        TField("gear_down", "Landing gear down", FieldGroup.FLIGHT, FieldKind.FLAG, UnitClass.NONE, T.GEAR_DOWN, { it.flight?.let { f -> if (f.gearDown) 1f else 0f } ?: Float.NaN }, 0f, 1f),
     )
     private val byId = all.associateBy { it.id }
     fun get(id: String): TField? = byId[id]

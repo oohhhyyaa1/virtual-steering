@@ -39,6 +39,8 @@ jobs:
 
       - name: iRacing reader tests (synthetic memory)
         run: ./build/irsdk_test
+      - name: Flight adapter logic (fake SimConnect)
+        run: ./build/simconnect_test
       - name: Virtual controller end-to-end test
         run: |
           sudo modprobe uinput

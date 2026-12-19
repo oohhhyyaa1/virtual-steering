@@ -31,7 +31,7 @@ const std::vector<BuiltIn>& builtIns() {
         {"ets2", "Euro Truck Simulator 2", {"eurotrucks2.exe"}, 0, 3, "scs"},
         {"ats", "American Truck Simulator", {"amtrucks.exe"}, 0, 4, "scs"},
         {"forza-horizon", "Forza Horizon", {"forzahorizon5.exe", "forzahorizon4.exe"}, 0, 5, "forza"},
-        {"msfs", "Microsoft Flight Simulator", {"flightsimulator.exe", "flightsimulator2024.exe"}, 1, 6, "none"},
+        {"msfs", "Microsoft Flight Simulator", {"flightsimulator.exe", "flightsimulator2024.exe"}, 1, 6, "simconnect"},
         {"slow-roads", "Slow Roads", {"slowroads.exe"}, 0, 7, "none"},
         // Shooters: switch the phone to Shooter mode while the game runs (older phones ignore mode 2).
         {"call-of-duty", "Call of Duty", {"cod.exe", "cod24-cod.exe", "modernwarfare.exe", "blackops6.exe"}, 2, 0, "none"},

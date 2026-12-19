@@ -280,14 +280,8 @@ void Session::outgoing(std::vector<std::vector<uint8_t>>& out) {
         TelemetryFrame t;
         if (hub_.telemetry->latest(t, 1000)) {
             nextTelemetry_ = now + std::chrono::milliseconds(33);
-            v2::Writer w;
-            w.u32(t.valid & 0xFFFF).u32(static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(now - start_).count()))
-             .u8(t.gameId).u8(t.sessionState).f32(t.speedMps).f32(t.rpm).f32(t.maxRpm).u8(static_cast<uint8_t>(t.gear))
-             .f32(t.fuelL).f32(t.fuelCapL).f32(t.engineTempC).f32(t.oilTempC);
-            for (float v : t.tyreTempC) w.f32(v);
-            w.u16(t.lap).u32(t.lapMs).u32(t.lastLapMs).u32(t.bestLapMs).u8(t.position).u8(t.flags)
-             .f32(t.throttle).f32(t.brake).f32(t.steer);
-            out.push_back(v2::frame(v2::Telemetry, seq_++, w.bytes()));
+            out.push_back(v2::frame(v2::Telemetry, seq_++, encodeTelemetryPayload(t,
+                static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(now - start_).count()))));
         } else nextTelemetry_ = now + std::chrono::milliseconds(250);
     }
 
@@ -349,6 +343,23 @@ void Session::outgoing(std::vector<std::vector<uint8_t>>& out) {
             out.push_back(v2::frame(v2::ShotData, seq_++, payload));
         }
     }
+}
+
+std::vector<uint8_t> encodeTelemetryPayload(const TelemetryFrame& t, uint32_t timeMs) {
+    v2::Writer w;
+    w.u32(t.valid & 0xFFFF).u32(timeMs)
+     .u8(t.gameId).u8(t.sessionState).f32(t.speedMps).f32(t.rpm).f32(t.maxRpm).u8(static_cast<uint8_t>(t.gear))
+     .f32(t.fuelL).f32(t.fuelCapL).f32(t.engineTempC).f32(t.oilTempC);
+    for (float v : t.tyreTempC) w.f32(v);
+    w.u16(t.lap).u32(t.lapMs).u32(t.lastLapMs).u32(t.bestLapMs).u8(t.position).u8(t.flags)
+     .f32(t.throttle).f32(t.brake).f32(t.steer);
+    // Flight trailer (SPEC-v2.md 2.18): only when the adapter reports flight data, so car telemetry is byte for byte what it
+    // was. Older phones read the fixed part and ignore trailing bytes.
+    if (t.valid & TvFlightMask) {
+        w.u32((t.valid & TvFlightMask) >> 19).f32(t.airspeedMps).f32(t.altitudeM).f32(t.vsiMps).f32(t.headingDeg)
+         .f32(t.pitchDeg).f32(t.bankDeg).f32(t.gForce).f32(t.flaps).u8(t.gearDown);
+    }
+    return w.bytes();
 }
 
 } // namespace vs

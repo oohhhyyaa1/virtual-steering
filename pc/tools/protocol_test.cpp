@@ -657,6 +657,35 @@ int main() {
         CHECK(a == 1); CHECK(b == 2); CHECK(c == 1); CHECK(d == 2); CHECK(e == 2); CHECK(f == 1);
     }
 
+    // ---- TELEMETRY payload: a driving frame is exactly the old 83 bytes; flight data adds an optional 37-byte trailer ----
+    {
+        vs::TelemetryFrame car; car.valid = vs::TvSpeed | vs::TvRpm | vs::TvGear | vs::TvInputs; car.speedMps = 40.f; car.rpm = 5000.f; car.gear = 3;
+        auto a = vs::encodeTelemetryPayload(car, 1234);
+        CHECK(a.size() == 83);
+        vs::TelemetryFrame fl = car; fl.valid |= vs::TvAirspeed | vs::TvAltitude | vs::TvGearDown | vs::TvPitch; fl.airspeedMps = 61.f; fl.altitudeM = 1500.f; fl.pitchDeg = 3.f; fl.gearDown = 1;
+        auto b = vs::encodeTelemetryPayload(fl, 1234);
+        CHECK(b.size() == 83 + 37 && std::memcmp(a.data() + 8, b.data() + 8, 75) == 0);    // the fixed part is identical
+        uint32_t lowValid; std::memcpy(&lowValid, b.data(), 4); CHECK(lowValid == (fl.valid & 0xFFFF));   // flight bits never leak into the old valid word
+        uint32_t trailerBits; std::memcpy(&trailerBits, b.data() + 83, 4);
+        CHECK(trailerBits == ((vs::TvAirspeed | vs::TvAltitude | vs::TvGearDown | vs::TvPitch) >> 19));
+        float air; std::memcpy(&air, b.data() + 87, 4); CHECK(air == 61.f);
+        CHECK(b.back() == 1);                                                             // gear down
+        // the largest message stays far below the 1024-byte payload limit
+        vs::TelemetryFrame all = fl; all.valid |= vs::TvFlightMask; CHECK(vs::encodeTelemetryPayload(all, 0).size() <= 200);
+    }
+
+#ifdef _WIN32
+    // ---- the real Windows SimConnect loader: with no simulator it must wait politely, never crash, and say why ----
+    {
+        vs::TelemetryManager m; m.start(); m.select(6, "simconnect", 0, "Microsoft Flight Simulator");
+        std::string state; for (int i = 0; i < 60 && state.find("Waiting for Microsoft Flight Simulator") != 0; ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(50)); state = m.info().state; }
+        CHECK(state.find("Waiting for Microsoft Flight Simulator") == 0);
+        CHECK(state.find("SimConnect.dll not found") != std::string::npos || state.find("not running") != std::string::npos);
+        vs::TelemetryFrame t; CHECK(!m.latest(t, 1000) && !m.info().receiving);
+        m.stop();
+    }
+#endif
+
     std::printf(g_fail ? "%d FAILED\n" : "ALL PASSED\n", g_fail);
     return g_fail ? 1 : 0;
 }

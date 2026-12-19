@@ -108,6 +108,8 @@ object V2 {
         fun f32() = Float.fromBits(u32())
         fun str(): String { val n = u8(); if (i + n > end) { ok = false; return "" }; return String(d, i, n).also { i += n } }
         /** Copy of the unread bytes. */
+        /** Bytes not read yet (for optional trailing fields). */
+        fun left(): Int = end - i
         fun rest(): ByteArray = d.copyOfRange(i, end).also { i = end }
     }
 }

@@ -115,6 +115,24 @@ void decode(const uint8_t in[kRecordSize], Sample& s) {
     f.slip = get<float>(in, o); f.surfaceRumble = get<float>(in, o); f.impactG = get<float>(in, o);
 }
 
+void encodeFull(const Sample& s, uint8_t out[kRecordSizeWrite]) {
+    encode(s, out);
+    std::memset(out + kRecordSize, 0, kFlightTail);
+    size_t o = kRecordSize; const TelemetryFrame& f = s.f;
+    put<float>(out, o, f.airspeedMps); put<float>(out, o, f.altitudeM); put<float>(out, o, f.vsiMps); put<float>(out, o, f.headingDeg);
+    put<float>(out, o, f.pitchDeg); put<float>(out, o, f.bankDeg); put<float>(out, o, f.gForce); put<float>(out, o, f.flaps);
+    put<uint8_t>(out, o, f.gearDown);
+}
+
+void decodeFull(const uint8_t* in, uint16_t recordSize, Sample& s) {
+    decode(in, s);
+    if (recordSize < kRecordSizeWrite) { s.f.valid &= ~TvFlightMask; return; }     // an old file: no flight values to trust
+    size_t o = kRecordSize; TelemetryFrame& f = s.f;
+    f.airspeedMps = get<float>(in, o); f.altitudeM = get<float>(in, o); f.vsiMps = get<float>(in, o); f.headingDeg = get<float>(in, o);
+    f.pitchDeg = get<float>(in, o); f.bankDeg = get<float>(in, o); f.gForce = get<float>(in, o); f.flaps = get<float>(in, o);
+    f.gearDown = get<uint8_t>(in, o);
+}
+
 namespace {
 
 // Reads the header. On success `dataStart` is where records begin.
@@ -164,7 +182,7 @@ bool load(const fs::path& file, SessionInfo& info, std::vector<Sample>& out) {
     uint32_t lastT = 0; bool ordered = true;
     for (uint64_t i = 0; i < n; ++i) {
         if (std::fread(rec.data(), 1, rs, fp) != rs) break;
-        Sample s; decode(rec.data(), s);
+        Sample s; decodeFull(rec.data(), rs, s);
         if (i > 0 && s.tMs < lastT) ordered = false;
         lastT = s.tMs; info.validMask |= s.f.valid;
         out.push_back(s);
@@ -242,7 +260,10 @@ bool exportCsv(const fs::path& file, const fs::path& csv, std::string& err) {
     o << "# " << info.name << " | game=" << info.game << " | start=" << info.startIso << " | samples=" << info.samples
       << " | dropped=" << info.dropped << " | " << (info.complete ? "complete" : "INCOMPLETE") << "\n";
     o << "time_s,session_state,speed_mps,rpm,max_rpm,gear,fuel_l,fuel_capacity_l,engine_temp_c,oil_temp_c,tyre_fl_c,tyre_fr_c,tyre_rl_c,tyre_rr_c,"
-         "lap,lap_time_ms,last_lap_ms,best_lap_ms,position,throttle,brake,steer,abs,traction_control,pit_limiter,off_track\n";
+         "lap,lap_time_ms,last_lap_ms,best_lap_ms,position,throttle,brake,steer,abs,traction_control,pit_limiter,off_track";
+    // Flight columns only when the recording has flight data, so a driving CSV keeps exactly its old columns.
+    bool flight = false; for (const Sample& s : v) if (s.f.valid & TvFlightMask) { flight = true; break; }
+    o << (flight ? ",airspeed_mps,altitude_m,vertical_speed_mps,heading_deg,pitch_deg,bank_deg,g_force,flaps,gear_down\n" : "\n");
     auto cell = [&](bool valid, float x) { if (valid && std::isfinite(x)) { char b[32]; std::snprintf(b, sizeof b, "%.6g", x); o << b; } o << ','; };
     for (const Sample& s : v) {
         const TelemetryFrame& f = s.f; const uint32_t m = f.valid;
@@ -257,7 +278,12 @@ bool exportCsv(const fs::path& file, const fs::path& csv, std::string& err) {
         if (m & TvBestLap) o << f.bestLapMs; o << ',';
         if ((m & TvPosition) && f.position > 0) o << int(f.position); o << ',';
         cell(m & TvInputs, f.throttle); cell(m & TvInputs, f.brake); cell(m & TvInputs, f.steer);
-        for (int b : {TfAbs, TfTc, TfPitLimiter, TfOffTrack}) { if (m & TvFlags) o << ((f.flags & b) ? 1 : 0); o << (b == TfOffTrack ? '\n' : ','); }
+        for (int b : {TfAbs, TfTc, TfPitLimiter, TfOffTrack}) { if (m & TvFlags) o << ((f.flags & b) ? 1 : 0); o << ((b == TfOffTrack && !flight) ? '\n' : ','); }
+        if (flight) {
+            cell(m & TvAirspeed, f.airspeedMps); cell(m & TvAltitude, f.altitudeM); cell(m & TvVsi, f.vsiMps); cell(m & TvHeading, f.headingDeg);
+            cell(m & TvPitch, f.pitchDeg); cell(m & TvBank, f.bankDeg); cell(m & TvGForce, f.gForce); cell(m & TvFlaps, f.flaps);
+            if (m & TvGearDown) o << int(f.gearDown); o << '\n';
+        }
     }
     if (!o) { err = "disk error while writing the CSV"; return false; }
     return true;
@@ -292,7 +318,7 @@ bool SessionRecorder::start(const std::string& game, uint8_t gameId, std::string
         if (!fp_) { err = "cannot create " + file_.string() + " (is the folder writable?)"; error_ = err; return false; }
         std::string meta = metaJson(game, gameId, iso, unixMs);
         uint8_t h[12]; std::memcpy(h, kMagic, 4); size_t o = 4;
-        put<uint16_t>(h, o, sessions::kVersion); put<uint16_t>(h, o, sessions::kRecordSize); put<uint32_t>(h, o, static_cast<uint32_t>(meta.size()));
+        put<uint16_t>(h, o, sessions::kVersion); put<uint16_t>(h, o, sessions::kRecordSizeWrite); put<uint32_t>(h, o, static_cast<uint32_t>(meta.size()));
         if (std::fwrite(h, 1, sizeof h, fp_) != sizeof h || std::fwrite(meta.data(), 1, meta.size(), fp_) != meta.size() || std::fflush(fp_) != 0) {
             err = "cannot write to " + file_.string() + " (disk full?)"; error_ = err; std::fclose(fp_); fp_ = nullptr; return false;
         }
@@ -357,7 +383,7 @@ void SessionRecorder::feed(const TelemetryFrame& f, const std::string& game) {
 
 void SessionRecorder::writerLoop() {
     std::vector<Sample> batch;
-    uint8_t rec[sessions::kRecordSize];
+    uint8_t rec[sessions::kRecordSizeWrite];
     bool failed = false;
     auto fail = [&](const char* why) { failed = true; std::lock_guard l(mu_); error_ = why; };
     for (;;) {
@@ -370,7 +396,7 @@ void SessionRecorder::writerLoop() {
         }
         for (const Sample& s : batch) {
             if (failed) { ++dropped_; continue; }
-            sessions::encode(s, rec);
+            sessions::encodeFull(s, rec);
             if (std::fwrite(rec, 1, sizeof rec, fp_) != sizeof rec) { ++dropped_; fail("write failed (disk full or removed): the recording is incomplete"); continue; }
             lastT_ = s.tMs; ++written_; validMask_ |= s.f.valid;
         }

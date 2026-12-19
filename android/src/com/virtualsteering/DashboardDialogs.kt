@@ -108,7 +108,7 @@ object DashboardDialogs {
                     background = type != WType.SHIFT, border = type != WType.SHIFT)
             }
             if (fields.size == 1) { onPick(make(fields[0])); return@setItems }
-            AlertDialog.Builder(a).setTitle("Show which value?").setItems(fields.map { it.label + if (!it.availableToday) "  (needs a flight adapter)" else "" }.toTypedArray()) { _, fi -> onPick(make(fields[fi])) }
+            AlertDialog.Builder(a).setTitle("Show which value?").setItems(fields.map { it.label + if (it.group == FieldGroup.FLIGHT) "  (flight simulator)" else "" }.toTypedArray()) { _, fi -> onPick(make(fields[fi])) }
                 .setNegativeButton("Cancel", null).show()
         }.setNegativeButton("Cancel", null).show()
     }
@@ -119,7 +119,7 @@ object DashboardDialogs {
         fun num(v: Float?, hint: String) = EditText(a).apply { this.hint = hint; setSingleLine(); inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED; if (v != null) setText(if (v == Math.rint(v.toDouble()).toFloat()) v.toInt().toString() else v.toString()) }
         heading("VALUE")
         val fields = fieldsFor(w.type).ifEmpty { listOfNotNull(TelemetryFields.get(w.field)) }
-        val fieldSp = Spinner(a).apply { adapter = ArrayAdapter(a, android.R.layout.simple_spinner_dropdown_item, fields.map { it.label + if (!it.availableToday) " (needs a flight adapter)" else "" }); setSelection(fields.indexOfFirst { it.id == w.field }.coerceAtLeast(0)) }
+        val fieldSp = Spinner(a).apply { adapter = ArrayAdapter(a, android.R.layout.simple_spinner_dropdown_item, fields.map { it.label + if (it.group == FieldGroup.FLIGHT) " (flight simulator)" else "" }); setSelection(fields.indexOfFirst { it.id == w.field }.coerceAtLeast(0)) }
         c.addView(fieldSp)
         heading("LABEL (empty = automatic)")
         val label = EditText(a).apply { setSingleLine(); setText(w.label); filters = arrayOf(android.text.InputFilter.LengthFilter(DashboardLimits.MAX_LABEL)) }

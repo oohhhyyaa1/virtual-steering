@@ -366,3 +366,19 @@ sends one target, a press longer than 250-1500 ms sends another; never both). Ru
 - They are placed by the saved position and can then be moved, resized, faded and hidden in the layout editor like any other button.
 - Limit: an action can only send the 14 Xbox buttons. Targets that are not one of those (an arbitrary key without an Xbox button mapped to it) would need
   a new optional capability; that is not built.
+
+### 2.17 Racing adapters: Assetto Corsa Competizione and iRacing (PC, Windows only)
+Both read shared memory that the game publishes; neither has been run against the real game here, only against its documented layout and synthetic memory.
+- **Assetto Corsa Competizione** (`acc_shm`, profile "acc", exe `ac2-win64-shipping.exe`) uses the same `acpmf_physics / graphics / static` pages as Assetto Corsa
+  and the same adapter. The fields it reads sit at the same offsets in the ACC layout (checked against a reader built from Kunos' ACC shared memory
+  documentation v1.8.12: physics up to `abs` at 252, graphics up to `iBestTime` at 148, static `maxRpm` at 412 and `maxFuel` at 416). Not confirmed
+  from that source: that ACC numbers gears like AC (0 reverse, 1 neutral, 2 first). ACC's wheel slip is not used (no stated unit).
+- **iRacing** (`iracing`, profile "iracing", `iRacingSim64DX11.exe`): `Local\IRSDKMemMapFileName` (`telemetry/IRacing.*`, parser tested on every platform). The
+  header, the buffer table (newest = highest tick count, re-checked after the copy) and the 144-byte variable headers follow the layout of the pyirsdk
+  reader. Every variable is found BY NAME and accepted only if iRacing declares the expected type and unit (for example `Speed` as float in `m/s`); a
+  missing variable, another type or another unit means "not provided". Provided: speed, RPM, gear, throttle / brake / steering (steering = angle divided by
+  `SteeringWheelAngleMax`, and only if all three exist), fuel and derived capacity, water and oil temperature, tyre temperature (all four or none), lap,
+  lap / last / best time (-1 means none), position, pit limiter, ABS, off-track, collision (from `LatAccel` / `LongAccel`). Not provided: maximum RPM
+  (it is only in the session YAML, which is not read), traction-control activity, slip, surface roughness. The variable names and units come from the
+  iRacing SDK as known to the author and were not fetched from iRacing; the unit check is what keeps a wrong assumption from becoming a wrong number.
+- Hostile or damaged memory is refused: every count, offset and size is range checked before use (fuzz-tested).

@@ -36,6 +36,9 @@ jobs:
 
       - name: Virtual mouse tests
         run: ./build/mouse_test
+
+      - name: iRacing reader tests (synthetic memory)
+        run: ./build/irsdk_test
       - name: Virtual controller end-to-end test
         run: |
           sudo modprobe uinput

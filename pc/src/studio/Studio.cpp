@@ -822,10 +822,10 @@ void pageProfiles(StudioContext& c, const Live& L) {
         label("Injected mouse input does not work in every game: some ignore it, and anti-cheat may block it. A game run as administrator needs this app run as administrator too.");
     }
     sectionTitle("GAME TELEMETRY");
-    int at = pr.adapterType == "ac_shm" ? 1 : pr.adapterType == "outgauge" ? 2 : pr.adapterType == "forza" ? 3 : pr.adapterType == "scs" ? 4 : 0;
+    int at = pr.adapterType == "ac_shm" ? 1 : pr.adapterType == "outgauge" ? 2 : pr.adapterType == "forza" ? 3 : pr.adapterType == "scs" ? 4 : pr.adapterType == "acc_shm" ? 5 : pr.adapterType == "iracing" ? 6 : 0;
     ImGui::SetNextItemWidth(260);
-    if (ImGui::Combo("Adapter", &at, "None\0Assetto Corsa shared memory\0OutGauge UDP (BeamNG, LFS)\0Forza Data Out UDP\0SCS plugin (ETS2 / ATS)\0")) {
-        static const char* t[] = {"none", "ac_shm", "outgauge", "forza", "scs"};
+    if (ImGui::Combo("Adapter", &at, "None\0Assetto Corsa shared memory\0OutGauge UDP (BeamNG, LFS)\0Forza Data Out UDP\0SCS plugin (ETS2 / ATS)\0Assetto Corsa Competizione shared memory\0iRacing telemetry\0")) {
+        static const char* t[] = {"none", "ac_shm", "outgauge", "forza", "scs", "acc_shm", "iracing"};
         pr.adapterType = t[at]; changed = true;
     }
     if (at == 2 || at == 3) {
@@ -838,6 +838,10 @@ void pageProfiles(StudioContext& c, const Live& L) {
     changed |= toggle("Telemetry enabled", &pr.adapterEnabled);
     if (pr.adapterType == "ac_shm")
         label("Assetto Corsa: shared memory is read automatically while the game is running.");
+    else if (pr.adapterType == "acc_shm")
+        label("Assetto Corsa Competizione: shared memory is read automatically while a session runs. Read from the documented layout only; not yet tried against the running game.");
+    else if (pr.adapterType == "iracing")
+        label("iRacing: telemetry is read automatically while you are in the car. Each value is used only if iRacing declares the expected type and unit. Not yet tried against the running game.");
     else if (pr.adapterType == "outgauge")
         label("BeamNG / LFS: enable OutGauge and set destination IP to 127.0.0.1. Default port: 4444.");
     else if (pr.adapterType == "forza")
@@ -1294,8 +1298,8 @@ void pageGames(StudioContext& c, const Live& L) {
             else { dot(col::dim); ImGui::TextColored(col::dim, "Not running"); }
             ImGui::TableNextColumn();
             // Assetto Corsa and the truck plugin share data through Windows shared memory.
-            bool windowsOnly = !platform::kWindows && (pr.adapterType == "ac_shm" || pr.adapterType == "scs");
-            bool adapterAvailable = !windowsOnly && (pr.adapterType == "ac_shm" || pr.adapterType == "outgauge" || pr.adapterType == "forza" || pr.adapterType == "scs");
+            bool windowsOnly = !platform::kWindows && (pr.adapterType == "ac_shm" || pr.adapterType == "acc_shm" || pr.adapterType == "iracing" || pr.adapterType == "scs");
+            bool adapterAvailable = !windowsOnly && (pr.adapterType == "ac_shm" || pr.adapterType == "acc_shm" || pr.adapterType == "iracing" || pr.adapterType == "outgauge" || pr.adapterType == "forza" || pr.adapterType == "scs");
             if (windowsOnly) {
                 ImGui::TextColored(col::dim, "Windows only");
                 label("Controller works");

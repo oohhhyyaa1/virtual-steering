@@ -25,6 +25,8 @@ const std::vector<BuiltIn>& builtIns() {
     static const std::vector<BuiltIn> b = {
         {"general", "General", {}, 255, 0, "none"},
         {"assetto-corsa", "Assetto Corsa", {"acs.exe"}, 0, 1, "ac_shm"},
+        {"acc", "Assetto Corsa Competizione", {"ac2-win64-shipping.exe"}, 0, 8, "acc_shm"},
+        {"iracing", "iRacing", {"iracingsim64dx11.exe", "iracingsim64.exe"}, 0, 9, "iracing"},
         {"beamng", "BeamNG.drive", {"beamng.drive.x64.exe"}, 0, 2, "outgauge"},
         {"ets2", "Euro Truck Simulator 2", {"eurotrucks2.exe"}, 0, 3, "scs"},
         {"ats", "American Truck Simulator", {"amtrucks.exe"}, 0, 4, "scs"},

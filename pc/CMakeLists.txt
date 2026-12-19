@@ -23,7 +23,7 @@ if(NOT WIN32)
         src/net/Session.cpp
         src/net/Crypto.cpp
         src/net/Trust.cpp
-        src/telemetry/Telemetry.cpp src/telemetry/Recorder.cpp
+        src/telemetry/Telemetry.cpp src/telemetry/Recorder.cpp src/telemetry/IRacing.cpp
         src/feedback/ForceFeedback.cpp)
     target_include_directories(virtual-steering PRIVATE src)
     target_link_libraries(virtual-steering PRIVATE Threads::Threads)
@@ -42,18 +42,21 @@ if(NOT WIN32)
         message(STATUS "Bluetooth: off (install libsystemd-dev and pkg-config to enable it)")
     endif()
 
-    add_executable(protocol_test tools/protocol_test.cpp src/InputState.cpp src/net/Session.cpp src/net/Crypto.cpp src/net/Trust.cpp src/telemetry/Telemetry.cpp src/telemetry/Recorder.cpp src/feedback/ForceFeedback.cpp)
+    add_executable(protocol_test tools/protocol_test.cpp src/InputState.cpp src/net/Session.cpp src/net/Crypto.cpp src/net/Trust.cpp src/telemetry/Telemetry.cpp src/telemetry/Recorder.cpp src/telemetry/IRacing.cpp src/feedback/ForceFeedback.cpp)
     target_include_directories(protocol_test PRIVATE src)
     target_compile_definitions(protocol_test PRIVATE VS_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/../protocol/vectors.txt")
     target_link_libraries(protocol_test PRIVATE Threads::Threads)
 
-    add_executable(perf_bench tools/perf_bench.cpp src/InputState.cpp src/net/Session.cpp src/net/Crypto.cpp src/net/Trust.cpp src/telemetry/Telemetry.cpp src/telemetry/Recorder.cpp src/feedback/ForceFeedback.cpp)
+    add_executable(perf_bench tools/perf_bench.cpp src/InputState.cpp src/net/Session.cpp src/net/Crypto.cpp src/net/Trust.cpp src/telemetry/Telemetry.cpp src/telemetry/Recorder.cpp src/telemetry/IRacing.cpp src/feedback/ForceFeedback.cpp)
     target_include_directories(perf_bench PRIVATE src)
     target_link_libraries(perf_bench PRIVATE Threads::Threads)
 
     add_executable(recorder_test tools/recorder_test.cpp src/telemetry/Recorder.cpp)
     target_include_directories(recorder_test PRIVATE src)
     target_link_libraries(recorder_test PRIVATE Threads::Threads)
+
+    add_executable(irsdk_test tools/irsdk_test.cpp src/telemetry/IRacing.cpp)
+    target_include_directories(irsdk_test PRIVATE src)
 
     add_executable(mouse_test tools/mouse_test.cpp src/MouseOut.cpp)
     target_include_directories(mouse_test PRIVATE src)
@@ -179,7 +182,7 @@ add_executable(VirtualSteering WIN32
     src/net/Crypto.cpp
     src/net/Trust.cpp
     src/profiles/Profiles.cpp
-    src/telemetry/Telemetry.cpp src/telemetry/Recorder.cpp
+    src/telemetry/Telemetry.cpp src/telemetry/Recorder.cpp src/telemetry/IRacing.cpp
     src/feedback/ForceFeedback.cpp
     src/studio/Studio.cpp
     src/analysis/Analyzer.cpp
@@ -200,7 +203,7 @@ if(MSVC)
 endif()
 
 # Protocol v2 robustness tests (no ViGEm or UI needed).
-add_executable(protocol_test tools/protocol_test.cpp src/InputState.cpp src/net/Session.cpp src/net/Crypto.cpp src/net/Trust.cpp src/telemetry/Telemetry.cpp src/telemetry/Recorder.cpp src/feedback/ForceFeedback.cpp)
+add_executable(protocol_test tools/protocol_test.cpp src/InputState.cpp src/net/Session.cpp src/net/Crypto.cpp src/net/Trust.cpp src/telemetry/Telemetry.cpp src/telemetry/Recorder.cpp src/telemetry/IRacing.cpp src/feedback/ForceFeedback.cpp)
 target_include_directories(protocol_test PRIVATE src)
 target_compile_definitions(protocol_test PRIVATE VS_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/../protocol/vectors.txt")
 target_link_libraries(protocol_test PRIVATE ws2_32 bcrypt)
@@ -214,6 +217,12 @@ target_include_directories(recorder_test PRIVATE src)
 target_link_libraries(recorder_test PRIVATE ws2_32)
 if(MSVC)
     target_compile_options(recorder_test PRIVATE /utf-8)
+endif()
+
+add_executable(irsdk_test tools/irsdk_test.cpp src/telemetry/IRacing.cpp)
+target_include_directories(irsdk_test PRIVATE src)
+if(MSVC)
+    target_compile_options(irsdk_test PRIVATE /utf-8)
 endif()
 
 add_executable(mouse_test tools/mouse_test.cpp src/MouseOut.cpp)
@@ -237,7 +246,7 @@ if(MSVC)
 endif()
 
 # Hot-path timing baseline (prints numbers, never fails).
-add_executable(perf_bench tools/perf_bench.cpp src/InputState.cpp src/net/Session.cpp src/net/Crypto.cpp src/net/Trust.cpp src/telemetry/Telemetry.cpp src/telemetry/Recorder.cpp src/feedback/ForceFeedback.cpp)
+add_executable(perf_bench tools/perf_bench.cpp src/InputState.cpp src/net/Session.cpp src/net/Crypto.cpp src/net/Trust.cpp src/telemetry/Telemetry.cpp src/telemetry/Recorder.cpp src/telemetry/IRacing.cpp src/feedback/ForceFeedback.cpp)
 target_include_directories(perf_bench PRIVATE src)
 target_link_libraries(perf_bench PRIVATE ws2_32 bcrypt)
 if(MSVC)

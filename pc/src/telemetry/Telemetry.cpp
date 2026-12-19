@@ -2,6 +2,7 @@
 #include "telemetry/Recorder.h"
 #include "telemetry/ScsShared.h"
 #include "telemetry/Impact.h"
+#include "telemetry/IRacing.h"
 
 #include "net/Sock.h"
 #ifdef _WIN32
@@ -27,12 +28,15 @@ template <class T> T at(const uint8_t* base, size_t off) { T v; std::memcpy(&v, 
 // Offsets follow the official SharedMemory.h layout (SPageFilePhysics, SPageFileGraphic, SPageFileStatic).
 class AcSharedMemory : public Adapter {
 public:
+    // The same shared memory pages are used by Assetto Corsa and Assetto Corsa Competizione; the fields read here sit at the same offsets in both
+    // (physics up to `abs`, graphics up to iBestTime, static maxRpm / maxFuel), so only the wording differs.
+    explicit AcSharedMemory(const char* game = "Assetto Corsa") : game_(game) { state_ = std::string("Waiting for ") + game_; }
     ~AcSharedMemory() override { close(); }
     bool poll(TelemetryFrame& f) override {
         if (!open()) return false;
         int status = at<int>(gfx_, 4);   // 0 off, 1 replay, 2 live, 3 pause
         int packet = at<int>(phys_, 0);
-        if (status == 0) { state_ = "Assetto Corsa is running, not on track yet"; return false; }
+        if (status == 0) { state_ = game_ + " is running, not on track yet"; return false; }
         if (packet == lastPacket_) return false;   // no new physics step
         lastPacket_ = packet;
         state_ = "Receiving";
@@ -86,7 +90,7 @@ private:
         if (!map(L"Local\\acpmf_physics", hp_, phys_) || !map(L"Local\\acpmf_graphics", hg_, gfx_) ||
             !map(L"Local\\acpmf_static", hs_, stat_)) {
             close();
-            state_ = "Waiting for Assetto Corsa (start a session)";
+            state_ = "Waiting for " + game_ + " (start a session)";
             return false;
         }
         return true;
@@ -101,7 +105,38 @@ private:
     const uint8_t *phys_ = nullptr, *gfx_ = nullptr, *stat_ = nullptr;
     int lastPacket_ = -1;
     ImpactDetector impact_;
-    std::string state_ = "Waiting for Assetto Corsa";
+    std::string state_;
+    std::string game_;
+};
+
+// ---------- iRacing: memory-mapped file Local\IRSDKMemMapFileName (parsing in IRacing.cpp, tested on synthetic memory) ----------
+class IRacingAdapter : public Adapter {
+public:
+    ~IRacingAdapter() override { close(); }
+    bool poll(TelemetryFrame& f) override {
+        if (!view_ && !open()) return false;
+        IrsdkReader::Result r = reader_.read(view_, size_, f, nowSec());
+        state_ = reader_.status();
+        return r == IrsdkReader::Result::Ok;
+    }
+    std::string status() override { return state_; }
+
+private:
+    bool open() {
+        h_ = OpenFileMappingW(FILE_MAP_READ, FALSE, L"Local\\IRSDKMemMapFileName");
+        if (!h_) { state_ = "Waiting for iRacing (start a session)"; return false; }
+        view_ = static_cast<const uint8_t*>(MapViewOfFile(h_, FILE_MAP_READ, 0, 0, 0));
+        MEMORY_BASIC_INFORMATION mbi{};
+        if (!view_ || !VirtualQuery(view_, &mbi, sizeof mbi)) { close(); state_ = "Could not read the iRacing memory"; return false; }
+        size_ = mbi.RegionSize;
+        return true;
+    }
+    void close() { if (view_) UnmapViewOfFile(view_); if (h_) CloseHandle(h_); view_ = nullptr; h_ = nullptr; size_ = 0; reader_.reset(); }
+    HANDLE h_ = nullptr;
+    const uint8_t* view_ = nullptr;
+    size_t size_ = 0;
+    IrsdkReader reader_;
+    std::string state_ = "Waiting for iRacing";
 };
 
 #endif
@@ -310,6 +345,8 @@ private:
 
 const char* adapterDisplayName(const std::string& t) {
     if (t == "ac_shm") return "Assetto Corsa shared memory";
+    if (t == "acc_shm") return "Assetto Corsa Competizione shared memory";
+    if (t == "iracing") return "iRacing telemetry";
     if (t == "outgauge") return "OutGauge UDP";
     if (t == "forza") return "Forza Data Out UDP";
     if (t == "scs") return "SCS plugin (ETS2 / ATS)";
@@ -361,6 +398,8 @@ void TelemetryManager::run() {
             try {
 #ifdef _WIN32
                 if (type == "ac_shm") adapter_ = std::make_unique<AcSharedMemory>();
+                else if (type == "acc_shm") adapter_ = std::make_unique<AcSharedMemory>("Assetto Corsa Competizione");
+                else if (type == "iracing") adapter_ = std::make_unique<IRacingAdapter>();
                 else if (type == "scs") adapter_ = std::make_unique<ScsPlugin>();
                 else
 #endif

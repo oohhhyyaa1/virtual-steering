@@ -69,3 +69,15 @@ Phone restart seq edge case (6); virtual mouse output; more telemetry adapters (
 ## Tests to add
 - C++: `runCapture` with a hanging child (needs extraction into a shared helper); press-loss cases (1, 2+ lost, dup, reorder, seq wraparound); failsafe neutralization per input; v2 stale/duplicate messages.
 - Kotlin: touch ownership and cancel (needs the touch logic extracted from `ControlView` into a pure class); steering curve and filter maths. Gradle has no unit-test source set wired; only `android/test/PlaneAttitudeTest.kt` exists, and I could not run Android builds here (no gradle/kotlinc on PATH).
+
+## Status: v1.3.7 feature expansion (added with the features)
+| Feature | State | Tests | Not verified |
+|---|---|---|---|
+| Custom dashboards, recording, analyzer, virtual mouse, custom actions | done | Kotlin/C++ unit tests, CI | live games; mouse clicks; Linux mouse |
+| ACC and iRacing adapters | done | synthetic memory images | the running games |
+| Microsoft Flight Simulator (SimConnect) | done | fake SimConnect, wire layout, recording, phone parser, real loader without a sim | real DLL and simulator; pitch/bank sign |
+| Voice race engineer | done | rules and queue | speech heard on a phone |
+| Custom vibration patterns | done | model, conversion, planner | felt in a game |
+| Head tracking to OpenTrack | done | maths, datagram bytes, session path, pairing rule | OpenTrack running; axis directions |
+| Community presets | done (catalogue empty) | validation, URL rules, index | a real download |
+| Multi-device cockpit | done (Wi-Fi, 4 devices) | router with synthetic datagrams | two real phones |

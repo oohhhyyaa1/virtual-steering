@@ -413,3 +413,65 @@ Both read shared memory that the game publishes; neither has been run against th
   base 96 bytes and older files load with no flight data). The CSV gains nine flight columns only when the recording has flight data.
 - **Status:** tested with a fake SimConnect and synthetic data (decoding, units, signs, reconnecting, quit, refused definitions, message floods, wire layout,
   recording, the phone parser) and the real Windows loader with no simulator installed. **Not tried against the real DLL or the running simulator.**
+
+### 2.19 Voice race engineer (phone only)
+
+- No protocol change: it reads the TELEMETRY frames the phone already receives (`RaceEngineer.kt`, rules; `Speaker.kt`, Android text-to-speech;
+  `VoiceEngineerRunner.kt`, a 5 Hz poll on the main looper, so it cannot delay the sender thread). Off by default, per game profile
+  (`VoiceStore`, key `voice.v1`). Nothing leaves the phone.
+- It speaks only when the frame says the value is valid and the session state is "driving" (never paused, in a menu or in a replay):
+  completed lap and lap time, personal best, "x seconds off your best" (at least 0.5 s), low fuel (below a percentage, once, re-armed after a refuel),
+  engine temperature above a limit (re-armed 5 degrees below it), position change (stable for 1.5 s; the first value is only learned), pit limiter on and off,
+  and high G with flight data. The "best" it compares with is the best lap seen this session; the first lap has nothing to compare with.
+- Warnings have a cooldown (default 30 s) and a priority above information: a warning interrupts a running sentence, the rest queues (at most 4,
+  a newer line about the same topic replaces the older, the least important are shed first).
+- Not done: flight warnings other than high G (the data has altitude above sea level only, so "too low" or "sink rate" would be a guess), spoken
+  comparison with a chosen reference lap, a "disable during menus" switch (it is always off there).
+- Status: rules and queue tested with synthetic frames. The speech output was not heard on a phone.
+
+### 2.20 Head tracking to OpenTrack
+
+- **Verified format** (OpenTrack wiki "UDP Protocol", source `tracker-udp`): its "UDP over network" input takes 48-byte datagrams of six little-endian
+  doubles, `x y z` in centimetres then `yaw pitch roll` in degrees, default port 4242; a datagram with NaN or infinity is dropped as a whole.
+- **New optional message** `HEAD_POSE` (type 0x0F, phone to PC): `u8 flags` (bit 0 = tracking valid), `f32 yaw`, `f32 pitch`, `f32 roll` in degrees.
+  Capability bit 10 `HEAD_TRACKING`, negotiated in HELLO like the others; an older phone or PC never uses it. About 30 messages a second; when the
+  sensor goes quiet for 0.5 s the phone sends one message with the flag cleared and then stays quiet.
+- **PC** (`net/OpenTrack.*`): forwards valid poses to `127.0.0.1:<port>` (Studio > Settings > Head tracking; off by default, saved in `headtracking.txt`). It drops non-finite
+  values and angles beyond 360 degrees. `x y z` are always 0: a phone cannot measure position. With "require pairing" on, an unpaired phone's poses are ignored.
+  When tracking is lost nothing is sent, so OpenTrack keeps its last pose.
+- **Phone** (`HeadPoseMath.kt`, `HeadTracker.kt`): its own `TYPE_GAME_ROTATION_VECTOR` listener (independent of steering). The pose is the turn from a "straight ahead" pose
+  (first sample, "Straight ahead now" in the settings, or the volume-down key while the controller screen is open), written in the head's own axes for two mounting
+  choices (screen facing the way you look, or facing you). Dead zone (subtracted, no step), per-axis sensitivity, real-time smoothing, per-axis invert and limits.
+- **Honest limits:** it needs the phone mounted on the head or headset. The positive directions (yaw positive = turn left, pitch positive = up) are the
+  right-handed result of the maths and have **not** been checked against OpenTrack and a game; use the invert switches. Not tried with OpenTrack running.
+
+### 2.21 Multi-device cockpit (Wi-Fi)
+
+- Off by default (Studio > Settings > Multi-device cockpit, saved in `devices.txt`). Off = exactly the single-phone behaviour (the last phone to talk takes over).
+- On: every Wi-Fi phone gets ONE role by its identity (the pairing key when paired, else name and address): **Main** (everything, rumble, screenshots; only one at a time, a second
+  Main waits and is shown as waiting until the first has been quiet for 3 s), **Button panel** (only the ticked buttons, ORed into the main phone's buttons and released
+  250 ms after it goes quiet or at once when it is dropped; it never touches sticks, pedals or tap recovery), **Dashboard** (telemetry; its input is ignored),
+  **Head tracking** (poses only), or none (it connects, is shown, and does nothing).
+- Per-device state: each phone has its own session, so one disconnecting releases only what it held. A phone that is quiet for 3 s is dropped; "Disconnect" drops it and ignores its
+  address for 10 s. At most 4 phones. With "require pairing" unsigned phones are refused as before; strangers can no longer take over a driving phone because a new device has no role.
+- A phone's own app is unchanged: a panel or dashboard phone still shows its normal controls (hide what you do not need in the layout editor, or open the dashboard).
+  USB and Bluetooth stay single-phone. Phone info and heartbeat statistics in Studio come from the Main phone only.
+- Status: routing, roles, conflicts, panel release, kicks and limits tested with synthetic datagrams. Not run with two real phones.
+
+### 2.22 Custom vibration patterns (phone only)
+
+- No protocol change: the PC keeps sending pattern numbers 1 to 6; the phone swaps the waveform for an event (`CustomHaptics.kt`, `HapticDialogs.kt`; `HapticPlan.install`).
+  A pattern is up to 24 segments (5 to 2000 ms, strength 0 to 100, 0 = pause), at most 3 s long and with at least one non-zero segment. Up to 24 patterns; saved in `haptics.v1`
+  (global). Pattern 0 (the game's own rumble) cannot be replaced. One-shot behaviour (gear shift, collision play once) stays tied to the event.
+- Android controls only duration and amplitude: there is no frequency control, and a phone without amplitude control plays every non-zero segment at full strength (the editor says which).
+  Waveforms are stored as the same alternating off/on lists the built-ins use, so they play correctly on both kinds of phone.
+- Status: model, conversion and planner tested; the editor was built and runs on the phone build but I have not felt a custom pattern during a game.
+
+### 2.23 Community presets
+
+- Catalogue `presets/catalogue.json` and preset files under `presets/community/` in this repository, listed and checked by `CommunityPresets.kt`; downloaded by `CommunityDialogs.kt`
+  only from `https://raw.githubusercontent.com/oohhhyyaa1/virtual-steering/...json` (no redirects, no other host, no query), at most 256 KB for the catalogue and 32 KB per preset.
+- A preset is the existing local preset JSON (`schemaVersion` 1). Every number is checked against the app's own limits and refused, not clamped; button ids must exist for the preset's mode; unknown fields are dropped and
+  shown in the preview; a download can never mark itself built-in. It is read as data only and never applied automatically. Install makes an ordinary local preset (the user can edit or delete it);
+  Update keeps the same local preset; Remove deletes it. Offline the last catalogue is shown. No account, no ratings, no download counts.
+- The catalogue is **empty**: there are no community presets yet (`presets/README.md` explains how to add one).

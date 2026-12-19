@@ -218,6 +218,18 @@ Package `com.virtualsteering`, `android/src/com/virtualsteering/` (about 6,200 l
 | `LoopProbe.kt` | Allocation-free loop timing; `Perf.sender` for the Lab/logcat. |
 | `TapHold.kt` | Holds very short taps for 50 ms (Wi-Fi/BT) or 30 ms so they are seen by games. |
 
+### v1.3.7 additions (phone). Pure files have a test in `android/test/` and a CI step
+| File | What it owns |
+|---|---|
+| `JsonLite.kt` | Tiny strict JSON parser/writer (depth and size limits) used by every new store; never use `org.json` in pure files. |
+| `Telemetry.kt`, `TelemetryFields.kt` | Parsed TELEMETRY (incl. the optional flight trailer) and the dashboard fields with units; a missing value reads null, never 0. |
+| `DashboardModel/Templates/Repository.kt`, `CustomDashboardView.kt`, `DashboardDialogs.kt` | Custom dashboards (keys `dashv1.*`); `DashboardView.kt` stays the factory dashboard. |
+| `CustomActions.kt`, `ActionDialogs.kt` | User-made buttons (hold, tap, toggle, long press), `actions.v1` per profile and mode; they only send the 14 Xbox buttons. |
+| `RaceEngineer.kt`, `Speaker.kt`, `VoiceEngineerRunner.kt` | Voice engineer: rules + queue (pure), TTS wrapper, 5 Hz poll. Settings `voice.v1` per profile. |
+| `CustomHaptics.kt`, `HapticDialogs.kt` | User vibration patterns (`haptics.v1`), installed into `HapticPlan` as overrides. |
+| `HeadPoseMath.kt`, `HeadTracker.kt` | Head tracking maths (pure) and sensor listener; HEAD_POSE is sent from `V2Session.tick()` on the sender thread. Settings `head.v1`. |
+| `CommunityPresets.kt`, `CommunityDialogs.kt` | Community catalogue/preset validation (pure) and the downloader/dialogs. Allowed host/path in `CommunityPresets.urlAllowed`. |
+
 ### Threads on the phone
 UI thread (touch, drawing); `sender` thread (`THREAD_PRIORITY_URGENT_DISPLAY`: `control.updateState()`, `V2Session.tick()`, encode, send);
 `feedback` daemon thread per link (`Feedback.run`); sensor callback thread (`Tilt`). Shared state is `@Volatile` fields or guarded by
@@ -246,7 +258,12 @@ small locks (`ShooterAim.lock`, `LatencyStats` is `@Synchronized`). The sender m
 | `Gamepad.cpp` / `linux/UinputPad.{h,cpp}` | Virtual pad output (ViGEm / uinput), rumble callback, all uinput calls checked. `Keyboard.cpp` / `linux/KeyboardLinux.cpp`: keyboard output. |
 | `Screenshot.{h,cpp}`, `linux/ScreenshotLinux.cpp` | Capture + JPEG; `ShotWorker` (owned worker thread, joined at shutdown). |
 | `LoopProbe.h` | Output-loop timing. `Platform.{h,cpp}`: config dir, autostart, firewall, paths. `Update.{h,cpp}`: daily GitHub version check. `main.cpp`, `linux/main.cpp`, `linux/studio_main.cpp`: process entry points (output loop thread, workers, UI loop). |
-| `pc/tools/` | `protocol_test.cpp` (the big test), `perf_bench.cpp`, `fake_phone.cpp` (+ `NetSim.h`), `linux_pad_test.cpp`. |
+| `net/OpenTrack.*` | Head tracking output: HEAD_POSE -> 48-byte OpenTrack datagram to 127.0.0.1 (config `headtracking.txt`). |
+| `net/Devices.*`, `net/Cockpit.*` | Multi-device cockpit: `DeviceRegistry` (roles, `devices.txt`) and `CockpitRouter` (per-device sessions, main arbitration, panel buttons via `InputState::submitPanel`); `UdpServer` hands datagrams to it only when switched on. `Session::Policy` narrows what a non-main device may do. |
+| `telemetry/Recorder.*`, `analysis/Analyzer.*` | Session recording (`.vsr`, bounded queue, owned writer) and the analyzer (laps, metrics, comparison, coach). |
+| `telemetry/IRacing.*`, `telemetry/SimConnectFlight.*` | iRacing memory parser; MSFS adapter logic behind `SimConnectApi` (the Windows `SimConnectDll` loader is in `Telemetry.cpp`). |
+| `MouseOut.*`, `MouseWin.cpp`, `linux/MouseLinux.cpp` | Virtual mouse for shooter mode (`MouseDriver` is pure and clock-injected). |
+| `pc/tools/` | `protocol_test.cpp` (the big test, incl. cockpit, head pose, telemetry wire), `recorder_test`, `analyzer_test`, `mouse_test`, `irsdk_test`, `simconnect_test`, `perf_bench.cpp`, `fake_phone.cpp` (+ `NetSim.h`), `session_tool.cpp`, `linux_pad_test.cpp`. |
 
 ### Threads on the PC
 Output loop thread (`Sleep(4)`; reads `snapshot()`, writes the pad and keys); one worker thread per transport (`UdpServer`, `TcpServer`,
@@ -260,6 +277,7 @@ triggers released, shooter move/aim eased out. Wheel/roll/plane throttle/brake h
 150 ms; everything neutral after window + 150 ms. Plane throttle (a lever) is not cut early.
 
 ### Scripting the PC app
+`VirtualSteering.exe --page=<name>` opens a Studio page (settings, sessions, analyzer...), `--analyze=<file.vsr>` opens a recording in the analyzer. A Direct3D Studio window cannot be captured with `PrintWindow` (it comes out white); do not screen-capture the desktop to look at it (it shows the user's other windows).
 `VirtualSteering.exe --pair-file=<path>` starts a pairing at launch and writes the 6-digit code to that file; `--require-pairing` / `--allow-unpaired` set the Wi-Fi policy (Linux terminal app: `--pair`, same two flags).
 
 ### Testing on the real phone from this PC (what worked)
@@ -337,6 +355,14 @@ Findings so far: all hot paths are sub-microsecond; the only real issue was lock
 ---------------------------------------------------------------------------------------------------------------------------
 
 ## 11. Status snapshot (keep updated; details in `AUDIT.md`)
+
+**v1.3.7 expansion (all implemented, CI-tested, not verified in real games or with real second devices):** custom dashboards, telemetry recording and session library, analyzer, virtual mouse
+(shooter), custom actions, ACC / iRacing / MSFS (SimConnect) adapters, voice race engineer, custom vibration patterns, head tracking to OpenTrack (capability bit 10, message 0x0F), community
+presets (catalogue empty), multi-device cockpit (Wi-Fi). Specs: `SPEC-v2.md` 2.13 to 2.23. Protocol additions are all optional and capability-negotiated; the telemetry flight trailer is optional trailing bytes.
+Things to know before changing them: the pitch/bank sign for SimConnect and the OpenTrack axis directions are unverified (one constant / invert switches); the iRacing variable units are checked at run time because
+the names come from the author's knowledge; a JVM out-of-memory on this machine (`The paging file is too small`) is transient: wait and retry, delete any `hs_err_pid*.log` it leaves in the repo root.
+
+**Earlier status:**
 
 Implemented and CI-tested: touch cancellation and single camera owner; reliable taps (counters); per-input failsafe; v2 stale/duplicate filtering; Wi-Fi pairing and
 signed input; ADB timeout; owned screenshot worker; paced screenshots with validation; time-based filters and calibration (guided); per-axis flight settings;

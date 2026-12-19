@@ -1,0 +1,18 @@
+adb belongs to Google. It is not part of Virtual Steering.
+=========================================================
+
+The files in this folder (adb.exe, AdbWinApi.dll, AdbWinUsbApi.dll and NOTICE.txt) are Google's
+Android SDK Platform-Tools, version 37.0.3, included UNMODIFIED so that USB mode works without
+a separate download.
+
+  Source:    https://developer.android.com/tools/releases/platform-tools
+  Copyright: Google LLC and the Android Open Source Project.
+  Licence:   adb is licensed under the Apache License 2.0. Other components carry their own
+             licences, listed in NOTICE.txt (next to this file). Use of the SDK is also
+             subject to Google's Android SDK terms on the page above.
+  "Android" and "adb" are trademarks of Google LLC. Virtual Steering is not made, endorsed or
+  supported by Google.
+
+Virtual Steering only runs adb to set up the USB link to your phone ("adb reverse") and to list
+connected phones. To remove it, delete this platform-tools folder: USB mode then needs your own
+adb (download the platform-tools from the address above and unzip it next to VirtualSteering.exe).

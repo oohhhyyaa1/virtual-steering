@@ -1,6 +1,6 @@
 <p align="center"><img src="assets/logo.png" width="120" alt="Virtual Steering logo"></p>
 
-<h1 align="center">Virtual Steering 1.3.7</h1>
+<h1 align="center">Virtual Steering 1.3.8</h1>
 
 <p align="center"><i>Your phone. Your wheel. Your simulator.</i></p>
 
@@ -31,6 +31,12 @@ Phone app (Kotlin) ──[ USB | Wi-Fi | Bluetooth ]──► VirtualSteering.ex
 - **Free and open source** (MIT). No ads, no account, no paid extras. The apps talk to each other, plus one look at GitHub a day for a new version, which you can turn off. All the code is here to read.
 
 It is not a replacement for a real force feedback wheel: the phone vibrates, it can't push back against your hands.
+
+## New in 1.3.8
+
+- **USB works out of the box on Windows**: the PC download now includes Google's `adb` (unmodified, in the `platform-tools` folder, with a notice that it is Google's software). Before, USB mode silently stayed off if you had no `adb`; the app now also looks again every few seconds and says what is missing.
+- **Head tracking**: "straight ahead" is taken again once the phone's sensor has settled, so it no longer starts a few degrees off.
+- **Microsoft Flight Simulator**: you can type where `SimConnect.dll` is (Studio > Profiles), and the app searches more places.
 
 ## New in 1.3.7
 

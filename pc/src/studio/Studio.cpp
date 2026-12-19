@@ -556,6 +556,10 @@ void getStarted(StudioContext& c, float W, float h) {
         ImGui::TextColored(col::blue, "USB / Bluetooth");
         label(platform::kWindows ? "USB: turn on USB debugging, plug in, tap USB. Bluetooth: pair the phone in Windows first."
                                  : "USB: install adb, turn on USB debugging, plug in, tap USB. Bluetooth: pair the phone with this PC first.");
+        if (platform::kWindows) {
+            label("USB needs Google's platform-tools (adb), which is not included: unzip it so the folder named platform-tools sits next to this app. The app notices it within a few seconds.");
+            if (ImGui::SmallButton("Get adb (Google's download page)")) platform::openUrl("https://developer.android.com/tools/releases/platform-tools");
+        }
         if (ImGui::SmallButton("Open Bluetooth settings")) platform::openBluetoothSettings();
     });
     endPanel();

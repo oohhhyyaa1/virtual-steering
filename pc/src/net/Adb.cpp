@@ -104,11 +104,15 @@ std::string runCapture(const std::wstring& cmdLine, DWORD timeoutMs = 5000) {
 } // namespace
 
 void AdbBridge::run() {
+    // USB mode needs Google's adb. It is not part of the download, so look again every few seconds: putting a platform-tools folder next
+    // to the app (or installing adb) then works without restarting the app. The message says exactly what to do.
     fs::path adb = findAdb();
-    if (adb.empty()) {
-        setStatus("adb.exe not found (USB mode off)", false);
-        return;
+    while (adb.empty() && running()) {
+        setStatus("USB mode is off: adb.exe not found. Put Google's platform-tools folder next to this app (platform-tools\\adb.exe), or install adb", false);
+        for (int i = 0; i < 25 && running(); ++i) Sleep(200);      // look again every 5 s
+        adb = findAdb();
     }
+    if (adb.empty()) return;
     const std::wstring q = L"\"" + adb.wstring() + L"\"";
     const std::string port = "tcp:" + std::to_string(kDataPort);
     const std::wstring wport = L"tcp:" + std::to_wstring(kDataPort);

@@ -41,9 +41,19 @@ jobs:
           if ($p.HasExited) { throw "VirtualSteering.exe exited early with code $($p.ExitCode)" }
           Write-Output "Still running after 10 s (window title: '$($p.MainWindowTitle)')"
           Stop-Process -Id $p.Id -Force
+      - name: Get Google's platform-tools (adb) for USB mode
+        shell: pwsh
+        run: |
+          # Pinned: an exact version from Google and its checksum. If the file ever differs we ship nothing rather than something unknown.
+          $url = 'https://dl.google.com/android/repository/platform-tools_r37.0.3-win.zip'
+          $sha = '89d108360a3bf2924d3bea837239edaccc22fd6ff5befd3787c4348a9fe4f09d'
+          Invoke-WebRequest -Uri $url -OutFile platform-tools.zip
+          $got = (Get-FileHash platform-tools.zip -Algorithm SHA256).Hash.ToLower()
+          if ($got -ne $sha) { throw "platform-tools checksum is $got, expected $sha" }
+          Expand-Archive platform-tools.zip -DestinationPath pt
       - name: Package
         shell: pwsh
-        run: pc\package.ps1
+        run: pc\package.ps1 -PlatformTools pt\platform-tools
       - uses: actions/upload-artifact@v4
         with:
           name: virtual-steering-windows-x64

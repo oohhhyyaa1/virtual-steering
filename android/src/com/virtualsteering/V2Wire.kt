@@ -34,7 +34,7 @@ object V2 {
     const val CAP_HEAD_TRACKING = 1 shl 10
     const val SIGNED_INPUT = 0x0E
     const val PHONE_CAPS = CAP_FEEDBACK2 or CAP_TELEMETRY or CAP_PROFILE or CAP_HEARTBEAT or CAP_SCREENSHOT or CAP_SHOOTER or CAP_KEYS or CAP_PRESS_COUNTS or CAP_AUTH or CAP_HEAD_TRACKING
-    const val APP_VERSION = "1.3.7"
+    const val APP_VERSION = "1.3.8"
     const val MAX_PAYLOAD = 1024
     const val OVERHEAD = 10
 

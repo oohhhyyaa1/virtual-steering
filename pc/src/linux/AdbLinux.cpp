@@ -82,11 +82,14 @@ std::string runCapture(const std::string& cmd, int timeoutMs = 5000) {
 } // namespace
 
 void AdbBridge::run() {
-    const std::string adb = findAdb();
-    if (adb.empty()) {
-        setStatus("adb not found: install android-tools / adb for USB mode", false);
-        return;
+    // adb is not part of the download: look again every few seconds, so installing it later works without restarting the app.
+    std::string adb = findAdb();
+    while (adb.empty() && running()) {
+        setStatus("USB mode is off: adb not found. Install android-tools (the adb package), then it starts by itself", false);
+        for (int i = 0; i < 25 && running(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        adb = findAdb();
     }
+    if (adb.empty()) return;
     const std::string q = "'" + adb + "'";
     const std::string port = "tcp:" + std::to_string(kDataPort);
     while (running()) {

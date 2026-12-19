@@ -1,0 +1,3 @@
+- USB mode: finds adb by itself, says what is missing
+- Head tracking starts centred
+- Flight simulator: set where SimConnect.dll is

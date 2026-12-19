@@ -1,4 +1,4 @@
-Virtual Steering Studio 1.3.7 - PC app
+Virtual Steering Studio 1.3.8 - PC app
 ====================================
 
 1. Install the ViGEmBus driver (creates the virtual Xbox controller):
@@ -14,10 +14,11 @@ Virtual Steering Studio 1.3.7 - PC app
      private networks only.
    - Bluetooth: pair the phone with the PC once in Windows Bluetooth
      settings, then pick the PC in the app.
-   - USB: turn on USB debugging on the phone, then download Google's
-     SDK Platform-Tools (https://developer.android.com/tools/releases/platform-tools)
-     and unzip it so the "platform-tools" folder sits next to
-     VirtualSteering.exe. The app sets up the USB link by itself.
+   - USB: turn on USB debugging on the phone, plug it in, accept "Allow USB
+     debugging" on the phone, then tap USB in the app. The app sets up the
+     link by itself with adb, which is included in the platform-tools folder
+     (adb is Google's software, not ours: see the note inside that folder).
+     Keep the platform-tools folder next to VirtualSteering.exe.
 
 Game telemetry: open Studio > Game Integrations for each game's setup step
 (Assetto Corsa: nothing; BeamNG: enable OutGauge 127.0.0.1:4444;

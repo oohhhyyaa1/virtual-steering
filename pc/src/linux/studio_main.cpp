@@ -9,6 +9,7 @@
 #include "linux/UinputPad.h"
 #include "net/Servers.h"
 #include "net/Session.h"
+#include "telemetry/SimConnectFlight.h"
 #include "profiles/Profiles.h"
 #include "studio/Studio.h"
 
@@ -126,6 +127,7 @@ int main(int argc, char** argv) {
     hub.trust = &trust;
     hub.head.load(vs::platform::configDir() / "headtracking.txt");
     hub.devices.load(vs::platform::configDir() / "devices.txt");
+    vs::loadSimConnectPath(vs::platform::configDir() / "simconnect_path.txt");
     telemetry.start();
 
     vs::Profile general = profiles.get("general");

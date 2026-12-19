@@ -5,12 +5,15 @@
 // and message handling) is plain portable C++ that is tested without the game. The Windows implementation of SimConnectApi
 // (in Telemetry.cpp) loads SimConnect.dll at run time: the SDK is not shipped with this app.
 #include <cstddef>
+#include <filesystem>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "telemetry/Telemetry.h"
+
 
 namespace vs {
 
@@ -28,6 +31,14 @@ constexpr double kPitchSign = -1.0, kBankSign = -1.0;
 // Turns one SimConnect data block (FvCount doubles, in the units above) into a frame. A value that is not a number or is
 // outside what is physically plausible stays invalid, never zero. Returns true when at least one flight value is valid.
 bool decodeFlight(const double* v, size_t n, TelemetryFrame& f);
+
+// Where SimConnect.dll is. Nothing set = look in the usual places (next to the app, the SDK folders named by MSFS_SDK / MSFS2024_SDK, and the
+// default SDK install folders). A path typed in Studio is saved in `simconnect_path.txt` and tried first. The DLL itself is Microsoft's and is
+// never shipped with this app (the MSFS SDK licence does not say it may be).
+void loadSimConnectPath(const std::filesystem::path& file);           // at startup; remembers the file for saving
+bool setSimConnectPath(const std::string& path, std::string& err);    // "" clears; otherwise an absolute path ending in SimConnect.dll; saved
+std::string simConnectPath();
+std::vector<std::string> simConnectDefaultFolders();                  // shown to the user, tried in this order after the configured path
 
 class SimConnectApi {
 public:

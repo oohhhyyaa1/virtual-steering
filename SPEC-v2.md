@@ -387,8 +387,12 @@ Both read shared memory that the game publishes; neither has been run against th
 
 - **Adapter** `simconnect` (built-in profile "msfs", `FlightSimulator.exe` / `FlightSimulator2024.exe`, plane mode). The SimConnect calls sit behind an interface
   (`telemetry/SimConnectFlight.*`, portable and tested with a fake SimConnect); the Windows implementation loads `SimConnect.dll` at run time with
-  `LoadLibrary`. **The SDK and the DLL are not shipped**: install the MSFS SDK (or set `MSFS_SDK` / `MSFS2024_SDK`) or copy `SimConnect.dll` next to
-  `VirtualSteering.exe`. Without it Studio says "SimConnect.dll not found" and the adapter keeps waiting; it never crashes. SimConnect is asked for the
+  `LoadLibrary`. **The SDK and the DLL are not shipped.** Microsoft's SDK licence (docs.flightsimulator.com, SDK EULA) is silent on whether the SimConnect client library may be
+  redistributed, so it is not bundled; it comes with the free MSFS SDK. Search order: the path set in Studio > Profiles (saved in `simconnect_path.txt`; absolute, must be named
+  `SimConnect.dll`), the application's folder and the system folders, the `MSFS_SDK` / `MSFS2024_SDK` folders (`\\SimConnect SDK\\lib`), then `C:\\MSFS SDK` and `C:\\MSFS 2024 SDK`
+  (the last two are common defaults, not verified). It retries every 2 s, so setting the path takes effect without a restart. Without the DLL Studio says "SimConnect.dll not found"
+  and the adapter keeps waiting; it never crashes. **Considered and not done:** writing our own SimConnect network client (a clean-room open-source one exists, node-simconnect, LGPL, but
+  it cannot be checked here without the simulator and the SDK EULA restricts reverse engineering) and an FSUIPC WebSocket backend (its licence and protocol could not be checked). SimConnect is asked for the
   user's aircraft every other simulator frame (about 30 Hz) with these variables, each as FLOAT64 in the stated unit: `AIRSPEED INDICATED` (knots),
   `INDICATED ALTITUDE` (feet), `VERTICAL SPEED` (feet per minute), `PLANE HEADING DEGREES MAGNETIC`, `PLANE PITCH DEGREES`, `PLANE BANK DEGREES` (degrees),
   `G FORCE` (gforce), `FLAPS HANDLE PERCENT` and `GEAR HANDLE POSITION` (percent over 100), `GENERAL ENG RPM:1` (rpm), `FUEL TOTAL QUANTITY` (gallons).

@@ -1,4 +1,5 @@
 #include "studio/Studio.h"
+#include "telemetry/SimConnectFlight.h"
 
 #include <imgui_internal.h>
 
@@ -842,8 +843,17 @@ void pageProfiles(StudioContext& c, const Live& L) {
         label("Assetto Corsa Competizione: shared memory is read automatically while a session runs. Read from the documented layout only; not yet tried against the running game.");
     else if (pr.adapterType == "iracing")
         label("iRacing: telemetry is read automatically while you are in the car. Each value is used only if iRacing declares the expected type and unit. Not yet tried against the running game.");
-    else if (pr.adapterType == "simconnect")
-        label("Microsoft Flight Simulator: needs SimConnect.dll (install the MSFS SDK, or put SimConnect.dll next to this app; it is not bundled). Reads airspeed, altitude, vertical speed, heading, pitch, bank, G, flaps, gear, engine 1 rpm and fuel. Not yet tried against the real simulator; pitch and bank signs are unverified.");
+    else if (pr.adapterType == "simconnect") {
+        static char dllBuf[520]; static bool dllInit = false; static std::string g_dllErr;
+        if (!dllInit) { std::snprintf(dllBuf, sizeof dllBuf, "%s", simConnectPath().c_str()); dllInit = true; }
+        ImGui::SetNextItemWidth(520);
+        ImGui::InputTextWithHint("##dll", "Full path to SimConnect.dll (leave empty to search the usual places)", dllBuf, sizeof dllBuf);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Save path")) { std::string err; if (!setSimConnectPath(dllBuf, err)) g_dllErr = err; else g_dllErr.clear(); }
+        if (!g_dllErr.empty()) ImGui::TextColored(col::red, "%s", g_dllErr.c_str());
+        label("SimConnect.dll is Microsoft's and is not included with this app. It comes with the free MSFS SDK (install it from inside the simulator, in Developer Mode). With no path set, the app looks next to itself, in the MSFS_SDK / MSFS2024_SDK folders and in C:\\MSFS SDK and C:\\MSFS 2024 SDK.");
+        label("Microsoft Flight Simulator: reads airspeed, altitude, vertical speed, heading, pitch, bank, G, flaps, gear, engine 1 rpm and fuel. Not yet tried against the real simulator; pitch and bank signs are unverified.");
+    }
     else if (pr.adapterType == "outgauge")
         label("BeamNG / LFS: enable OutGauge and set destination IP to 127.0.0.1. Default port: 4444.");
     else if (pr.adapterType == "forza")

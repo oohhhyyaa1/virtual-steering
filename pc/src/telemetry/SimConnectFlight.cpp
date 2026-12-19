@@ -1,7 +1,11 @@
 #include "telemetry/SimConnectFlight.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
+#include <fstream>
+#include <mutex>
 
 namespace vs {
 
@@ -43,6 +47,43 @@ bool decodeFlight(const double* v, size_t n, TelemetryFrame& f) {
     if (inRange(v[FvFuel], 0, 100000)) { f.fuelL = float(v[FvFuel] * kGallonL); m |= TvFuel; }
     f.valid |= m;
     return (m & TvFlightMask) != 0;
+}
+
+namespace {
+std::mutex g_pathMu; std::string g_path; std::filesystem::path g_file;
+std::string lower(std::string x) { for (char& c : x) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); return x; }
+} // namespace
+
+void loadSimConnectPath(const std::filesystem::path& file) {
+    std::lock_guard l(g_pathMu); g_file = file; g_path.clear();
+    std::ifstream in(file); std::string line;
+    if (std::getline(in, line)) {
+        while (!line.empty() && (line.back() == '\r' || line.back() == '\n' || line.back() == ' ')) line.pop_back();
+        std::string e; std::filesystem::path p(line);
+        if (!line.empty() && line.size() < 500 && p.is_absolute() && lower(p.filename().string()) == "simconnect.dll") g_path = line;   // a damaged or odd file is ignored
+    }
+}
+
+bool setSimConnectPath(const std::string& path, std::string& err) {
+    std::string p = path;
+    while (!p.empty() && (p.back() == ' ' || p.back() == '\r' || p.back() == '\n')) p.pop_back();
+    while (!p.empty() && p.front() == ' ') p.erase(p.begin());
+    if (p.size() >= 2 && p.front() == '"' && p.back() == '"') p = p.substr(1, p.size() - 2);       // a path pasted from Explorer's "Copy as path"
+    if (!p.empty()) {
+        std::filesystem::path fp(p);
+        if (p.size() > 500 || !fp.is_absolute()) { err = "Give the full path, for example C:\\MSFS SDK\\SimConnect SDK\\lib\\SimConnect.dll"; return false; }
+        if (lower(fp.filename().string()) != "simconnect.dll") { err = "The file must be called SimConnect.dll"; return false; }
+    }
+    std::lock_guard l(g_pathMu); g_path = p; err.clear();
+    if (!g_file.empty()) { std::ofstream out(g_file, std::ios::trunc); if (out) out << p << "\n"; else { err = "Could not save the setting"; return false; } }
+    return true;
+}
+
+std::string simConnectPath() { std::lock_guard l(g_pathMu); return g_path; }
+
+std::vector<std::string> simConnectDefaultFolders() {
+    return {"next to VirtualSteering.exe", "the folder in the MSFS_SDK environment variable (\\SimConnect SDK\\lib)", "the folder in the MSFS2024_SDK environment variable (\\SimConnect SDK\\lib)",
+            "C:\\MSFS SDK\\SimConnect SDK\\lib", "C:\\MSFS 2024 SDK\\SimConnect SDK\\lib"};
 }
 
 SimConnectAdapter::SimConnectAdapter(std::unique_ptr<SimConnectApi> api, std::function<double()> nowSec)

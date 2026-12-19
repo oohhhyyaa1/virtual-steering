@@ -4,6 +4,8 @@
 #include <limits>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <deque>
 #include <memory>
 #include <vector>
@@ -117,6 +119,28 @@ int main() {
         SimConnectAdapter a(std::move(fake), [&] { return t; }); TelemetryFrame out; a.poll(out);
         auto v = cruise(); for (int i = 0; i < 500; ++i) F->push(v.data(), v.size());
         CHECK(a.poll(out)); CHECK(F->queue.size() == 500 - 64);
+    }
+
+    // ---- where SimConnect.dll is: saved, validated, never trusted blindly ----
+    {
+        auto f = std::filesystem::temp_directory_path() / "vs_simconnect_path_test.txt"; std::filesystem::remove(f);
+        vs::loadSimConnectPath(f); CHECK(vs::simConnectPath().empty());
+        std::string err;
+#ifdef _WIN32
+        const std::string good = "C:\\MSFS SDK\\SimConnect SDK\\lib\\SimConnect.dll";
+#else
+        const std::string good = "/opt/msfs/SimConnect SDK/lib/SimConnect.dll";
+#endif
+        CHECK(vs::setSimConnectPath(good, err) && vs::simConnectPath() == good && err.empty());
+        CHECK(vs::setSimConnectPath("\"" + good + "\"  ", err) && vs::simConnectPath() == good);      // pasted with quotes (Explorer's "Copy as path") and spaces
+        vs::loadSimConnectPath(f); CHECK(vs::simConnectPath() == good);                              // survives a restart
+        CHECK(!vs::setSimConnectPath("SimConnect.dll", err) && !err.empty() && vs::simConnectPath() == good);   // relative: refused, the old value stays
+        CHECK(!vs::setSimConnectPath(good + ".exe", err) && !vs::setSimConnectPath("/tmp/evil.dll", err) && !vs::setSimConnectPath(std::string(600, 'a'), err));
+        CHECK(vs::setSimConnectPath("", err) && vs::simConnectPath().empty());                       // empty = back to searching
+        { std::ofstream o(f, std::ios::trunc); o << "not-absolute.dll\n"; } vs::loadSimConnectPath(f); CHECK(vs::simConnectPath().empty());   // a damaged file is ignored
+        { std::ofstream o(f, std::ios::trunc); o << good << "\r\n"; } vs::loadSimConnectPath(f); CHECK(vs::simConnectPath() == good);       // CRLF is fine
+        CHECK(!vs::simConnectDefaultFolders().empty());
+        std::filesystem::remove(f);
     }
 
     if (g_fail) { std::printf("%d FAILED\n", g_fail); return 1; }

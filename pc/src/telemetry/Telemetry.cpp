@@ -149,7 +149,7 @@ class SimConnectDll : public SimConnectApi {
 public:
     ~SimConnectDll() override { close(); if (dll_) FreeLibrary(dll_); }
     std::string connect() override {
-        if (!dll_ && !load()) return "SimConnect.dll not found: install the MSFS SDK or put SimConnect.dll next to VirtualSteering.exe";
+        if (!dll_ && !load()) return "SimConnect.dll not found (it comes with the free MSFS SDK; set its location in Studio > Profiles)";
         HANDLE h = nullptr;
         if (FAILED(open_(&h, "Virtual Steering", nullptr, 0, nullptr, 0)) || !h) return "the simulator is not running";
         h_ = h;
@@ -182,12 +182,17 @@ private:
     static constexpr DWORD kDefineId = 1, kRequestId = 1;
     bool load() {
         auto tryLoad = [&](const std::wstring& path) { return LoadLibraryExW(path.c_str(), nullptr, path.empty() ? 0 : LOAD_WITH_ALTERED_SEARCH_PATH); };
-        dll_ = LoadLibraryW(L"SimConnect.dll");                      // the application's own folder, then the system folders
+        // Order: the path the user set in Studio, the application's own folder (then the system folders), the SDK folders named by the
+        // environment, then the default SDK install folders. See simConnectDefaultFolders().
+        if (std::string cfg = simConnectPath(); !cfg.empty()) dll_ = tryLoad(std::wstring(cfg.begin(), cfg.end()));
+        if (!dll_) dll_ = LoadLibraryW(L"SimConnect.dll");
         for (const wchar_t* env : {L"MSFS_SDK", L"MSFS2024_SDK"}) {
             if (dll_) break;
             wchar_t buf[MAX_PATH]; DWORD n = GetEnvironmentVariableW(env, buf, MAX_PATH);
             if (n > 0 && n < MAX_PATH) dll_ = tryLoad(std::wstring(buf) + L"\\SimConnect SDK\\lib\\SimConnect.dll");
         }
+        for (const wchar_t* dir : {L"C:\\MSFS SDK\\SimConnect SDK\\lib\\SimConnect.dll", L"C:\\MSFS 2024 SDK\\SimConnect SDK\\lib\\SimConnect.dll"})
+            if (!dll_) dll_ = tryLoad(dir);
         if (!dll_) return false;
         open_ = reinterpret_cast<FnOpen>(GetProcAddress(dll_, "SimConnect_Open"));
         close_ = reinterpret_cast<FnClose>(GetProcAddress(dll_, "SimConnect_Close"));

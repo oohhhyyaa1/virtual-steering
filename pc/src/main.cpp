@@ -4,6 +4,7 @@
 #include "Keyboard.h"
 #include "net/Servers.h"
 #include "net/Session.h"
+#include "telemetry/SimConnectFlight.h"
 #include "profiles/Profiles.h"
 #include "studio/Studio.h"
 #include "MouseOut.h"
@@ -199,6 +200,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     hub.trust = &trust;
     hub.head.load(vs::platform::configDir() / "headtracking.txt");
     hub.devices.load(vs::platform::configDir() / "devices.txt");
+    vs::loadSimConnectPath(vs::platform::configDir() / "simconnect_path.txt");
     // Scripting aid: `VirtualSteering.exe --pair-file=<path>` starts a pairing at launch and writes the 6-digit code to that file
     // (the window shows it too). `--require-pairing` / `--allow-unpaired` set the Wi-Fi policy.
     if (cmdLine) {

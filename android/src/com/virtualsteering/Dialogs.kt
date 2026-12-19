@@ -50,6 +50,8 @@ object Dialogs {
         })
         addPairButton(a, col, s)
         addVoiceButton(a, col, s)
+        addHapticButton(a, col, s)
+        addHeadButton(a, col, s)
         // ----- Steering Lab -----
         col.addView(TextView(a).apply { text = "STEERING LAB"; textSize = 13f; alpha = 0.7f; letterSpacing = 0.15f; setPadding(0, 24, 0, 4) })
         if (!s.touchSteering) {
@@ -367,6 +369,50 @@ object Dialogs {
             .setPositiveButton("Save") { _, _ -> store.save(c) }.setNegativeButton("Cancel", null).show()
     }
 
+    private fun addHapticButton(a: Activity, col: LinearLayout, s: Settings) {
+        col.addView(Button(a).apply {
+            text = "Vibration patterns: design your own"
+            setOnClickListener { HapticDialogs.assign(a, s) }
+        })
+    }
+
+    private fun addHeadButton(a: Activity, col: LinearLayout, s: Settings) {
+        col.addView(Button(a).apply {
+            text = "Head tracking for OpenTrack"
+            setOnClickListener { headDialog(a, s) }
+        })
+    }
+
+    /** Orientation of the phone sent to OpenTrack through the PC app. It only measures turning (yaw, pitch, roll), never position. */
+    private fun headDialog(a: Activity, s: Settings) {
+        val store = s.head(); val c = store.load()
+        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 20, 40, 20) }
+        fun check(label: String, get: () -> Boolean, set: (Boolean) -> Unit) = col.addView(CheckBox(a).apply { text = label; isChecked = get(); setOnCheckedChangeListener { _, v -> set(v) } })
+        fun slider(label: String, min: Int, max: Int, get: () -> Int, set: (Int) -> Unit, unit: String) {
+            val t = TextView(a); fun show(v: Int) { t.text = "$label: $v$unit" }; show(get()); col.addView(t)
+            col.addView(SeekBar(a).apply { this.max = max - min; progress = get() - min
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) { show(p + min); if (fromUser) set(p + min) }
+                    override fun onStartTrackingTouch(sb: SeekBar) {}
+                    override fun onStopTrackingTouch(sb: SeekBar) {}
+                }) })
+        }
+        col.addView(TextView(a).apply { text = "Mount the phone on your head or headset: a phone lying on a desk cannot follow your head. The PC app must have Settings > Head tracking switched on and OpenTrack set to Input: UDP over network. Only rotation is measured; there is no position. Press volume-down while driving to set \"straight ahead\"." })
+        check("Send head tracking", { c.enabled }, { c.enabled = it })
+        check("Screen faces the way I look (phone on the front of a cap or visor). Off: the screen faces me", { c.mount == HeadPoseMath.MOUNT_FACING_WORLD }, { c.mount = if (it) HeadPoseMath.MOUNT_FACING_WORLD else HeadPoseMath.MOUNT_FACING_USER })
+        slider("Yaw sensitivity", 20, 400, { (c.gainYaw * 100).roundToInt() }, { c.gainYaw = it / 100f }, " %")
+        slider("Pitch sensitivity", 20, 400, { (c.gainPitch * 100).roundToInt() }, { c.gainPitch = it / 100f }, " %")
+        slider("Roll sensitivity", 20, 400, { (c.gainRoll * 100).roundToInt() }, { c.gainRoll = it / 100f }, " %")
+        slider("Dead zone (turns smaller than this are ignored)", 0, 50, { (c.deadZoneDeg * 10).roundToInt() }, { c.deadZoneDeg = it / 10f }, " x0.1 degrees")
+        slider("Smoothing", 0, 500, { c.smoothingMs }, { c.smoothingMs = it }, " ms")
+        check("Invert yaw", { c.invertYaw }, { c.invertYaw = it }); check("Invert pitch", { c.invertPitch }, { c.invertPitch = it }); check("Invert roll", { c.invertRoll }, { c.invertRoll = it })
+        col.addView(TextView(a).apply { text = "The direction of each axis (a positive yaw is a turn to the left, positive pitch is up) has not been checked against OpenTrack and your game: if a direction is wrong, invert it here or in OpenTrack."; alpha = 0.8f })
+        col.addView(Button(a).apply { text = "Straight ahead now"; setOnClickListener {
+            val t = HeadTracker.active; if (t != null) t.recenter() else Toast.makeText(a, "Head tracking runs while the controller screen is open", Toast.LENGTH_LONG).show() } })
+        AlertDialog.Builder(a).setTitle("Head tracking").setView(ScrollView(a).apply { addView(col) })
+            .setPositiveButton("Save") { _, _ -> store.save(c); Toast.makeText(a, "Applies the next time the controller screen opens", Toast.LENGTH_SHORT).show() }.setNegativeButton("Cancel", null).show()
+    }
+
     private fun addPairButton(a: Activity, col: LinearLayout, s: Settings) {
         col.addView(Button(a).apply {
             text = if (!s.isPaired) "Pair with PC (secure Wi-Fi)" else "Paired with a PC: change or forget"
@@ -413,6 +459,8 @@ object Dialogs {
         col.addView(Button(a).apply { text = "Customize layout (buttons, names, positions)"; setOnClickListener { customizeLayout(a, s, onClose) } })
         addPairButton(a, col, s)
         addVoiceButton(a, col, s)
+        addHapticButton(a, col, s)
+        addHeadButton(a, col, s)
         col.addView(TextView(a).apply { text = "AIM"; textSize = 13f; alpha = 0.7f; letterSpacing = 0.15f; setPadding(0, 24, 0, 4) })
         col.addView(TextView(a).apply { text = "Swipe the right side of the screen (or drag the FIRE button) to look around. Faster swipe = faster turn."; textSize = 13f; alpha = 0.7f })
         slider("Aim speed (how far the camera turns for a swipe)", 30, 400, (s.aimSens * 100).roundToInt(), "%") { s.aimSens = it / 100f }

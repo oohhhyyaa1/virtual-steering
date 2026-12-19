@@ -34,6 +34,7 @@ class MainActivity : Activity() {
     @Volatile private var sending = false
     private var sender: Thread? = null
     private var voice: VoiceEngineerRunner? = null
+    private var head: HeadTracker? = null
     @Volatile private var v2: V2Session? = null
     @Volatile private var dashboard: android.view.View? = null
     private var dashboardId = DashboardRepository.FACTORY_ID
@@ -71,6 +72,12 @@ class MainActivity : Activity() {
         attemptToken++
         stopControl()
         Thread { link?.close() }.start()
+    }
+
+    /** While head tracking runs, volume down means "straight ahead": look at the screen and press it. */
+    override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent?): Boolean {
+        if (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN && HeadTracker.active != null) { HeadTracker.active?.recenter(); return true }
+        return super.onKeyDown(keyCode, event)
     }
 
     @Deprecated("Deprecated in Java")
@@ -547,6 +554,10 @@ class MainActivity : Activity() {
         }
         v2 = session
         feedback.session = session
+        // Head tracking for OpenTrack: its own sensor listener, sent from the sender thread; only when the user turned it on.
+        head?.stop(); head = null
+        val hc = settings.head().load()
+        if (hc.enabled) HeadTracker(this, hc).let { t -> if (t.start()) { head = t; session.headSource = { t.sample() } } else runOnUiThread { android.widget.Toast.makeText(this, "Head tracking needs the rotation sensor, which this phone does not have", android.widget.Toast.LENGTH_LONG).show() } }
         Thread { feedback.run(l) { link === l } }.apply { name = "feedback"; isDaemon = true; start() }
     }
 
@@ -556,6 +567,7 @@ class MainActivity : Activity() {
         tilt.smoothing = settings.smoothing
         tilt.driftComp = settings.driftComp
         tilt.start()
+        HapticPlan.install(settings.haptics().load().overrides())   // the user's own vibration patterns, if any
         voice = VoiceEngineerRunner(this, settings) { v2?.liveTelemetry() }.also { it.start() }   // off unless switched on in settings
         holdWifi(l is UdpLink)
         sending = true
@@ -665,6 +677,7 @@ class MainActivity : Activity() {
 
     private fun stopControl() {
         voice?.stop(); voice = null
+        head?.stop(); head = null; v2?.headSource = null
         sending = false
         holdWifi(false)
         feedback.stop()

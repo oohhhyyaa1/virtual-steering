@@ -164,6 +164,13 @@ void Session::onMessage(const v2::Message& m) {
         state_.onPressCounts(src_, seq, c);
         break;
     }
+    case v2::HeadPose: {   // u8 flags (bit 0 = tracking valid), f32 yaw, f32 pitch, f32 roll (degrees)
+        uint8_t fl = r.u8(); float y = r.f32(), p = r.f32(), ro = r.f32();
+        if (!r.ok() || !v2_ || !(caps_ & v2::CapHeadTracking)) return;
+        if (hub_.trust && hub_.trust->requirePairing() && !authed_) return;     // an unpaired device must not move the user's view
+        hub_.head.onPose((fl & 1) != 0, y, p, ro);
+        break;
+    }
     case v2::ShotRequest: {
         uint8_t id = r.u8();
         if (!r.ok() || !v2_) return;

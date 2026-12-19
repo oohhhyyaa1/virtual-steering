@@ -1,3 +1,6 @@
+#ifndef NOMINMAX
+#define NOMINMAX   // winsock2.h pulls in windows.h: its min/max macros break std::numeric_limits
+#endif
 // Protocol v2 robustness tests: CRC, framing, stream splitting with noise, partial reads and corrupt frames.
 // Build target protocol_test; exits non-zero on the first failure.
 #include "InputState.h"
@@ -5,6 +8,8 @@
 #include <thread>
 #include "net/ProtocolV2.h"
 #include "net/Session.h"
+#include "net/Sock.h"
+#include <filesystem>
 #include "telemetry/Impact.h"
 #include "net/ChunkPacer.h"
 #include "NetSim.h"
@@ -672,6 +677,70 @@ int main() {
         CHECK(b.back() == 1);                                                             // gear down
         // the largest message stays far below the 1024-byte payload limit
         vs::TelemetryFrame all = fl; all.valid |= vs::TvFlightMask; CHECK(vs::encodeTelemetryPayload(all, 0).size() <= 200);
+    }
+
+    // ---- head tracking: the OpenTrack datagram, the session path, pairing rules ----
+    {
+#ifdef _WIN32
+        WSADATA wd; WSAStartup(MAKEWORD(2, 2), &wd);
+#endif
+        uint8_t d[48]; vs::encodeOpenTrack(10.5, -20.25, 3.0, d);
+        double v[6]; std::memcpy(v, d, 48);
+        CHECK(v[0] == 0 && v[1] == 0 && v[2] == 0 && v[3] == 10.5 && v[4] == -20.25 && v[5] == 3.0);   // x y z (cm) then yaw pitch roll (degrees), little-endian doubles
+
+        SOCKET rx = vs::openSocket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        sockaddr_in a{}; a.sin_family = AF_INET; a.sin_port = 0; inet_pton(AF_INET, "127.0.0.1", &a.sin_addr);
+        CHECK(bind(rx, reinterpret_cast<sockaddr*>(&a), sizeof a) == 0);
+        vs::SockLen al = sizeof a; getsockname(rx, reinterpret_cast<sockaddr*>(&a), &al);
+        const int port = ntohs(a.sin_port);
+#ifdef _WIN32
+        u_long nb = 1; ioctlsocket(rx, FIONBIO, &nb);
+#else
+        fcntl(rx, F_SETFL, fcntl(rx, F_GETFL, 0) | O_NONBLOCK);
+#endif
+        auto grab = [&](double out[6]) -> int {
+            for (int i = 0; i < 100; ++i) { char b[64]; int n = recv(rx, b, sizeof b, 0); if (n > 0) { if (n == 48) std::memcpy(out, b, 48); return n; } std::this_thread::sleep_for(std::chrono::milliseconds(5)); }
+            return 0;
+        };
+        auto hello = [&](vs::Session& ses, uint32_t caps) { vs::v2::Writer h; h.u8(2).u8(0).u32(caps).str("2.1.0").str("sim"); auto f = vs::v2::frame(vs::v2::Hello, 1, h.bytes()); vs::v2::Message m; size_t u = 0; vs::v2::parse(f.data(), f.size(), m, u); ses.onMessage(m); };
+        auto pose = [&](vs::Session& ses, uint16_t seq, uint8_t flags, float y, float p, float r) { vs::v2::Writer w; w.u8(flags).f32(y).f32(p).f32(r); auto f = vs::v2::frame(vs::v2::HeadPose, seq, w.bytes()); vs::v2::Message m; size_t u = 0; vs::v2::parse(f.data(), f.size(), m, u); ses.onMessage(m); };
+        const uint32_t withHead = 0x7FF, withoutHead = 0x3FF;
+
+        vs::Hub hub; vs::InputState st; vs::Session ses(hub, st, vs::Source::WiFi);
+        hello(ses, withHead);
+        pose(ses, 2, 1, 30.f, -10.f, 5.f);
+        CHECK(hub.head.status().received == 1 && hub.head.status().sent == 0);          // off by default: counted, never forwarded
+        double got[6] = {};
+        CHECK(grab(got) == 0);
+        hub.head.configure(true, port);
+        pose(ses, 3, 1, 30.f, -10.f, 5.f);
+        CHECK(grab(got) == 48 && got[3] == 30.0 && got[4] == -10.0 && got[5] == 5.0 && got[0] == 0.0);   // a real datagram, as OpenTrack reads it
+        pose(ses, 4, 0, 1.f, 2.f, 3.f); CHECK(grab(got) == 0);                         // tracking lost: nothing sent
+        pose(ses, 5, 1, std::nanf(""), 0.f, 0.f); pose(ses, 6, 1, 999.f, 0.f, 0.f);     // a NaN or an impossible angle is dropped
+        CHECK(grab(got) == 0 && hub.head.status().received == 3 && hub.head.status().sent == 1);
+        { vs::v2::Writer w; w.u8(1).f32(1.f); auto f = vs::v2::frame(vs::v2::HeadPose, 7, w.bytes()); vs::v2::Message m; size_t u = 0; vs::v2::parse(f.data(), f.size(), m, u); ses.onMessage(m); }   // truncated
+        CHECK(grab(got) == 0 && hub.head.status().received == 3);
+        // a phone that did not negotiate the capability is ignored
+        vs::Session old(hub, st, vs::Source::WiFi); hello(old, withoutHead); pose(old, 2, 1, 1.f, 1.f, 1.f);
+        CHECK(grab(got) == 0 && hub.head.status().received == 3);
+        // with "require pairing" an unpaired phone cannot move the user's view
+        {
+            auto tf = std::filesystem::temp_directory_path() / "vs_head_trust_test.txt"; std::filesystem::remove(tf);
+            vs::TrustStore ts(tf); ts.setRequirePairing(true);
+            vs::Hub h2; h2.trust = &ts; h2.head.configure(true, port); vs::Session s2(h2, st, vs::Source::WiFi);
+            hello(s2, withHead); pose(s2, 2, 1, 5.f, 5.f, 5.f);
+            CHECK(grab(got) == 0 && h2.head.status().received == 0);
+            std::filesystem::remove(tf);
+        }
+        // the saved setting survives a restart
+        {
+            auto cf = std::filesystem::temp_directory_path() / "vs_head_cfg_test.txt"; std::filesystem::remove(cf);
+            vs::OpenTrackOut a1; a1.load(cf); CHECK(!a1.status().enabled && a1.status().port == 4242); a1.configure(true, 5555);
+            vs::OpenTrackOut a2; a2.load(cf); CHECK(a2.status().enabled && a2.status().port == 5555);
+            a2.configure(true, 99999); CHECK(a2.status().port == 4242);                  // a bad port falls back to the default
+            std::filesystem::remove(cf);
+        }
+        closesocket(rx);
     }
 
 #ifdef _WIN32

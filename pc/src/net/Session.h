@@ -7,6 +7,7 @@
 #include "net/ChunkPacer.h"
 #include "feedback/ForceFeedback.h"
 #include "telemetry/Telemetry.h"
+#include "net/OpenTrack.h"
 
 #include <atomic>
 #include <deque>
@@ -49,6 +50,7 @@ public:
     TelemetryManager* telemetry = nullptr;   // set once at startup
     ForceFeedback* ffb = nullptr;
     TrustStore* trust = nullptr;             // phone pairing; null = feature off
+    OpenTrackOut head;                       // head tracking forwarded to OpenTrack (off unless the user enables it)
     // A phone just finished pairing (shown once in the activity log).
     void notePaired(const std::string& name) { std::lock_guard lock(mu_); paired_.push_back(name); }
     bool takePaired(std::string& name) { std::lock_guard lock(mu_); if (paired_.empty()) return false; name = paired_.front(); paired_.erase(paired_.begin()); return true; }

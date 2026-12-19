@@ -115,6 +115,11 @@ class V2Session(private val state: ControlState, private val ping: () -> Float =
     private var pendingSince = 0L
     private var applied: Triple<String, String, Int>? = null
 
+    /** Head tracking (HeadTracker.sample), set while the user has it on. Read only on the sender thread. */
+    @Volatile var headSource: (() -> HeadPose.Sample?)? = null
+    private var nextHead = 0L
+    private var headWasValid = false
+
     /** Sender thread, ~120 Hz. */
     fun tick() {
         val now = System.nanoTime()
@@ -143,6 +148,17 @@ class V2Session(private val state: ControlState, private val ping: () -> Float =
             outbox += V2.frame(V2.HEARTBEAT, V2.Writer().u32((now / 1_000_000).toInt()).u16(framesPerSec).u16(0)
                 .u16(if (p >= 0) p.toInt().coerceAtMost(60000) else 0xFFFF)
                 .u16(q?.get(0) ?: 0xFFFF).u16(q?.get(1) ?: 0xFFFF).u16(q?.get(2) ?: 0xFFFF).bytes())
+        }
+        val hs = headSource
+        if (hs != null && caps and V2.CAP_HEAD_TRACKING != 0 && now >= nextHead) {
+            val s = hs()
+            if (s != null) {
+                nextHead = now + 33_333_333L                                                  // 30 poses a second is plenty for a head
+                outbox += V2.frame(V2.HEAD_POSE, V2.Writer().u8(1).f32(s.yaw).f32(s.pitch).f32(s.roll).bytes()); headWasValid = true
+            } else {
+                nextHead = now + (if (headWasValid) 1_000_000_000L else 100_000_000L)
+                if (headWasValid) { outbox += V2.frame(V2.HEAD_POSE, V2.Writer().u8(0).f32(0f).f32(0f).f32(0f).bytes()); headWasValid = false }   // tell the PC tracking is lost
+            }
         }
         val p = pending ?: return
         if (pendingSince == 0L) pendingSince = now

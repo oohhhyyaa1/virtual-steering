@@ -20,7 +20,14 @@ object HapticPlan {
 
     fun isOneShot(pattern: Int) = pattern == CLICK || pattern == IMPACT
 
-    fun wave(pattern: Int): Wave = when (pattern) {
+    /** The user's own patterns (CustomHaptics) that replace a built-in one. Swapped as a whole, so the planner never sees a half-built map. */
+    @Volatile private var overrides: Map<Int, Wave> = emptyMap()
+    fun install(map: Map<Int, Wave>) { overrides = map }
+
+    /** The wave actually played for [pattern]: the user's replacement if there is one, else the built-in. */
+    fun wave(pattern: Int): Wave = overrides[pattern] ?: builtIn(pattern)
+
+    fun builtIn(pattern: Int): Wave = when (pattern) {
         PULSES -> Wave(longArrayOf(0, 35, 25, 35, 25, 40), floatArrayOf(0f, 1f, 0f, 1f, 0f, 1f))                   // ABS: sharp pulses with gaps
         BUZZ -> Wave(longArrayOf(0, 20, 12, 20, 12, 20, 12, 20, 12, 20), floatArrayOf(0f, 1f, .25f, 1f, .25f, 1f, .25f, 1f, .25f, 1f))   // engine
         CLICK -> Wave(longArrayOf(0, 18), floatArrayOf(0f, 1f))                                                   // gear shift: a tick

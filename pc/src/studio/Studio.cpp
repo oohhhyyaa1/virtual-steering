@@ -1613,6 +1613,22 @@ void pageSettings(StudioContext& c, const Live& L) {
         endPanel();
     }
 
+    {
+        beginPanel("head", ImVec2(W, 200), "HEAD TRACKING (OpenTrack)");
+        HeadTrackStatus hs = c.hub.head.status();
+        bool on = hs.enabled; int port = hs.port; bool changed = false;
+        changed |= toggle("Forward the phone's head tracking to OpenTrack", &on);
+        ImGui::SetNextItemWidth(120);
+        if (ImGui::InputInt("OpenTrack UDP port", &port)) { port = std::clamp(port, 1, 65535); changed = true; }
+        if (changed) c.hub.head.configure(on, port);
+        if (!hs.enabled) label("Off. In OpenTrack choose Input: \"UDP over network\" and use the same port (its default is 4242), then turn this on and start head tracking in the phone app.");
+        else if (hs.received == 0) label("Waiting for the phone: in the phone app turn head tracking on. Mount the phone on your head or headset; a phone on a desk cannot follow your head.");
+        else ImGui::Text("Poses from the phone: %llu   sent to OpenTrack: %llu   last pose %.0f ms ago", static_cast<unsigned long long>(hs.received), static_cast<unsigned long long>(hs.sent), hs.lastRxAgeMs);
+        if (!hs.error.empty()) ImGui::TextColored(col::red, "%s", hs.error.c_str());
+        label("Sends yaw, pitch and roll only (the phone has no way to measure position). When tracking is lost OpenTrack keeps its last pose.");
+        endPanel();
+    }
+
     if (c.outputMode != 0) {
         beginPanel("s3", ImVec2(W, ImGui::GetContentRegionAvail().y), "KEYBOARD KEYS");
         static int editMode = 0, binding = -1;

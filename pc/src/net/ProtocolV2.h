@@ -21,6 +21,7 @@ enum Type : uint8_t {
     // ShotData chunks; the phone lists missing chunks in ShotNeed (count 0 = complete).
     ShotRequest = 0x08, ShotInfo = 0x09, ShotData = 0x0A, ShotNeed = 0x0B,
     SignedInput = 0x0E,   // phone -> PC (Wi-Fi, paired phones): the 24-byte input packet + 8-byte MAC
+    HeadPose = 0x0F,      // phone -> PC: head tracking orientation (yaw, pitch, roll in degrees), forwarded to OpenTrack
     PressCounts = 0x0D,   // phone -> PC: cumulative press count per button, so lost taps are recovered exactly
     Keys = 0x0C,   // PC output mode and key names, for the key signs on the phone
 };
@@ -28,10 +29,10 @@ enum Type : uint8_t {
 enum Cap : uint32_t {
     CapFeedback2 = 1u << 0, CapTelemetry = 1u << 1, CapProfile = 1u << 2,
     CapSettings = 1u << 3, CapHeartbeat = 1u << 4, CapScreenshot = 1u << 5, CapShooter = 1u << 6,
-    CapKeys = 1u << 7, CapPressCounts = 1u << 8, CapAuth = 1u << 9,
+    CapKeys = 1u << 7, CapPressCounts = 1u << 8, CapAuth = 1u << 9, CapHeadTracking = 1u << 10,
 };
 // What this PC build implements.
-constexpr uint32_t kPcCaps = CapFeedback2 | CapTelemetry | CapProfile | CapHeartbeat | CapScreenshot | CapShooter | CapKeys | CapPressCounts | CapAuth;
+constexpr uint32_t kPcCaps = CapFeedback2 | CapTelemetry | CapProfile | CapHeartbeat | CapScreenshot | CapShooter | CapKeys | CapPressCounts | CapAuth | CapHeadTracking;
 constexpr size_t kShotChunk = 1000;
 
 inline uint16_t crc16(const uint8_t* d, size_t n) {
@@ -68,6 +69,7 @@ public:
     uint8_t u8() { if (i_ + 1 > n_) { bad_ = true; return 0; } return d_[i_++]; }
     uint16_t u16() { uint16_t lo = u8(); return static_cast<uint16_t>(lo | (u8() << 8)); }
     uint32_t u32() { uint32_t lo = u16(); return lo | (static_cast<uint32_t>(u16()) << 16); }
+    float f32() { uint32_t b = u32(); float f; static_assert(sizeof f == 4, "float is 32 bits"); std::memcpy(&f, &b, 4); return f; }
     std::string str() {
         size_t len = u8();
         if (i_ + len > n_) { bad_ = true; return {}; }

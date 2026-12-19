@@ -20,6 +20,7 @@ object V2 {
     const val SHOT_NEED = 0x0B
     const val KEYS = 0x0C
     const val PRESS_COUNTS = 0x0D
+    const val HEAD_POSE = 0x0F
 
     const val CAP_FEEDBACK2 = 1 shl 0
     const val CAP_TELEMETRY = 1 shl 1
@@ -30,8 +31,9 @@ object V2 {
     const val CAP_KEYS = 1 shl 7
     const val CAP_PRESS_COUNTS = 1 shl 8
     const val CAP_AUTH = 1 shl 9
+    const val CAP_HEAD_TRACKING = 1 shl 10
     const val SIGNED_INPUT = 0x0E
-    const val PHONE_CAPS = CAP_FEEDBACK2 or CAP_TELEMETRY or CAP_PROFILE or CAP_HEARTBEAT or CAP_SCREENSHOT or CAP_SHOOTER or CAP_KEYS or CAP_PRESS_COUNTS or CAP_AUTH
+    const val PHONE_CAPS = CAP_FEEDBACK2 or CAP_TELEMETRY or CAP_PROFILE or CAP_HEARTBEAT or CAP_SCREENSHOT or CAP_SHOOTER or CAP_KEYS or CAP_PRESS_COUNTS or CAP_AUTH or CAP_HEAD_TRACKING
     const val APP_VERSION = "1.3.7"
     const val MAX_PAYLOAD = 1024
     const val OVERHEAD = 10
@@ -95,6 +97,7 @@ object V2 {
         fun u8(v: Int) = apply { b.write(v and 0xFF) }
         fun u16(v: Int) = apply { u8(v); u8(v shr 8) }
         fun u32(v: Int) = apply { u16(v); u16(v ushr 16) }
+        fun f32(v: Float) = u32(java.lang.Float.floatToIntBits(v))
         fun str(s: String) = apply { val d = s.toByteArray().let { if (it.size > 255) it.copyOf(255) else it }; u8(d.size); b.write(d) }
         fun bytes(): ByteArray = b.toByteArray()
     }

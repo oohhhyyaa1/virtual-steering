@@ -106,6 +106,14 @@ jobs:
         run: |
           kotlinc android/src/com/virtualsteering/V2Wire.kt android/src/com/virtualsteering/Telemetry.kt android/src/com/virtualsteering/JsonLite.kt android/src/com/virtualsteering/RaceEngineer.kt android/test/RaceEngineerTest.kt -include-runtime -nowarn -d voice.jar
           java -jar voice.jar
+      - name: Custom vibration patterns (model, conversion, planner)
+        run: |
+          kotlinc android/src/com/virtualsteering/JsonLite.kt android/src/com/virtualsteering/HapticPlan.kt android/src/com/virtualsteering/CustomHaptics.kt android/test/CustomHapticsTest.kt -include-runtime -nowarn -d haptics.jar
+          java -jar haptics.jar
+      - name: Head tracking (maths, filtering, settings)
+        run: |
+          kotlinc android/src/com/virtualsteering/JsonLite.kt android/src/com/virtualsteering/HeadPoseMath.kt android/test/HeadPoseTest.kt -include-runtime -nowarn -d head.jar
+          java -jar head.jar
       - name: Custom actions (model, JSON, storage, behaviours)
         run: |
           kotlinc android/src/com/virtualsteering/V2Wire.kt android/src/com/virtualsteering/Telemetry.kt android/src/com/virtualsteering/JsonLite.kt android/src/com/virtualsteering/TelemetryFields.kt android/src/com/virtualsteering/DashboardModel.kt android/src/com/virtualsteering/DashboardTemplates.kt android/src/com/virtualsteering/DashboardRepository.kt android/src/com/virtualsteering/CustomActions.kt android/test/CustomActionsTest.kt -include-runtime -nowarn -d actions.jar

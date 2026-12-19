@@ -271,6 +271,20 @@ class Settings(context: Context) {
         override fun remove(key: String) { p.edit().remove(key).apply() }
     }, (if (profileId == "general") "" else "p.$profileId.") + "voice.v1")
 
+    /** The user's own vibration patterns and which event uses which (global, not per profile). */
+    fun haptics(): HapticStore = HapticStore(object : KeyValueStore {
+        override fun get(key: String): String? = p.getString(key, null)
+        override fun put(key: String, value: String) { p.edit().putString(key, value).apply() }
+        override fun remove(key: String) { p.edit().remove(key).apply() }
+    })
+
+    /** Head tracking settings (global; off by default). */
+    fun head(): HeadStore = HeadStore(object : KeyValueStore {
+        override fun get(key: String): String? = p.getString(key, null)
+        override fun put(key: String, value: String) { p.edit().putString(key, value).apply() }
+        override fun remove(key: String) { p.edit().remove(key).apply() }
+    })
+
     /** Dashboard units. */
     var mph: Boolean
         get() = p.getBoolean("mph", false)

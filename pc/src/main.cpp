@@ -197,6 +197,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmdLine, int) {
     hub.ffb = &ffb;
     vs::TrustStore trust(vs::platform::configDir() / "trusted_phones.txt");
     hub.trust = &trust;
+    hub.head.load(vs::platform::configDir() / "headtracking.txt");
     // Scripting aid: `VirtualSteering.exe --pair-file=<path>` starts a pairing at launch and writes the 6-digit code to that file
     // (the window shows it too). `--require-pairing` / `--allow-unpaired` set the Wi-Fi policy.
     if (cmdLine) {

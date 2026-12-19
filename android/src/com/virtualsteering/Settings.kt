@@ -52,6 +52,10 @@ class Settings(context: Context) {
     var pedalPressure: Boolean
         get() = p.getBoolean("pedalPressure", true)
         set(v) = p.edit().putBoolean("pedalPressure", v).apply()
+    /** The pressure-calibration prompt has been shown once (it is not repeated at every start). */
+    var pressurePrompted: Boolean
+        get() = p.getBoolean("pressurePrompted", false)
+        set(v) = p.edit().putBoolean("pressurePrompted", v).apply()
     var pressLight: Float   // finger contact size for a light press (pixels)
         get() = p.getFloat("pressLight", -1f)
         set(v) = p.edit().putFloat("pressLight", v).apply()

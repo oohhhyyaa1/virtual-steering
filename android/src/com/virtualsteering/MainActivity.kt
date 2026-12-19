@@ -52,7 +52,9 @@ class MainActivity : Activity() {
         showConnect("")
         if (firstStart) Welcome.open(this)
         Updates.check(settings) { ui.post { if (control == null && !isFinishing) showConnect(status.text.toString()) } }
-        // Always open on the main menu; "Reconnect" there is one tap. Auto-reconnect is for dropped links.
+        // Plug and play: with a previous connection and "Connect automatically" on (the default), open straight into the controller when the PC
+        // is there. If it is not (PC app not started, cable out) the menu stays and says so; the first start after installing always shows the menu.
+        if (!firstStart && settings.autoReconnect && settings.lastLink.isNotEmpty()) ui.postDelayed({ if (control == null && !isFinishing) reconnect(tries = 2) }, 500)
     }
 
     override fun onResume() {
@@ -115,7 +117,7 @@ class MainActivity : Activity() {
         root.addView(ScrollView(this).apply { addView(right); isVerticalScrollBarEnabled = false }, LinearLayout.LayoutParams(0, -1, 1.05f))
 
         // ----- left: title, mode, steering, reconnect -----
-        left.addView(Ui.text(this, "Welcome back", 13f, Ui.TEXT_DIM))
+        left.addView(Ui.text(this, if (firstStart) "Welcome" else "Welcome back", 13f, Ui.TEXT_DIM))
         left.addView(Ui.text(this, "Let's drive", 30f, bold = true))
         left.addView(Ui.text(this, "VIRTUAL STEERING 1.3.8", 11f, Ui.TEAL, bold = true).apply { letterSpacing = 0.18f; setPadding(0, dp(2f).toInt(), 0, 0) })
 
@@ -157,7 +159,7 @@ class MainActivity : Activity() {
             left.addView(section("LAST CONNECTION"))
             left.addView(Ui.pill(this, "Reconnect · ${settings.lastLinkName.ifEmpty { if (settings.lastLink == "usb") "USB cable" else settings.lastLink }}", primary = true) { reconnect(tries = 1) })
             left.addView(CheckBox(this).apply {
-                text = "Reconnect automatically"
+                text = "Connect by itself when the app opens, and reconnect if the link drops"
                 setTextColor(Ui.TEXT_DIM)
                 isChecked = settings.autoReconnect
                 setOnCheckedChangeListener { _, c -> settings.autoReconnect = c }
@@ -453,8 +455,11 @@ class MainActivity : Activity() {
             if (control === v && settings.mode == Protocol.MODE_SHOOTER && v2?.shooterAim() != true)
                 Toast.makeText(this, "Your PC app is older: update it to aim up/down. Moving, fire, aim left/right and buttons work.", Toast.LENGTH_LONG).show()
         }, 7000)
-        if (settings.mode != Protocol.MODE_SHOOTER && settings.pedalPressure && !settings.pressureCalibrated)
+        // Offered once, not at every start: a user who skips it keeps working with slide pedals ("slide up = more") and can calibrate later in Settings.
+        if (settings.mode != Protocol.MODE_SHOOTER && settings.pedalPressure && !settings.pressureCalibrated && !settings.pressurePrompted) {
+            settings.pressurePrompted = true
             ui.postDelayed({ if (control === v) Dialogs.calibratePressure(this, settings) { hideSystemBars() } }, 400)
+        }
     }
 
     /** GTA 5, Watch Dogs, RDR2: switch between the game's two presets (car or horse, on foot) without leaving the controller screen. */

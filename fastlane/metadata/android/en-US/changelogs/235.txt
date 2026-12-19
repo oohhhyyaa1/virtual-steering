@@ -1,0 +1,6 @@
+- Your own dashboards, with flight instruments
+- Voice race engineer and your own vibration patterns
+- Head tracking for OpenTrack
+- Several phones at once: buttons, dashboard, head tracking
+- Community presets, custom buttons
+- Secure pairing and steadier controls

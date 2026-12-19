@@ -67,6 +67,7 @@ object PresetsMenu {
             clip(a).setPrimaryClip(ClipData.newPlainText("Virtual Steering presets", Presets.export(s)))
             toast(a, "Your presets and edits are on the clipboard.")
         }
+        action("Community") { CommunityDialogs.show(a, s) { refresh() } }
         action("Import (paste)") {
             val n = Presets.import(s, clip(a).primaryClip?.getItemAt(0)?.text?.toString() ?: "")
             toast(a, if (n < 0) "The clipboard has no Virtual Steering presets." else "Imported $n preset(s).")

@@ -285,6 +285,14 @@ class Settings(context: Context) {
         override fun remove(key: String) { p.edit().remove(key).apply() }
     })
 
+    /** Last good community catalogue (for offline use) and which community presets are installed. */
+    var communityCatalogue: String
+        get() = p.getString("community.catalogue", "") ?: ""
+        set(v) = p.edit().putString("community.catalogue", v).apply()
+    var communityInstalled: String
+        get() = p.getString("community.installed", "") ?: ""
+        set(v) = p.edit().putString("community.installed", v).apply()
+
     /** Dashboard units. */
     var mph: Boolean
         get() = p.getBoolean("mph", false)

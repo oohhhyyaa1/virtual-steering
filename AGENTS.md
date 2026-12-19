@@ -296,8 +296,8 @@ Windows `%APPDATA%\VirtualSteering\`, Linux `$XDG_CONFIG_HOME` or `~/.config/Vir
   rudder i16, throttle u16, brake u16, buttons u32, aimY i16, presses u16 (one parity bit per button; 14 = LT, 15 = RT in shooter).
 - **v2 frame**: `'V''M'`, type u8, flags u8, length u16, seq u16, payload (max 1024), CRC-16/CCITT-FALSE. One message per UDP datagram; streams resync on the magic.
   Types: 01 HELLO, 02 FEEDBACK2, 03 TELEMETRY, 04 PROFILE, 05 PROFILE_ACK, 06 SETTINGS (reserved), 07 HEARTBEAT, 08-0B screenshot
-  (REQUEST/INFO/DATA/NEED), 0C KEYS, 0D PRESS_COUNTS, 0E SIGNED_INPUT.
-  Capabilities (bit): 0 FEEDBACK2, 1 TELEMETRY, 2 PROFILE, 3 SETTINGS, 4 HEARTBEAT, 5 SCREENSHOT, 6 SHOOTER, 7 KEYS, 8 PRESS_COUNTS, 9 AUTH.
+  (REQUEST/INFO/DATA/NEED), 0C KEYS, 0D PRESS_COUNTS, 0E SIGNED_INPUT, 0F HEAD_POSE (head tracking, forwarded to OpenTrack).
+  Capabilities (bit): 0 FEEDBACK2, 1 TELEMETRY, 2 PROFILE, 3 SETTINGS, 4 HEARTBEAT, 5 SCREENSHOT, 6 SHOOTER, 7 KEYS, 8 PRESS_COUNTS, 9 AUTH, 10 HEAD_TRACKING. TELEMETRY may carry an optional 37-byte flight trailer (SPEC-v2.md 2.18).
 - **Message sequence**: the PC drops any v2 message from the phone whose seq is not newer than the last (16-bit wraparound safe); HELLO rebases.
 - **Pairing**: 6-digit code + public 8-byte salt -> PBKDF2-HMAC-SHA256 (100k iterations) -> key id (salt[0..4]) + 16-byte secret; 5 wrong signed packets cancel it; the old 32-letter code is still accepted by phones; session key = HMAC-SHA256(secret, "vs-session-1" || phoneNonce || pcNonce);
   SIGNED_INPUT = 24-byte packet + 8-byte MAC (HMAC over "vs-input-1" || packet), seq must increase within a session. "Require pairing" refuses
@@ -372,9 +372,10 @@ adaptive send rate; performance probes; Windows/Linux/Android CI; shared protoco
 Unverified on real hardware or games (say so in reports): pairing end to end, haptic feel, weapon-wheel release hold, calibration dialog layout and Steering Lab,
 Linux pad in games, telemetry thresholds, force-feedback tuning, the whole Unreleased list in `README.md`.
 
-Not started / open: virtual mouse output for shooters; new telemetry adapters (ACC, iRacing, Project CARS, Automobilista); AC wheel slip; on-screen yoke accuracy;
-splitting the drawing and layout code out of `ControlView.kt` and the pages out of `Studio.cpp`; Bluetooth input-rate adaptation; telemetry recording and richer
-dashboards; community preset sharing format; live-session performance numbers (battery, GC, rendering); an audited crypto library; QR pairing; encryption.
+Still open: Project CARS / Automobilista adapters; Assetto Corsa wheel slip (no stated unit); on-screen yoke accuracy; splitting the drawing and layout code out of `ControlView.kt` and the pages out of
+`Studio.cpp`; Bluetooth input-rate adaptation; multi-device over USB/Bluetooth (Wi-Fi only today); live-session performance numbers (battery, GC, rendering); an audited crypto library (the pairing hash is a portable
+implementation of the standard algorithm); QR pairing; encryption; a PAKE-grade pairing; per-device role screens on the phone (a panel or dashboard phone still shows its normal controls); a real community preset
+catalogue (it is empty); verification of everything under the v1.3.7 line above in real games and on real second devices.
 
 ---------------------------------------------------------------------------------------------------------------------------
 

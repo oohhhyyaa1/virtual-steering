@@ -54,6 +54,8 @@ jobs:
           if [ "$code" -le 234 ]; then echo "$name was made with the old script: nothing to compare"; exit 0; fi
           curl -fsSL -o release.apk "https://github.com/${{ github.repository }}/releases/download/v$name/VirtualSteering.apk"
           pip install -q apksigcopier
+          # apksigcopier calls apksigner, which lives in the Android build-tools (not on PATH on the runner)
+          export PATH="$PATH:$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           apksigcopier compare release.apk --unsigned "unsigned/com.virtualsteering_$code.apk" && echo "identical"
       - uses: actions/upload-artifact@v4
         with:

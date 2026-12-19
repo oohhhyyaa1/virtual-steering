@@ -33,6 +33,7 @@ class MainActivity : Activity() {
     private var control: ControlView? = null
     @Volatile private var sending = false
     private var sender: Thread? = null
+    private var voice: VoiceEngineerRunner? = null
     @Volatile private var v2: V2Session? = null
     @Volatile private var dashboard: android.view.View? = null
     private var dashboardId = DashboardRepository.FACTORY_ID
@@ -555,6 +556,7 @@ class MainActivity : Activity() {
         tilt.smoothing = settings.smoothing
         tilt.driftComp = settings.driftComp
         tilt.start()
+        voice = VoiceEngineerRunner(this, settings) { v2?.liveTelemetry() }.also { it.start() }   // off unless switched on in settings
         holdWifi(l is UdpLink)
         sending = true
         val enc = PacketEncoder()
@@ -662,6 +664,7 @@ class MainActivity : Activity() {
     }
 
     private fun stopControl() {
+        voice?.stop(); voice = null
         sending = false
         holdWifi(false)
         feedback.stop()

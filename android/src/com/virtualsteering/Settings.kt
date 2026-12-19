@@ -264,6 +264,13 @@ class Settings(context: Context) {
         override fun remove(key: String) { p.edit().remove(key).apply() }
     }, k("actions.v1"))
 
+    /** Voice race engineer settings of the current game profile (all modes share them). */
+    fun voice(): VoiceStore = VoiceStore(object : KeyValueStore {
+        override fun get(key: String): String? = p.getString(key, null)
+        override fun put(key: String, value: String) { p.edit().putString(key, value).apply() }
+        override fun remove(key: String) { p.edit().remove(key).apply() }
+    }, (if (profileId == "general") "" else "p.$profileId.") + "voice.v1")
+
     /** Dashboard units. */
     var mph: Boolean
         get() = p.getBoolean("mph", false)

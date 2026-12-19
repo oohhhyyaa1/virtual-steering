@@ -7,6 +7,9 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.MotionEvent
@@ -46,6 +49,7 @@ object Dialogs {
             setOnClickListener { customizeLayout(a, s, onClose) }
         })
         addPairButton(a, col, s)
+        addVoiceButton(a, col, s)
         // ----- Steering Lab -----
         col.addView(TextView(a).apply { text = "STEERING LAB"; textSize = 13f; alpha = 0.7f; letterSpacing = 0.15f; setPadding(0, 24, 0, 4) })
         if (!s.touchSteering) {
@@ -323,6 +327,46 @@ object Dialogs {
     }
 
     /** Shooter mode: aim feel, AIM button behavior, extra FIRE button. */
+    private fun addVoiceButton(a: Activity, col: LinearLayout, s: Settings) {
+        col.addView(Button(a).apply {
+            text = "Voice race engineer: spoken lap times and warnings"
+            setOnClickListener { voiceDialog(a, s) }
+        })
+    }
+
+    /** Switches and limits for the spoken announcements of this game profile. Applies the next time the controller screen opens. */
+    private fun voiceDialog(a: Activity, s: Settings) {
+        val store = s.voice(); val c = store.load()
+        val col = LinearLayout(a).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 20, 40, 20) }
+        fun check(label: String, get: () -> Boolean, set: (Boolean) -> Unit) = col.addView(CheckBox(a).apply { text = label; isChecked = get(); setOnCheckedChangeListener { _, v -> set(v) } })
+        fun slider(label: String, min: Int, max: Int, get: () -> Int, set: (Int) -> Unit, unit: String) {
+            val t = TextView(a); fun show(v: Int) { t.text = "$label: $v$unit" }; show(get()); col.addView(t)
+            col.addView(SeekBar(a).apply { this.max = max - min; progress = get() - min
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) { show(p + min); if (fromUser) set(p + min) }
+                    override fun onStartTrackingTouch(sb: SeekBar) {}
+                    override fun onStopTrackingTouch(sb: SeekBar) {}
+                }) })
+        }
+        col.addView(TextView(a).apply { text = "Speaks with this phone's own text-to-speech; nothing is sent anywhere. It stays silent while the game is paused, in a menu or in a replay, and only speaks values the game really reports." })
+        check("Speak announcements", { c.enabled }, { c.enabled = it })
+        check("Lap times", { c.laps }, { c.laps = it }); check("Personal best", { c.bestLap }, { c.bestLap = it }); check("Slower than your best lap", { c.slowerLap }, { c.slowerLap = it })
+        check("Low fuel", { c.fuel }, { c.fuel = it }); check("Engine temperature", { c.engineTemp }, { c.engineTemp = it })
+        check("Position changes", { c.position }, { c.position = it }); check("Pit limiter", { c.pit }, { c.pit = it }); check("High G (flight simulators)", { c.flight }, { c.flight = it })
+        slider("Warn below fuel", 3, 50, { c.lowFuelPct }, { c.lowFuelPct = it }, " %")
+        slider("Warn above engine temperature", 60, 200, { c.tempLimitC }, { c.tempLimitC = it }, " C")
+        slider("Warn above G-force", 2, 12, { c.gLimit.toInt() }, { c.gLimit = it.toFloat() }, " G")
+        slider("Do not repeat a warning for", 5, 300, { c.cooldownSec }, { c.cooldownSec = it }, " s")
+        slider("Speech speed", 50, 200, { (c.rate * 100).toInt() }, { c.rate = it / 100f }, " %")
+        slider("Volume", 0, 100, { (c.volume * 100).toInt() }, { c.volume = it / 100f }, " %")
+        col.addView(Button(a).apply { text = "Test the voice"; setOnClickListener {
+            val sp = Speaker(a); sp.configure(c.rate, c.volume)
+            Handler(Looper.getMainLooper()).postDelayed({ if (sp.ready) sp.test() else Toast.makeText(a, sp.state, Toast.LENGTH_LONG).show(); Handler(Looper.getMainLooper()).postDelayed({ sp.shutdown() }, 4000) }, 1200)
+        } })
+        AlertDialog.Builder(a).setTitle("Voice race engineer").setView(ScrollView(a).apply { addView(col) })
+            .setPositiveButton("Save") { _, _ -> store.save(c) }.setNegativeButton("Cancel", null).show()
+    }
+
     private fun addPairButton(a: Activity, col: LinearLayout, s: Settings) {
         col.addView(Button(a).apply {
             text = if (!s.isPaired) "Pair with PC (secure Wi-Fi)" else "Paired with a PC: change or forget"
@@ -368,6 +412,7 @@ object Dialogs {
         col.addView(Button(a).apply { text = "Presets: GTA 5, Red Dead 2, Call of Duty and more"; setOnClickListener { dialog?.dismiss(); onOpenPresets?.invoke() } })
         col.addView(Button(a).apply { text = "Customize layout (buttons, names, positions)"; setOnClickListener { customizeLayout(a, s, onClose) } })
         addPairButton(a, col, s)
+        addVoiceButton(a, col, s)
         col.addView(TextView(a).apply { text = "AIM"; textSize = 13f; alpha = 0.7f; letterSpacing = 0.15f; setPadding(0, 24, 0, 4) })
         col.addView(TextView(a).apply { text = "Swipe the right side of the screen (or drag the FIRE button) to look around. Faster swipe = faster turn."; textSize = 13f; alpha = 0.7f })
         slider("Aim speed (how far the camera turns for a swipe)", 30, 400, (s.aimSens * 100).roundToInt(), "%") { s.aimSens = it / 100f }

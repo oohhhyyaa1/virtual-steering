@@ -1614,6 +1614,43 @@ void pageSettings(StudioContext& c, const Live& L) {
     }
 
     {
+        // Several phones at once (Wi-Fi only): one explicit role each. Off by default; with it off the last phone to talk takes over, as before.
+        auto devs = c.hub.devices.devices();
+        bool multi = c.hub.devices.enabled();
+        float h = 170.f + (multi ? 74.f * float(devs.size()) : 0.f);
+        for (auto& d : devs) if (multi && d.role == DeviceRole::Panel) h += 34.f;
+        beginPanel("cockpit", ImVec2(W, h), "MULTI-DEVICE COCKPIT (Wi-Fi)");
+        if (toggle("Use several phones at once", &multi)) c.hub.devices.setEnabled(multi);
+        label("Give every phone one role: Main controller (steering, pedals, sticks, rumble; only one at a time), Button panel (only the buttons you tick, added to the main phone), Dashboard (shows telemetry, its input is ignored) or Head tracking (to OpenTrack only). A phone with no role does nothing. USB and Bluetooth keep working with one phone.");
+        if (multi && devs.empty()) label("No phone connected yet. Connect each phone over Wi-Fi; it appears here.");
+        static const char* kBtn[14] = {"A", "B", "X", "Y", "LB", "RB", "Back", "Start", "Up", "Down", "Left", "Right", "L3", "R3"};
+        for (size_t i = 0; multi && i < devs.size(); ++i) {
+            const DeviceView& d = devs[i];
+            ImGui::PushID(static_cast<int>(i));
+            ImGui::Text("%s  (%s)%s", d.name.c_str(), d.ip.c_str(), d.authenticated ? "  paired" : "");
+            ImGui::SameLine(0, 20);
+            ImGui::TextColored(d.controlling ? col::green : d.conflict ? col::red : col::dim, "%s",
+                d.conflict ? "waiting: another Main phone is driving" : d.controlling ? "driving" : d.role == DeviceRole::Unassigned ? "no role: ignored" : "connected");
+            int role = static_cast<int>(d.role); ImGui::SetNextItemWidth(200);
+            if (ImGui::Combo("Role", &role, "Not assigned\0Main controller\0Button panel\0Dashboard\0Head tracking\0")) c.hub.devices.assign(d.id, static_cast<DeviceRole>(role), d.panelMask);
+            ImGui::SameLine(0, 20);
+            if (ImGui::SmallButton("Disconnect (10 s)")) c.hub.devices.kick(d.id);
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Forget role")) c.hub.devices.forget(d.id);
+            if (d.role == DeviceRole::Panel) {
+                uint32_t mask = d.panelMask; bool changed = false;
+                for (int b = 0; b < 14; ++b) {
+                    bool on = (mask >> b) & 1; if (b) ImGui::SameLine();
+                    if (ImGui::Checkbox(kBtn[b], &on)) { mask = on ? (mask | (1u << b)) : (mask & ~(1u << b)); changed = true; }
+                }
+                if (changed) c.hub.devices.assign(d.id, DeviceRole::Panel, mask);
+            }
+            ImGui::PopID();
+        }
+        endPanel();
+    }
+
+    {
         beginPanel("head", ImVec2(W, 200), "HEAD TRACKING (OpenTrack)");
         HeadTrackStatus hs = c.hub.head.status();
         bool on = hs.enabled; int port = hs.port; bool changed = false;

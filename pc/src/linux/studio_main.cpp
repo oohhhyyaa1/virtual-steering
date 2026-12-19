@@ -125,6 +125,7 @@ int main(int argc, char** argv) {
     vs::TrustStore trust(vs::platform::configDir() / "trusted_phones.txt");
     hub.trust = &trust;
     hub.head.load(vs::platform::configDir() / "headtracking.txt");
+    hub.devices.load(vs::platform::configDir() / "devices.txt");
     telemetry.start();
 
     vs::Profile general = profiles.get("general");

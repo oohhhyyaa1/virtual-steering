@@ -20,7 +20,7 @@ if(NOT WIN32)
         src/net/UdpServer.cpp
         src/net/TcpServer.cpp
         src/net/Discovery.cpp
-        src/net/Session.cpp src/net/OpenTrack.cpp
+        src/net/Session.cpp src/net/OpenTrack.cpp src/net/Devices.cpp src/net/Cockpit.cpp
         src/net/Crypto.cpp
         src/net/Trust.cpp
         src/telemetry/Telemetry.cpp src/telemetry/Recorder.cpp src/telemetry/IRacing.cpp src/telemetry/SimConnectFlight.cpp
@@ -42,12 +42,12 @@ if(NOT WIN32)
         message(STATUS "Bluetooth: off (install libsystemd-dev and pkg-config to enable it)")
     endif()
 
-    add_executable(protocol_test tools/protocol_test.cpp src/InputState.cpp src/net/Session.cpp src/net/OpenTrack.cpp src/net/Crypto.cpp src/net/Trust.cpp src/telemetry/Telemetry.cpp src/telemetry/Recorder.cpp src/telemetry/IRacing.cpp src/telemetry/SimConnectFlight.cpp src/feedback/ForceFeedback.cpp)
+    add_executable(protocol_test tools/protocol_test.cpp src/InputState.cpp src/net/Session.cpp src/net/OpenTrack.cpp src/net/Devices.cpp src/net/Cockpit.cpp src/net/Crypto.cpp src/net/Trust.cpp src/telemetry/Telemetry.cpp src/telemetry/Recorder.cpp src/telemetry/IRacing.cpp src/telemetry/SimConnectFlight.cpp src/feedback/ForceFeedback.cpp)
     target_include_directories(protocol_test PRIVATE src)
     target_compile_definitions(protocol_test PRIVATE VS_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/../protocol/vectors.txt")
     target_link_libraries(protocol_test PRIVATE Threads::Threads)
 
-    add_executable(perf_bench tools/perf_bench.cpp src/InputState.cpp src/net/Session.cpp src/net/OpenTrack.cpp src/net/Crypto.cpp src/net/Trust.cpp src/telemetry/Telemetry.cpp src/telemetry/Recorder.cpp src/telemetry/IRacing.cpp src/telemetry/SimConnectFlight.cpp src/feedback/ForceFeedback.cpp)
+    add_executable(perf_bench tools/perf_bench.cpp src/InputState.cpp src/net/Session.cpp src/net/OpenTrack.cpp src/net/Devices.cpp src/net/Cockpit.cpp src/net/Crypto.cpp src/net/Trust.cpp src/telemetry/Telemetry.cpp src/telemetry/Recorder.cpp src/telemetry/IRacing.cpp src/telemetry/SimConnectFlight.cpp src/feedback/ForceFeedback.cpp)
     target_include_directories(perf_bench PRIVATE src)
     target_link_libraries(perf_bench PRIVATE Threads::Threads)
 
@@ -180,7 +180,7 @@ add_executable(VirtualSteering WIN32
     src/net/BtServer.cpp
     src/net/Discovery.cpp
     src/net/Adb.cpp
-    src/net/Session.cpp src/net/OpenTrack.cpp
+    src/net/Session.cpp src/net/OpenTrack.cpp src/net/Devices.cpp src/net/Cockpit.cpp
     src/net/Crypto.cpp
     src/net/Trust.cpp
     src/profiles/Profiles.cpp
@@ -205,7 +205,7 @@ if(MSVC)
 endif()
 
 # Protocol v2 robustness tests (no ViGEm or UI needed).
-add_executable(protocol_test tools/protocol_test.cpp src/InputState.cpp src/net/Session.cpp src/net/OpenTrack.cpp src/net/Crypto.cpp src/net/Trust.cpp src/telemetry/Telemetry.cpp src/telemetry/Recorder.cpp src/telemetry/IRacing.cpp src/telemetry/SimConnectFlight.cpp src/feedback/ForceFeedback.cpp)
+add_executable(protocol_test tools/protocol_test.cpp src/InputState.cpp src/net/Session.cpp src/net/OpenTrack.cpp src/net/Devices.cpp src/net/Cockpit.cpp src/net/Crypto.cpp src/net/Trust.cpp src/telemetry/Telemetry.cpp src/telemetry/Recorder.cpp src/telemetry/IRacing.cpp src/telemetry/SimConnectFlight.cpp src/feedback/ForceFeedback.cpp)
 target_include_directories(protocol_test PRIVATE src)
 target_compile_definitions(protocol_test PRIVATE VS_VECTORS="${CMAKE_CURRENT_SOURCE_DIR}/../protocol/vectors.txt")
 target_link_libraries(protocol_test PRIVATE ws2_32 bcrypt)
@@ -250,7 +250,7 @@ if(MSVC)
 endif()
 
 # Hot-path timing baseline (prints numbers, never fails).
-add_executable(perf_bench tools/perf_bench.cpp src/InputState.cpp src/net/Session.cpp src/net/OpenTrack.cpp src/net/Crypto.cpp src/net/Trust.cpp src/telemetry/Telemetry.cpp src/telemetry/Recorder.cpp src/telemetry/IRacing.cpp src/telemetry/SimConnectFlight.cpp src/feedback/ForceFeedback.cpp)
+add_executable(perf_bench tools/perf_bench.cpp src/InputState.cpp src/net/Session.cpp src/net/OpenTrack.cpp src/net/Devices.cpp src/net/Cockpit.cpp src/net/Crypto.cpp src/net/Trust.cpp src/telemetry/Telemetry.cpp src/telemetry/Recorder.cpp src/telemetry/IRacing.cpp src/telemetry/SimConnectFlight.cpp src/feedback/ForceFeedback.cpp)
 target_include_directories(perf_bench PRIVATE src)
 target_link_libraries(perf_bench PRIVATE ws2_32 bcrypt)
 if(MSVC)

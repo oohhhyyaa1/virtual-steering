@@ -8,6 +8,8 @@
 #include <thread>
 #include "net/ProtocolV2.h"
 #include "net/Session.h"
+#include "net/Cockpit.h"
+#include <fstream>
 #include "net/Sock.h"
 #include <filesystem>
 #include "telemetry/Impact.h"
@@ -741,6 +743,112 @@ int main() {
             std::filesystem::remove(cf);
         }
         closesocket(rx);
+    }
+
+    // ---- multi-device cockpit: roles, one main, panel buttons, per-device cleanup, kicks, pairing ----
+    {
+        using Clk = vs::CockpitRouter::Clock;
+        auto t0 = Clk::now();
+        auto hello = [](const char* name) { vs::v2::Writer h; h.u8(2).u8(0).u32(0x7FF).str("2.1.0").str(name); return vs::v2::frame(vs::v2::Hello, 1, h.bytes()); };
+        auto input = [](uint16_t seq, int16_t steer, uint32_t buttons) { vs::Packet p = vs::neutralPacket(); p.seq = seq; p.steer = steer; p.buttons = buttons; std::vector<uint8_t> b(24); std::memcpy(b.data(), &p, 24); return b; };
+        auto pose = [](uint16_t seq) { vs::v2::Writer w; w.u8(1).f32(10.f).f32(0.f).f32(0.f); return vs::v2::frame(vs::v2::HeadPose, seq, w.bytes()); };
+        struct Rig {
+            vs::Hub hub; vs::InputState st; vs::CockpitRouter r{hub, st, hub.devices};
+            std::vector<vs::Reply> out;
+            void send(const std::vector<uint8_t>& d, uint32_t ip, uint16_t port, vs::CockpitRouter::Clock::time_point now) { std::string t = "10.0.0." + std::to_string(ip); r.onDatagram(d.data(), d.size(), vs::PeerAddr{ip, port}, t, now, out); }
+        };
+        auto spin = [](int ms) { auto e = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms); while (std::chrono::steady_clock::now() < e) {} };
+
+        // registry: saved roles come back, hostile lines are ignored
+        {
+            auto f = std::filesystem::temp_directory_path() / "vs_devices_test.txt"; std::filesystem::remove(f);
+            vs::DeviceRegistry a; a.load(f); CHECK(!a.enabled() && a.roleOf("x@1") == vs::DeviceRole::Unassigned);
+            a.setEnabled(true); a.assign("Pad@10.0.0.2", vs::DeviceRole::Panel, 0x3); a.assign("key:ab12", vs::DeviceRole::Main);
+            a.assign("bad=id", vs::DeviceRole::Main); a.assign("", vs::DeviceRole::Main);
+            vs::DeviceRegistry b; b.load(f); uint32_t m = 0;
+            CHECK(b.enabled() && b.roleOf("Pad@10.0.0.2", &m) == vs::DeviceRole::Panel && m == 0x3 && b.roleOf("key:ab12") == vs::DeviceRole::Main && b.roleOf("bad=id") == vs::DeviceRole::Unassigned);
+            { std::ofstream o(f, std::ios::app); o << "role z=9 1\nrole q=1\nrole =2 3\ngarbage\nrole " << std::string(500, 'x') << "=1 1\n"; }
+            vs::DeviceRegistry c; c.load(f); CHECK(c.roleOf("z") == vs::DeviceRole::Unassigned && c.roleOf("q") == vs::DeviceRole::Main && c.roleOf("Pad@10.0.0.2") == vs::DeviceRole::Panel);
+            b.assign("Pad@10.0.0.2", vs::DeviceRole::Unassigned); CHECK(b.roleOf("Pad@10.0.0.2") == vs::DeviceRole::Unassigned);
+            vs::DeviceRegistry d; d.load(f); CHECK(d.roleOf("Pad@10.0.0.2") == vs::DeviceRole::Unassigned);
+            std::filesystem::remove(f);
+        }
+        // an unassigned device connects, is seen, and does nothing
+        {
+            Rig g; g.hub.devices.setEnabled(true);
+            g.send(hello("PhoneM"), 1, 5000, t0); CHECK(!g.out.empty());                      // it still gets the HELLO answer (so it can pair)
+            g.send(input(1, 20000, 0x1), 1, 5000, t0);
+            auto sn = g.st.snapshot(); CHECK(!sn.live && sn.packet.steer == 0 && sn.packet.buttons == 0);
+            g.r.tick(t0); auto dv = g.hub.devices.devices();
+            CHECK(dv.size() == 1 && dv[0].role == vs::DeviceRole::Unassigned && dv[0].name == "PhoneM" && dv[0].id == "PhoneM@10.0.0.1" && !dv[0].controlling);
+            g.r.shutdown();
+        }
+        // main + panel + dashboard + head, together
+        {
+            Rig g; auto& R = g.hub.devices; R.setEnabled(true);
+            R.assign("Main@10.0.0.1", vs::DeviceRole::Main); R.assign("Pad@10.0.0.2", vs::DeviceRole::Panel, 0x6 /* B and X */);
+            R.assign("Dash@10.0.0.3", vs::DeviceRole::Dashboard); R.assign("Head@10.0.0.4", vs::DeviceRole::Head);
+            g.send(hello("Main"), 1, 1111, t0); g.send(hello("Pad"), 2, 2222, t0); g.send(hello("Dash"), 3, 3333, t0); g.send(hello("Head"), 4, 4444, t0);
+            g.send(input(10, 9000, 0), 1, 1111, t0);
+            auto s1 = g.st.snapshot(); CHECK(s1.live && s1.packet.steer == 9000 && s1.packet.buttons == 0);
+            g.send(input(1, -30000, 0xFFFF), 2, 2222, t0);                    // the panel tries everything: only its two buttons count, never the wheel
+            g.send(input(1, 30000, 0xFFFF), 3, 3333, t0); g.send(input(1, 30000, 0xFFFF), 4, 4444, t0);   // dashboard and head: ignored
+            auto s2 = g.st.snapshot(); CHECK(s2.packet.steer == 9000 && s2.packet.buttons == 0x6);
+            std::printf("cockpit: main steer %d, panel buttons 0x%X, dashboard and head input ignored\n", s2.packet.steer, s2.packet.buttons);
+            // head pose: only the head-tracking device reaches OpenTrack's counter
+            g.send(pose(2), 1, 1111, t0); g.send(pose(2), 3, 3333, t0); CHECK(g.hub.head.status().received == 0);
+            g.send(pose(2), 4, 4444, t0); CHECK(g.hub.head.status().received == 1);
+            g.r.tick(t0);
+            auto dv = g.hub.devices.devices(); CHECK(dv.size() == 4);
+            int controlling = 0; for (auto& d : dv) controlling += d.controlling; CHECK(controlling == 1);
+            // the panel goes quiet: its buttons let go on their own after 250 ms, the wheel is untouched
+            spin(320); g.send(input(11, 9500, 0), 1, 1111, Clk::now()); auto s3 = g.st.snapshot(); CHECK(s3.packet.buttons == 0 && s3.packet.steer == 9500);
+            // a panel that sends again, then disconnects: released at once, the main device is not disturbed
+            g.send(input(2, 0, 0x2), 2, 2222, Clk::now()); CHECK(g.st.snapshot().packet.buttons == 0x2);
+            g.send(input(12, 9600, 0), 1, 1111, t0 + std::chrono::seconds(2));
+            g.r.tick(t0 + std::chrono::seconds(4));                           // 4 s later: every peer except none sent anything after t0+2 s... the panel is gone
+            auto s4 = g.st.snapshot(); CHECK(s4.packet.buttons == 0 && g.r.peers() <= 1);
+            g.r.shutdown();
+        }
+        // two main devices never fight: the second waits, and takes over only when the first is gone
+        {
+            Rig g; auto& R = g.hub.devices; R.setEnabled(true);
+            R.assign("A@10.0.0.1", vs::DeviceRole::Main); R.assign("B@10.0.0.2", vs::DeviceRole::Main);
+            g.send(hello("A"), 1, 1, t0); g.send(hello("B"), 2, 2, t0);
+            g.send(input(100, 1000, 0), 1, 1, t0); g.send(input(2000, -7000, 0), 2, 2, t0);
+            CHECK(g.st.snapshot().packet.steer == 1000);                      // A holds the wheel; B's input is not mixed in
+            g.send(input(101, 1100, 0), 1, 1, t0); g.send(input(2001, -7000, 0), 2, 2, t0); CHECK(g.st.snapshot().packet.steer == 1100);
+            g.r.tick(t0); auto dv = g.hub.devices.devices(); bool bConflict = false, aDrives = false;
+            for (auto& d : dv) { if (d.id == "B@10.0.0.2") bConflict = d.conflict; if (d.id == "A@10.0.0.1") aDrives = d.controlling; }
+            CHECK(bConflict && aDrives);
+            // A disappears (no packets for 4 s while B keeps talking)
+            g.send(input(2002, -7000, 0), 2, 2, t0 + std::chrono::seconds(4)); g.r.tick(t0 + std::chrono::seconds(4));
+            g.send(input(2003, -7100, 0), 2, 2, t0 + std::chrono::seconds(4)); CHECK(g.st.snapshot().packet.steer == -7100 && g.r.peers() == 1);
+            g.r.shutdown();
+        }
+        // "Disconnect" drops a device now and ignores it for a while; a changed role takes effect and releases what the old role held
+        {
+            Rig g; auto& R = g.hub.devices; R.setEnabled(true); R.assign("Pad@10.0.0.2", vs::DeviceRole::Panel);
+            g.send(hello("Pad"), 2, 2, t0); g.send(input(1, 0, 0x1), 2, 2, Clk::now()); CHECK(g.st.snapshot().packet.buttons == 0x1);
+            R.assign("Pad@10.0.0.2", vs::DeviceRole::Dashboard); g.r.tick(Clk::now()); CHECK(g.st.snapshot().packet.buttons == 0);   // no longer a panel: its buttons are released
+            R.assign("Pad@10.0.0.2", vs::DeviceRole::Panel); g.r.tick(Clk::now());
+            R.kick("Pad@10.0.0.2"); g.r.tick(t0 + std::chrono::seconds(1)); CHECK(g.r.peers() == 0);
+            g.send(hello("Pad"), 2, 2, t0 + std::chrono::seconds(2)); CHECK(g.r.peers() == 0);                     // still ignored
+            g.send(hello("Pad"), 2, 2, t0 + std::chrono::seconds(12)); CHECK(g.r.peers() == 1);                    // free to come back
+            g.r.shutdown();
+        }
+        // limits and pairing: at most 4 devices; with "require pairing" unsigned input is refused
+        {
+            Rig g; g.hub.devices.setEnabled(true);
+            for (uint32_t i = 1; i <= 6; ++i) g.send(hello("P"), i, uint16_t(i), t0);
+            CHECK(g.r.peers() == 4);
+            auto tf = std::filesystem::temp_directory_path() / "vs_cockpit_trust_test.txt"; std::filesystem::remove(tf);
+            vs::TrustStore ts(tf); ts.setRequirePairing(true); g.hub.trust = &ts;
+            g.hub.devices.assign("P@10.0.0.1", vs::DeviceRole::Main); g.r.tick(t0);
+            g.send(input(5, 12000, 0), 1, 1, t0); CHECK(!g.st.snapshot().live);
+            g.hub.trust = nullptr; std::filesystem::remove(tf);
+            g.r.shutdown();
+        }
     }
 
 #ifdef _WIN32

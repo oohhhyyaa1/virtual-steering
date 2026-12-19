@@ -2,6 +2,7 @@
 #include "net/Session.h"
 
 #include "net/Sock.h"
+#include "net/Cockpit.h"
 
 namespace vs {
 
@@ -25,12 +26,32 @@ void UdpServer::run() {
     sockaddr_in peer{};       // last phone that sent us a packet: replies go back there
     Session session(*hub_, *state_, Source::WiFi);
     std::vector<std::vector<uint8_t>> out;
+    // Multi-device cockpit (off by default): when on, every datagram goes to the router instead of the single-phone logic below.
+    CockpitRouter router(*hub_, *state_, hub_->devices);
+    bool cockpitOn = false;
+    auto lastTick = CockpitRouter::Clock::now();
+    auto sendTo = [&](const Reply& r) {
+        sockaddr_in to{}; to.sin_family = AF_INET; to.sin_addr.s_addr = r.to.ip; to.sin_port = r.to.port;
+        sendto(s, reinterpret_cast<const char*>(r.frame.data()), static_cast<int>(r.frame.size()), 0, reinterpret_cast<sockaddr*>(&to), sizeof to);
+    };
     while (running()) {
+        const bool multi = hub_->devices.enabled();
+        if (multi != cockpitOn) { if (!multi) { router.shutdown(); session.reset(); peer = sockaddr_in{}; } cockpitOn = multi; }
+        if (cockpitOn) {
+            auto now = CockpitRouter::Clock::now();
+            if (now - lastTick >= std::chrono::milliseconds(100)) { router.tick(now); lastTick = now; }
+        }
         if (waitReadable(s, 20) <= 0) continue;
         sockaddr_in from{};
         SockLen fromLen = sizeof from;
         int n = recvfrom(s, reinterpret_cast<char*>(buf), sizeof buf, 0, reinterpret_cast<sockaddr*>(&from), &fromLen);
         if (n <= 0) continue;
+        if (cockpitOn) {
+            char ipt[INET_ADDRSTRLEN] = {}; inet_ntop(AF_INET, &from.sin_addr, ipt, sizeof ipt);
+            std::vector<Reply> reps; router.onDatagram(buf, static_cast<size_t>(n), PeerAddr{from.sin_addr.s_addr, from.sin_port}, ipt, CockpitRouter::Clock::now(), reps);
+            for (const Reply& r : reps) sendTo(r);
+            continue;
+        }
         bool samePeer = from.sin_addr.s_addr == peer.sin_addr.s_addr && from.sin_port == peer.sin_port;
         const bool strict = hub_->trust && hub_->trust->requirePairing();   // Wi-Fi input must be signed by a paired phone
         // While a paired phone is driving, a stranger cannot take its place (neither by HELLO nor by raw packets).
@@ -76,6 +97,7 @@ void UdpServer::run() {
             sendto(s, reinterpret_cast<const char*>(f.data()), static_cast<int>(f.size()), 0,
                    reinterpret_cast<sockaddr*>(&peer), sizeof peer);
     }
+    router.shutdown();
     session.reset();
     closesocket(s);
 }

@@ -100,6 +100,7 @@ int main(int argc, char** argv) {
     vs::TrustStore trust(cfg / "trusted_phones.txt");
     hub.trust = &trust;
     hub.head.load(cfg / "headtracking.txt");
+    hub.devices.load(cfg / "devices.txt");
     for (int i = 1; i < argc; ++i) {
         // --pair: print a one-time code to type on the phone. --require-pairing / --allow-unpaired: switch the Wi-Fi policy.
         if (!std::strcmp(argv[i], "--pair")) std::printf("Pairing code (valid 10 minutes): %s\n", trust.beginPairing().c_str());

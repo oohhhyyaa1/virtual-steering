@@ -63,6 +63,14 @@ public:
     void onPressCounts(Source src, uint16_t seq, const uint8_t (&counts)[kSignals]);
     void resetPressCounts(Source src);   // new conversation with the phone: its counters start over
 
+    // Multi-device cockpit (SPEC-v2.md 2.21): a button panel's buttons, held for as long as its device keeps sending. Each panel has its own
+    // slot; a slot that falls silent for kPanelFresh, or is cleared, lets go at once. Panel buttons are added to the main device's buttons
+    // and never touch its sticks, pedals or tap recovery.
+    static constexpr int kPanelSlots = 4;
+    static constexpr auto kPanelFresh = std::chrono::milliseconds(250);
+    void submitPanel(int slot, uint32_t buttons);
+    void clearPanel(int slot);
+
 private:
     using Clock = std::chrono::steady_clock;
     // Taps whose packets were all lost: noticed through Packet::presses and played back for the game.
@@ -80,6 +88,9 @@ private:
     uint8_t base_[kSignals] = {};
     int obs_[kSignals] = {};
     Pending pend_;
+
+    struct PanelSlot { uint32_t buttons = 0; Clock::time_point at{}; bool active = false; };
+    PanelSlot panel_[kPanelSlots];
 
     std::atomic<int> readersWaiting_{0};   // output-loop / UI readers waiting for mu_: writers step aside (reader priority)
 

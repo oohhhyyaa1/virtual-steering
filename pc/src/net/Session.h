@@ -8,6 +8,7 @@
 #include "feedback/ForceFeedback.h"
 #include "telemetry/Telemetry.h"
 #include "net/OpenTrack.h"
+#include "net/Devices.h"
 
 #include <atomic>
 #include <deque>
@@ -50,6 +51,7 @@ public:
     TelemetryManager* telemetry = nullptr;   // set once at startup
     ForceFeedback* ffb = nullptr;
     TrustStore* trust = nullptr;             // phone pairing; null = feature off
+    DeviceRegistry devices;                  // multi-device cockpit roles (off by default)
     OpenTrackOut head;                       // head tracking forwarded to OpenTrack (off unless the user enables it)
     // A phone just finished pairing (shown once in the activity log).
     void notePaired(const std::string& name) { std::lock_guard lock(mu_); paired_.push_back(name); }
@@ -102,12 +104,24 @@ public:
     // A SIGNED_INPUT message: true and `out` filled only if the MAC and sequence check out.
     bool onSignedInput(const v2::Message& m, Packet& out);
     bool authenticated() const { return authed_; }
+    const std::string& deviceName() const { return phoneName_; }
+    // Hex of the key this session proved (empty until a signed packet verified): a device's stable identity when paired.
+    std::string keyIdHex() const;
+
+    // What this session may do. The default (everything) is the single-phone behaviour. The multi-device cockpit narrows it per role:
+    // only the main device gets rumble, shows up as "the phone" in Studio, recovers taps in the main input, or takes screenshots.
+    struct Policy { bool feedback = true, report = true, input = true, head = true, shots = true; };
+    void setPolicy(const Policy& p) { policy_ = p; }
+    const Policy& policy() const { return policy_; }
+    // Tells the hub about this phone (name, version) once its role lets it speak for "the phone" (HELLO may have come earlier).
+    void announce();
 
 private:
     using Clock = std::chrono::steady_clock;
     Hub& hub_;
     InputState& state_;
     Source src_;
+    Policy policy_;
     bool v2_ = false;
     bool helloPending_ = false;
     uint32_t caps_ = 0;
@@ -135,7 +149,7 @@ private:
     uint8_t pcNonce_[kNonceLen] = {};
     crypto::Digest key_{};
     bool pendingKey_ = false;       // the key being used is the not-yet-confirmed pairing code (wrong guesses are counted)
-    std::string phoneName_;
+    std::string phoneName_, appName_;
     uint16_t lastSignedSeq_ = 0;
     bool haveSigned_ = false;
 };

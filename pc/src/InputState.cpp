@@ -227,7 +227,21 @@ Snapshot InputState::snapshot() {
         s.packet.mode = last_.mode;  // keep showing the last mode, everything else neutral
     }
     s.packetsPerSec = rate_;
+    for (const auto& ps : panel_)                                     // button panels (multi-device cockpit)
+        if (ps.active && now - ps.at <= kPanelFresh) s.packet.buttons |= ps.buttons;
     return s;
+}
+
+void InputState::submitPanel(int slot, uint32_t buttons) {
+    if (slot < 0 || slot >= kPanelSlots) return;
+    std::lock_guard lock(mu_);
+    panel_[slot].buttons = buttons; panel_[slot].at = Clock::now(); panel_[slot].active = true;
+}
+
+void InputState::clearPanel(int slot) {
+    if (slot < 0 || slot >= kPanelSlots) return;
+    std::lock_guard lock(mu_);
+    panel_[slot] = PanelSlot{};
 }
 
 } // namespace vs

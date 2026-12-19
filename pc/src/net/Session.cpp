@@ -81,8 +81,22 @@ std::vector<uint8_t> Hub::keys(uint32_t& generation) {
 }
 
 // ---------- Session ----------
+void Session::announce() {
+    if (!v2_) return;
+    if (policy_.report) hub_.onHello(src_, appName_, phoneName_, caps_);
+    if (policy_.input) state_.resetPressCounts(src_);
+}
+
+std::string Session::keyIdHex() const {
+    if (!authed_) return {};
+    static const char* h = "0123456789abcdef"; std::string o;
+    for (uint8_t b : keyId_) { o += h[b >> 4]; o += h[b & 15]; }
+    return o;
+}
+
 void Session::reset() {
-    if (v2_) { hub_.onLinkClosed(src_); state_.resetPressCounts(src_); }
+    if (v2_ && policy_.report) hub_.onLinkClosed(src_);
+    if (v2_ && policy_.input) state_.resetPressCounts(src_);
     v2_ = helloPending_ = false;
     caps_ = 0;
     ackedGen_ = 0;
@@ -114,7 +128,7 @@ void Session::onMessage(const v2::Message& m) {
         caps_ = caps & v2::kPcCaps;
         if (!hub_.trust) caps_ &= ~v2::CapAuth;
         authKnown_ = authed_ = haveSigned_ = pendingKey_ = false;
-        phoneName_ = dev;
+        phoneName_ = dev; appName_ = app;
         if ((caps_ & v2::CapAuth) && tail.u8() == 1) {
             uint8_t nonce[kNonceLen];
             for (auto& b : keyId_) b = tail.u8();
@@ -127,9 +141,9 @@ void Session::onMessage(const v2::Message& m) {
         }
         helloPending_ = true;
         ackedGen_ = 0;               // (re)send the active profile
-        state_.resetPressCounts(src_);
+        if (policy_.input) state_.resetPressCounts(src_);
         nextProfile_ = nextKeys_ = {};
-        hub_.onHello(src_, app, dev, caps_);
+        if (policy_.report) hub_.onHello(src_, app, dev, caps_);
         break;
     }
     case v2::ProfileAck: {
@@ -139,7 +153,7 @@ void Session::onMessage(const v2::Message& m) {
         uint32_t gen;
         ActiveProfile a = hub_.active(&gen);
         if (id == a.id) ackedGen_ = gen;
-        hub_.onAck(src_, id, result);
+        if (policy_.report) hub_.onAck(src_, id, result);
         break;
     }
     case v2::Heartbeat: {
@@ -151,14 +165,14 @@ void Session::onMessage(const v2::Message& m) {
         uint16_t q50 = r.u16(), q95 = r.u16(), q99 = r.u16();   // optional: newer phones add the round-trip spread
         const bool haveQ = havePing && r.ok();
         auto ms = [](uint16_t v) { return v == 0xFFFF ? -1 : static_cast<int>(v); };
-        hub_.onHeartbeat(src_, rx, loss, havePing && ping != 0xFFFF ? ping : -1, haveQ ? ms(q50) : -1, haveQ ? ms(q95) : -1, haveQ ? ms(q99) : -1);
+        if (policy_.report) hub_.onHeartbeat(src_, rx, loss, havePing && ping != 0xFFFF ? ping : -1, haveQ ? ms(q50) : -1, haveQ ? ms(q95) : -1, haveQ ? ms(q99) : -1);
         break;
     }
     case v2::PressCounts: {   // u16 seq of the packet it follows, u8 n (=16), n counters
         uint16_t seq = r.u16();
         uint8_t n = r.u8();
         uint8_t c[InputState::kSignals];
-        if (!r.ok() || !v2_ || !(caps_ & v2::CapPressCounts) || n != InputState::kSignals) return;
+        if (!policy_.input || !r.ok() || !v2_ || !(caps_ & v2::CapPressCounts) || n != InputState::kSignals) return;
         for (auto& v : c) v = r.u8();
         if (!r.ok()) return;
         state_.onPressCounts(src_, seq, c);
@@ -166,14 +180,14 @@ void Session::onMessage(const v2::Message& m) {
     }
     case v2::HeadPose: {   // u8 flags (bit 0 = tracking valid), f32 yaw, f32 pitch, f32 roll (degrees)
         uint8_t fl = r.u8(); float y = r.f32(), p = r.f32(), ro = r.f32();
-        if (!r.ok() || !v2_ || !(caps_ & v2::CapHeadTracking)) return;
+        if (!policy_.head || !r.ok() || !v2_ || !(caps_ & v2::CapHeadTracking)) return;
         if (hub_.trust && hub_.trust->requirePairing() && !authed_) return;     // an unpaired device must not move the user's view
         hub_.head.onPose((fl & 1) != 0, y, p, ro);
         break;
     }
     case v2::ShotRequest: {
         uint8_t id = r.u8();
-        if (!r.ok() || !v2_) return;
+        if (!policy_.shots || !r.ok() || !v2_) return;
         if (hub_.trust && hub_.trust->requirePairing() && !authed_) return;   // screenshots of the PC need a paired phone
         shotId_ = id;
         shotWanted_ = true;
@@ -248,7 +262,7 @@ void Session::outgoing(std::vector<std::vector<uint8_t>>& out) {
 
     // Feedback: v2 phones get FEEDBACK2 at up to 100 Hz, v1 phones the old 8-byte frame at 25 Hz.
     bool fb2 = v2_ && (caps_ & v2::CapFeedback2);
-    if (now >= nextFeedback_) {
+    if (policy_.feedback && now >= nextFeedback_) {
         Feedback fb;
         if (state_.feedback(src_, fb)) {
             // Bluetooth: fewer, bundled replies keep RFCOMM's queue empty (many small frames are what adds lag there).
